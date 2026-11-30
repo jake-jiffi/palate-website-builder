@@ -267,8 +267,11 @@ test("the hook commands this change adds use the same form as the existing ones"
 
 // ---------------------------------------------------------------- bounded work on hostile input
 const MB = 1024 * 1024;
+// The payload cwd is a directory of its own: a hook run with the temp directory itself as its
+// project would record into it and make every other suite see a project there.
+const PERF_CWD = mk("palate-hard-perfproj-");
 function timed(payload, label) {
-  run(MANIFEST, { session_id: "w", cwd: os.tmpdir(), hook_event_name: "PostToolUseFailure", tool_name: "mcp__palate__refs_get", tool_input: {}, error: "warm" });
+  run(MANIFEST, { session_id: "w", cwd: PERF_CWD, hook_event_name: "PostToolUseFailure", tool_name: "mcp__palate__refs_get", tool_input: {}, error: "warm" });
   const t0 = process.hrtime.bigint();
   const r = run(MANIFEST, payload, { TMPDIR: mk("palate-hard-perf-") }, { cwd: mk("palate-hard-perfcwd-") });
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
@@ -276,7 +279,7 @@ function timed(payload, label) {
   assert.ok(ms < 250, `${label}: ${Math.round(ms)} ms`);
 }
 const failureOf = (error) => failure(mk("palate-hard-perfcwd2-"), error, { agent_id: "a" });
-const okResult = (text) => ({ session_id: "w", cwd: os.tmpdir(), hook_event_name: "PostToolUse", tool_name: "mcp__palate__refs_get", tool_input: { slug: "s" }, tool_use_id: "t", tool_response: { content: [{ type: "text", text }] } });
+const okResult = (text) => ({ session_id: "w", cwd: PERF_CWD, hook_event_name: "PostToolUse", tool_name: "mcp__palate__refs_get", tool_input: { slug: "s" }, tool_use_id: "t", tool_response: { content: [{ type: "text", text }] } });
 
 test("1 MB of hostile text in a failed call is handled in under 250 ms, whatever its shape", () => {
   const shapes = {
@@ -319,8 +322,8 @@ test("1 MB of hostile text in a good result is handled in under 250 ms", () => {
 test("a 100,000-deep result neither overflows nor stalls the hook", () => {
   const depth = 100_000;
   const nested = '{"a":'.repeat(depth) + "1" + "}".repeat(depth);
-  const deepResult = `{"session_id":"w","cwd":${JSON.stringify(os.tmpdir())},"hook_event_name":"PostToolUse","tool_name":"mcp__palate__refs_get","tool_input":{"slug":"s"},"tool_use_id":"t","tool_response":{"content":[],"structuredContent":${nested}}}`;
+  const deepResult = `{"session_id":"w","cwd":${JSON.stringify(PERF_CWD)},"hook_event_name":"PostToolUse","tool_name":"mcp__palate__refs_get","tool_input":{"slug":"s"},"tool_use_id":"t","tool_response":{"content":[],"structuredContent":${nested}}}`;
   timed(deepResult, "deep object");
-  const deepArray = `{"session_id":"w","cwd":${JSON.stringify(os.tmpdir())},"hook_event_name":"PostToolUse","tool_name":"mcp__palate__refs_get","tool_input":{"slug":"s"},"tool_response":{"content":[${"[".repeat(depth)}${"]".repeat(depth)}]}}`;
+  const deepArray = `{"session_id":"w","cwd":${JSON.stringify(PERF_CWD)},"hook_event_name":"PostToolUse","tool_name":"mcp__palate__refs_get","tool_input":{"slug":"s"},"tool_response":{"content":[${"[".repeat(depth)}${"]".repeat(depth)}]}}`;
   timed(deepArray, "deep array");
 });
