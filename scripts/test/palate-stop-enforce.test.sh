@@ -6,7 +6,8 @@
 set -uo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 HOOK="$DIR/../hooks/palate-stop.mjs"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)"; FAKE_HOME="$(mktemp -d)"; export HOME="$FAKE_HOME"  # the Stop hook appends to ~/.config/palate/builds.log.json: never the real one
+trap 'rm -rf "$T" "$FAKE_HOME"' EXIT
 pass=0; fail=0
 mk() { local d="$T/$1"; rm -rf "$d"; mkdir -p "$d/.palate-shots"; printf '{"files_written":["src/pages/index.astro"]}' > "$d/build-manifest.json"; [ -n "${2:-}" ] && printf '%s' "$2" > "$d/.palate-shots/manifest.json"; [ -n "${3:-}" ] && printf '%s' "$3" > "$d/verify-report.json"; [ -n "${4:-}" ] && printf '%s' "$4" > "$d/.palate-shots/interaction.json"; true; }
 blocks() { echo "{\"cwd\":\"$T/$1\"}" | node "$HOOK" 2>/dev/null | grep -q '"decision":"block"'; }

@@ -5,6 +5,22 @@ What changed in the Palate website builder, and why it matters to a build you ar
 Update from a terminal with `claude plugin marketplace update palate`, then
 `claude plugin update palate-classic@palate`, then restart Claude Code. No reinstall is needed.
 
+## 1.16.4 (Palate classic)
+
+**The person always gets the upgrade link.** When Palate refuses a deep read because the free
+allowance is used up, the link to continue now reaches you whether the refusal happened in the
+main conversation or inside a research agent. Palate shows it to you itself, once, as a plain line
+at the end of the turn, instead of leaving it to the assistant to pass on. It only ever shows a link
+on Palate's own site.
+
+Two fixes behind that. Claude Code now reports a refused tool call as a failure rather than a
+result, and the quota hook did not listen for failures, so it never fired. It does now, and still
+works on older clients. And the research agent's hand-off carries the refusal's own link, exactly as
+given, instead of a fixed address and a fixed allowance that could be out of date.
+
+The stop message no longer calls `refs_for_business` and `refs_match_brief` free: only the tools the
+refusal names as free are described that way, or `refs_search` alone.
+
 ## 1.16.3 (Palate classic)
 
 A security fix. The capture engine's image library, `sharp`, carried a high-severity advisory in
