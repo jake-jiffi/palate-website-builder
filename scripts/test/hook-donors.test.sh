@@ -16,7 +16,8 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 HOOK="$DIR/../../hooks/palate-stop.mjs"
 DEEP="$DIR/fixtures/manifest-deep.json"
 TMP="$(mktemp -d)"; pass=0; fail=0
-trap 'rm -rf "$TMP"' EXIT
+FAKE_HOME="$(mktemp -d)"; export HOME="$FAKE_HOME"  # the Stop hook appends to ~/.config/palate/builds.log.json: never the real one
+trap 'rm -rf "$TMP" "$FAKE_HOME"' EXIT
 
 check() {
   local desc="$1" got="$2" want="$3"

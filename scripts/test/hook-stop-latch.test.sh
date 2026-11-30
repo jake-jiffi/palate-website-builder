@@ -15,7 +15,8 @@
 set -uo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 HOOK="$DIR/../hooks/palate-stop.mjs"
-T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+T="$(mktemp -d)"; FAKE_HOME="$(mktemp -d)"; export HOME="$FAKE_HOME"  # the Stop hook appends to ~/.config/palate/builds.log.json: never the real one
+trap 'rm -rf "$T" "$FAKE_HOME"' EXIT
 pass=0; fail=0
 ok()   { echo "ok   - $1"; pass=$((pass+1)); }
 bad()  { echo "FAIL - $1"; fail=$((fail+1)); }
