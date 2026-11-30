@@ -6,7 +6,7 @@ Update from a terminal with `claude plugin marketplace update palate`, then
 `claude plugin update palate-website-builder@palate`, then restart Claude Code. The first command only
 refreshes the list of versions; the second installs the new one. No reinstall is needed.
 
-## 2.2.0 (in progress)
+## 2.1.1
 
 **The person always gets the upgrade link.** When Palate refuses a deep read because the free
 allowance is used up, the link to continue now reaches you whether the refusal happened in the
