@@ -8,7 +8,7 @@
  *
  *   node --test scripts/test/quota-failure-event.test.mjs
  */
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -21,12 +21,15 @@ const ROOT = path.join(HERE, "..", "..");
 const HOOK = path.join(ROOT, "hooks", "palate-manifest.mjs");
 const LINK = "https://app.palatemcp.com/u/1.AbC-def_123.1799999999.sig-9";
 const TMP = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "palate-failure-tmp-"));
+const made = [TMP];
+after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const REFUSAL =
   "You've used all 20 deep reads in your free monthly allowance. The allowance resets on the 1st (UTC).\n\n" +
   `Pro is US$9 a month for unlimited deep reads and cancels in one click. This opens checkout with no sign-in, and the link is valid for 7 days:\n${LINK}`;
 
 function project() {
   const d = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "palate-failure-"));
+  made.push(d);
   fs.mkdirSync(path.join(d, "src", "pages"), { recursive: true });
   fs.writeFileSync(path.join(d, "package.json"), '{"name":"site"}\n');
   return d;
