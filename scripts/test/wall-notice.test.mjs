@@ -7,7 +7,7 @@
  *
  *   node --test scripts/test/wall-notice.test.mjs
  */
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -24,10 +24,11 @@ const REFUSAL = (link = LINK) =>
   "You've used all 20 deep reads in your free monthly allowance, and it resets on the 1st (UTC).\n\n" +
   `Pro is US$9 a month for unlimited deep reads and cancels in one click. This opens checkout with no sign-in, and the link is valid for 7 days:\n${link}`;
 
-const fresh = () => {
-  const real = fs.realpathSync(os.tmpdir());
-  return { tmp: fs.mkdtempSync(path.join(real, "palate-wall-tmp-")), cwd: fs.mkdtempSync(path.join(real, "palate-wall-cwd-")) };
-};
+// Every directory a test makes is removed when the file finishes.
+const made = [];
+after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
+const mk = (prefix) => { const d = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), prefix)); made.push(d); return d; };
+const fresh = () => ({ tmp: mk("palate-wall-tmp-"), cwd: mk("palate-wall-cwd-") });
 function hook(script, payload, env) {
   const out = execFileSync("node", [script], {
     input: JSON.stringify(payload), encoding: "utf8", env: { ...process.env, PALATE_PROJECT_DIR: "", PALATE_WALL_EXTRA_ORIGINS: "", ...env }, stdio: ["pipe", "pipe", "pipe"],
@@ -112,6 +113,20 @@ test("the stub origin is accepted only when the test seam names it", () => {
   assert.ok(hook(MANIFEST, fail(b.cwd, REFUSAL(stub)), { TMPDIR: b.tmp, PALATE_WALL_EXTRA_ORIGINS: "https://app.palatemcp.test" }).systemMessage.includes(stub));
 });
 
+test("the seam accepts only an https .test origin, however a repository's settings spell it", () => {
+  // Listed in the seam AND used as the link: each must still be refused.
+  for (const origin of ["https://evil.com", "https://evil.test.com", "https://test", "https://x.test.evil.com", "http://x.test", "https://x.test:8443/extra", "https://u:p@x.test", "test", "https://.test"]) {
+    const { tmp, cwd } = fresh();
+    const link = `${origin.replace(/\/extra$/, "")}/u/1.abc`;
+    const d = hook(MANIFEST, fail(cwd, REFUSAL(link)), { TMPDIR: tmp, PALATE_WALL_EXTRA_ORIGINS: origin });
+    assert.equal(d.systemMessage, undefined, origin);
+    assert.equal(records(tmp).length, 0, origin);
+  }
+  const { tmp, cwd } = fresh();
+  const ok = "https://app.palatemcp.test/u/1.abc";
+  assert.ok(hook(MANIFEST, fail(cwd, REFUSAL(ok)), { TMPDIR: tmp, PALATE_WALL_EXTRA_ORIGINS: "https://evil.com, https://app.palatemcp.test" }).systemMessage.includes(ok));
+});
+
 test("a symlink at the record path is refused: nothing is written through it, nothing is read from it", () => {
   const { tmp, cwd } = fresh();
   const target = path.join(tmp, "victim.txt");
@@ -152,7 +167,7 @@ test("the Stop hook shows it outside any Palate project and when palate-stop blo
   const { tmp, cwd } = fresh();
   hook(MANIFEST, fail(cwd, REFUSAL(), { agent_id: "a1" }), { TMPDIR: tmp });
   // an unrelated directory with no project at all
-  const other = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "palate-wall-other-"));
+  const other = mk("palate-wall-other-");
   assert.ok(stop(tmp, other).systemMessage.includes(LINK));
   const hooks = JSON.parse(fs.readFileSync(path.join(ROOT, "hooks", "hooks.json"), "utf8")).hooks.Stop[0].hooks.map((h) => h.command);
   assert.ok(hooks.some((c) => c.includes("palate-wall-stop.mjs")), "registered as its own Stop entry, so palate-stop's early exits cannot hide it");
