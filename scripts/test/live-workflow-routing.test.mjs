@@ -12,6 +12,9 @@ import { writeCanvasJson } from "../boards-render.mjs";
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "palate-live-routing-"));
 test.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+// The session-start hook leaves a notice marker in HOME: keep it off the real one.
+process.env.HOME = path.join(scratch, "home");
+fs.mkdirSync(process.env.HOME);
 
 function site(label, state = { schema: 1, workflow: "live-design", stage: "designing", projectId: label, revision: 1, runtime: { version: "1.18.0", digest: "0".repeat(64) }, directions: [], selection: null, verification: [], operations: [], profile: null }) {
   const root = path.join(scratch, label);
