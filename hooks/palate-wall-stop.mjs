@@ -12,7 +12,7 @@ import { takeWall } from "./wall-notice.mjs";
 try {
   const raw = fs.readFileSync(0, "utf8");
   const p = raw.trim() ? JSON.parse(raw) : null;
-  const line = p ? takeWall(p.session_id) : null;
+  const line = p ? takeWall(p) : null;
   if (line) process.stdout.write(JSON.stringify({ systemMessage: line }) + "\n");
 } catch { /* never wedge a stop */ }
 process.exit(0);
