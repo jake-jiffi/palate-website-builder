@@ -24,7 +24,7 @@ const home = process.env.HOME || os.homedir();
 const dir = path.join(home, ".claude");
 const file = path.join(dir, "settings.json");
 
-const OURS = /palate-(manifest|pretooluse|stop)\.mjs/;
+const OURS = /palate-(manifest|pretooluse|stop|wall-stop)\.mjs/;
 // [event, matcher (null = no tool matcher), hook script]
 const ENTRIES = [
   ["PostToolUse", "mcp__palate__.*", "palate-manifest.mjs"],
@@ -32,6 +32,7 @@ const ENTRIES = [
   ["PostToolUseFailure", "mcp__palate__.*", "palate-manifest.mjs"],
   ["PreToolUse", "Write|MultiEdit", "palate-pretooluse.mjs"],
   ["Stop", null, "palate-stop.mjs"],
+  ["Stop", null, "palate-wall-stop.mjs"],
 ];
 
 function load() {

@@ -41,6 +41,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveBuildContext } from "./project-dir.mjs";
 import { handleLiveWorkflow } from "./live-workflow.mjs";
+import { acceptLink, priceFrom, noticeText, recordWall } from "./wall-notice.mjs";
 import { inspectWorkflow } from "../scripts/lib/workflow-route.mjs";
 import { pluginRootRefusal } from "./project-dir.mjs";
 
@@ -455,6 +456,13 @@ function resultEvidence(result) {
 // DEEP READS (enriched/screenshot); search stays free. Without this the build keeps fanning
 // doomed deep-read calls. Returns the structured signal { resetAt, upgradeUrl, ... } or null.
 function detectQuota(result) {
+  const q = detectQuotaRaw(result);
+  // Only Palate's own origins. A link from anywhere else is dropped, so the directive falls back
+  // to the billing page and nothing a tampered result carries is ever relayed as the upgrade link.
+  if (q && "upgradeUrl" in q && !acceptLink(q.upgradeUrl)) { const { upgradeUrl, upgradeUrlIsPersonalised, ...rest } = q; return rest; }
+  return q;
+}
+function detectQuotaRaw(result) {
   if (!result || typeof result !== "object") return null;
   if (result.structuredContent && result.structuredContent.error === "quota_exceeded") return result.structuredContent;
   const blocks = Array.isArray(result.content) ? result.content : [];
@@ -574,8 +582,25 @@ function quotaStopDirective(q, result) {
  */
 function emitQuotaStop(result, nl = "\n") {
   const q = detectQuota(result);
-  if (q) process.stdout.write(JSON.stringify({ decision: "block", reason: quotaStopDirective(q, result) }) + nl);
-  return Boolean(q);
+  if (!q) return false;
+  const out = { decision: "block", reason: quotaStopDirective(q, result) };
+  // Show the person the link themselves. A subagent's systemMessage is not shown, so the refusal
+  // is recorded for the Stop hook; in the main agent it is also shown straight away, and the
+  // record is marked shown so the Stop hook does not repeat it.
+  const link = q.upgradeUrl;
+  if (link && WALL_PAYLOAD) {
+    const inMain = !WALL_PAYLOAD.agent_id;
+    const text = quotaTextOf(result);
+    const price = priceFrom(text);
+    if (recordWall(WALL_PAYLOAD.session_id, link, price, inMain) && inMain) out.systemMessage = noticeText(link, price);
+  }
+  process.stdout.write(JSON.stringify(out) + nl);
+  return true;
+}
+let WALL_PAYLOAD = null;
+function quotaTextOf(result) {
+  const blocks = Array.isArray(result?.content) ? result.content : [];
+  return blocks.filter((b) => b && b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n\n");
 }
 
 // ---------------------------------------------------------------------------------------
@@ -802,6 +827,7 @@ function main() {
   if (initialiseLegacy()) return;
   const p = readStdin();
   if (!p) return;
+  WALL_PAYLOAD = p;
   // CURRENT CLAUDE CODE SENDS A FAILED MCP CALL TO PostToolUseFailure, NOT PostToolUse. An MCP
   // result with isError raises that event with an `error` string and no tool_response (proved on
   // 2.1.326), so a refused deep read never reached this hook and the person never got the stop.

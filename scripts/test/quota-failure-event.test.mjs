@@ -19,7 +19,8 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..", "..");
 const HOOK = path.join(ROOT, "hooks", "palate-manifest.mjs");
-const LINK = "https://app.example.test/u/1.AbC-def_123.1799999999.sig-9";
+const LINK = "https://app.palatemcp.com/u/1.AbC-def_123.1799999999.sig-9";
+const TMP = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "palate-failure-tmp-"));
 const REFUSAL =
   "You've used all 20 deep reads in your free monthly allowance. The allowance resets on the 1st (UTC).\n\n" +
   `Pro is US$9 a month for unlimited deep reads and cancels in one click. This opens checkout with no sign-in, and the link is valid for 7 days:\n${LINK}`;
@@ -35,7 +36,7 @@ function failure(cwd, error, id = "toolu_1", tool = "mcp__palate__refs_get") {
 }
 function run(payload) {
   const out = execFileSync("node", [HOOK], {
-    input: JSON.stringify(payload), encoding: "utf8", env: { ...process.env, PALATE_PROJECT_DIR: "" }, stdio: ["pipe", "pipe", "pipe"],
+    input: JSON.stringify(payload), encoding: "utf8", env: { ...process.env, PALATE_PROJECT_DIR: "", TMPDIR: TMP }, stdio: ["pipe", "pipe", "pipe"],
   });
   return out.trim() ? JSON.parse(out.trim().split("\n").pop()) : null;
 }
