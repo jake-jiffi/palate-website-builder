@@ -353,11 +353,28 @@ function collectFromMcpResult(result, out) {
 // kept, never the notes themselves, so the survey can tell a read that found notes from a read
 // that found a stub.
 function substantiveLength(text) {
-  return String(text).slice(0, 200_000)
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/^\s*#+.*$/gm, " ")
-    .replace(/\s+/g, " ")
-    .trim().length;
+  // Linear in the text: a regex over a hostile section (unclosed comments, endless blank lines)
+  // can take quadratic time, so comments and heading lines are removed by scanning.
+  const t = String(text).slice(0, 200_000);
+  let out = "";
+  for (let i = 0; ;) {
+    const open = t.indexOf("<!--", i);
+    const close = open < 0 ? -1 : t.indexOf("-->", open + 4);
+    if (close < 0) { out += t.slice(i); break; }
+    out += t.slice(i, open) + " ";
+    i = close + 3;
+  }
+  let chars = 0;
+  let tokens = 0;
+  for (const line of out.split("\n")) {
+    if (line.trimStart().startsWith("#")) continue;
+    for (const word of line.split(/\s+/)) {
+      if (!word) continue;
+      chars += word.length;
+      tokens++;
+    }
+  }
+  return chars + Math.max(0, tokens - 1);
 }
 function readContent(result) {
   const bodies = [];
