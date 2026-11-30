@@ -306,7 +306,14 @@ test("1 MB of hostile text in a good result is handled in under 250 ms", () => {
     "json open": "[".repeat(MB),
   };
   for (const [label, text] of Object.entries(shapes)) timed(okResult(text), label);
-  timed(okResult(JSON.stringify({ record: { slug: "x" }, sections: { notes: "<!--".repeat(MB / 4 | 0) } })), "notes with comments");
+  for (const [label, notes] of Object.entries({
+    "notes with comments": "<!--".repeat(MB / 4 | 0),
+    "notes with blank lines": "\n".repeat(MB),
+    "notes with padded lines": "\n \n".repeat(MB / 3 | 0),
+    "notes with headings": "#\n".repeat(MB / 2 | 0),
+    "notes with spaces": " ".repeat(MB),
+    "notes with words": "a ".repeat(MB / 2 | 0),
+  })) timed(okResult(JSON.stringify({ record: { slug: "x" }, sections: { notes } })), label);
 });
 
 test("a 100,000-deep result neither overflows nor stalls the hook", () => {
