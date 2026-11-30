@@ -39,7 +39,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { resolveBuildContext } from "./project-dir.mjs";
-import { acceptLink, priceFrom, noticeText, recordWall } from "./wall-notice.mjs";
+import { acceptLink, bounded, firstLink, isRefusalText, noticeText, plain, priceFrom, recordWall, safeFreeTools, safeResetAt } from "./wall-notice.mjs";
 
 function readStdin() {
   try {
@@ -191,15 +191,15 @@ function blank() {
 }
 
 // Walk an arbitrary tool result and collect every `slug` string it contains.
-function collectSlugs(node, out) {
-  if (!node || typeof node !== "object") return;
+function collectSlugs(node, out, depth = 0) {
+  if (!node || typeof node !== "object" || depth > 40) return;
   if (Array.isArray(node)) {
-    for (const x of node) collectSlugs(x, out);
+    for (const x of node) collectSlugs(x, out, depth + 1);
     return;
   }
   for (const [k, v] of Object.entries(node)) {
     if (k === "slug" && typeof v === "string") out.add(v);
-    else collectSlugs(v, out);
+    else collectSlugs(v, out, depth + 1);
   }
 }
 
@@ -284,50 +284,66 @@ function resultEvidence(result) {
 
 // sec-49r.20: detect the MCP's quota_exceeded refusal in a tool result. The free tier caps
 // DEEP READS (enriched/screenshot); search stays free. Without this the build keeps fanning
-// doomed deep-read calls. Returns the structured signal { resetAt, upgradeUrl, ... } or null.
-function detectQuota(result) {
-  const q = detectQuotaRaw(result);
-  // Only Palate's own origins. A link from anywhere else is dropped, so the directive falls back
-  // to the billing page and nothing a tampered result carries is ever relayed as the upgrade link.
-  if (q && "upgradeUrl" in q && !acceptLink(q.upgradeUrl)) { const { upgradeUrl, upgradeUrlIsPersonalised, ...rest } = q; return rest; }
-  return q;
-}
-function detectQuotaRaw(result) {
-  if (!result || typeof result !== "object") return null;
-  if (result.structuredContent && result.structuredContent.error === "quota_exceeded") return result.structuredContent;
-  const blocks = Array.isArray(result.content) ? result.content : [];
-  for (const b of blocks) {
-    if (b && b.type === "text" && typeof b.text === "string") {
-      try { const j = JSON.parse(b.text); if (j && j.error === "quota_exceeded") return j; } catch { /* not JSON */ }
-    }
-  }
-  let found = null;
-  (function walk(n) { if (found || !n || typeof n !== "object") return; if (n.error === "quota_exceeded") { found = n; return; } for (const v of Object.values(n)) walk(v); })(result);
-  if (found) return found;
-  return detectQuotaText(result);
-}
-
-// A refusal that arrives as PROSE. Claude Code hands a failed MCP call to PostToolUseFailure as
-// one `error` string (the result's text blocks joined), so the structured signal above is gone
-// and only the server's own words are left. Only an error result is read this way: a successful
-// reference can legitimately quote "Upgrade to Pro" from a pricing page it captured.
-const QUOTA_WORDS = /\bquota_exceeded\b|\bused all\b[^.\n]{0,80}\b(?:deep reads?|enriched requests?)\b|\bUpgrade to Pro\b/i;
-function detectQuotaText(result) {
-  if (!result || (result.isError !== true && result.is_error !== true)) return null;
-  const blocks = Array.isArray(result.content) ? result.content : [];
-  const text = blocks.filter((b) => b && b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n\n");
-  if (!QUOTA_WORDS.test(text)) return null;
-  const link = firstLink(text);
+// doomed deep-read calls. Returns a NORMALISED signal or null: every field that goes on to the
+// model or the person is re-checked here (a link must be one of Palate's own exact shapes, tool
+// names plain snake_case, the reset a re-printed date), so a tampered result cannot carry anything
+// else through.
+function normaliseQuota(raw, text) {
+  const link = acceptLink(raw.upgradeUrl) || (text ? firstLink(text) : null);
+  const personalised = link
+    ? link.includes("/u/") && (raw.upgradeUrlIsPersonalised === true || (text ? /no sign-in/i.test(bounded(text)) : false))
+    : false;
   return {
     error: "quota_exceeded",
-    ...(link ? { upgradeUrl: link, upgradeUrlIsPersonalised: /no sign-in/i.test(text) } : {}),
+    resetAt: safeResetAt(raw.resetAt),
+    searchStillAvailable: raw.searchStillAvailable !== false,
+    freeTools: safeFreeTools(raw.freeTools),
+    ...(link ? { upgradeUrl: link, upgradeUrlIsPersonalised: personalised } : {}),
   };
 }
 
-/** The first URL in a refusal, byte for byte, minus sentence punctuation that is not part of it. */
-function firstLink(text) {
-  const m = /https?:\/\/[^\s<>"'`]+/.exec(String(text || ""));
-  return m ? m[0].replace(/[.,;:!?)\]]+$/, "") : null;
+/** A nested `error: "quota_exceeded"`, looked for within a fixed depth and node budget. */
+function findQuotaNode(root) {
+  const stack = [[root, 0]];
+  let seen = 0;
+  while (stack.length && seen < 2000) {
+    const [n, depth] = stack.pop();
+    if (!n || typeof n !== "object") continue;
+    seen++;
+    if (n.error === "quota_exceeded") return n;
+    if (depth >= 6) continue;
+    const kids = Array.isArray(n) ? n : Object.values(n);
+    for (let i = 0; i < kids.length && i < 200; i++) if (kids[i] && typeof kids[i] === "object") stack.push([kids[i], depth + 1]);
+  }
+  return null;
+}
+
+function textBlocks(result) {
+  const blocks = Array.isArray(result?.content) ? result.content.slice(0, 20) : [];
+  return blocks.filter((b) => b && b.type === "text" && typeof b.text === "string").map((b) => bounded(b.text));
+}
+
+function detectQuota(result) {
+  if (!result || typeof result !== "object") return null;
+  if (result.structuredContent && typeof result.structuredContent === "object" && result.structuredContent.error === "quota_exceeded") {
+    return normaliseQuota(result.structuredContent, textBlocks(result).join("\n\n"));
+  }
+  const texts = textBlocks(result);
+  for (const t of texts) {
+    if (!t.trimStart().startsWith("{")) continue;
+    try { const j = JSON.parse(t); if (j && j.error === "quota_exceeded") return normaliseQuota(j, texts.join("\n\n")); } catch { /* not JSON */ }
+  }
+  const nested = findQuotaNode(result);
+  if (nested) return normaliseQuota(nested, texts.join("\n\n"));
+  // A refusal that arrives as PROSE: Claude Code hands a failed MCP call to PostToolUseFailure as
+  // one `error` string (the result's text blocks joined), so only the server's own words are
+  // left. Only an error result, and only the server's wording at the very start of the text: a
+  // captured page can quote "Upgrade to Pro", or a whole refusal, after other words.
+  if ((result.isError === true || result.is_error === true) && texts.length) {
+    const joined = texts.join("\n\n");
+    if (isRefusalText(joined)) return normaliseQuota({}, joined);
+  }
+  return null;
 }
 
 /**
@@ -344,10 +360,9 @@ function firstLink(text) {
  * action after it is composed below rather than quoted twice.
  */
 function quotaFacts(result) {
-  const blocks = Array.isArray(result?.content) ? result.content : [];
-  for (const b of blocks) {
-    if (b && b.type === "text" && typeof b.text === "string" && !b.text.trimStart().startsWith("{")) {
-      const first = b.text.split(/\n\s*\n/)[0].trim();
+  for (const t of textBlocks(result)) {
+    if (!t.trimStart().startsWith("{")) {
+      const first = plain(t.split(/\n[ \t\r]*\n/)[0], 300);
       if (first) return first;
     }
   }
@@ -373,16 +388,14 @@ const BILLING_PAGE = "https://app.palatemcp.com/dashboard/billing";
 function quotaStopDirective(q, result) {
   const facts = quotaFacts(result) || "A Palate deep read was refused: this plan's allowance is spent.";
   // The refusal's own link, character for character. The billing page only when it carries none.
-  const url = (q && q.upgradeUrl) || BILLING_PAGE;
+  const url = acceptLink(q && q.upgradeUrl) || BILLING_PAGE;
   // upgradeUrlIsPersonalised means the MCP minted a signed one-click checkout link for THIS
   // customer. Leading with the dashboard billing page instead buries a no-sign-in path under
   // one that needs a login and a six-digit code from an email client.
   const oneClick = Boolean(q && q.upgradeUrlIsPersonalised);
   // Only the tools the refusal itself names as free. refs_for_business and refs_match_brief
   // are charged, so without that list the one tool that is known to be free is refs_search.
-  const free = Array.isArray(q?.freeTools) && q.freeTools.length
-    ? q.freeTools.filter((t) => typeof t === "string" && t)
-    : ["refs_search"];
+  const free = Array.isArray(q?.freeTools) && q.freeTools.length ? q.freeTools : ["refs_search"];
   const searchFree = !q || q.searchStillAvailable !== false;
   const resets = quotaResetLine(q);
 
@@ -416,22 +429,19 @@ function emitQuotaStop(result, nl = "\n") {
   const out = { decision: "block", reason: quotaStopDirective(q, result) };
   // Show the person the link themselves. A subagent's systemMessage is not shown, so the refusal
   // is recorded for the Stop hook; in the main agent it is also shown straight away, and the
-  // record is marked shown so the Stop hook does not repeat it.
+  // record is marked shown so the Stop hook does not repeat it. When there is no record
+  // directory a repository cannot choose, nothing is recorded and only the main agent shows it.
   const link = q.upgradeUrl;
   if (link && WALL_PAYLOAD) {
     const inMain = !WALL_PAYLOAD.agent_id;
-    const text = quotaTextOf(result);
-    const price = priceFrom(text);
-    if (recordWall(WALL_PAYLOAD.session_id, link, price, inMain) && inMain) out.systemMessage = noticeText(link, price);
+    const price = priceFrom(textBlocks(result).join("\n\n"));
+    const r = recordWall(WALL_PAYLOAD, link, price, inMain);
+    if (inMain && (r.created || !r.safe)) out.systemMessage = noticeText(link, price);
   }
   process.stdout.write(JSON.stringify(out) + nl);
   return true;
 }
 let WALL_PAYLOAD = null;
-function quotaTextOf(result) {
-  const blocks = Array.isArray(result?.content) ? result.content : [];
-  return blocks.filter((b) => b && b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n\n");
-}
 
 // ---------------------------------------------------------------------------------------
 // EVIDENCE SURVIVAL. Everything below exists because a survey is expensive, irreplaceable and,
