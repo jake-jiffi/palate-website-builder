@@ -29,6 +29,7 @@ const OURS = /palate-(manifest|pretooluse|stop)\.mjs/;
 const ENTRIES = [
   ["PostToolUse", "mcp__palate__.*", "palate-manifest.mjs"],
   ["PostToolUse", "Edit|Write|MultiEdit", "palate-manifest.mjs"],
+  ["PostToolUseFailure", "mcp__palate__.*", "palate-manifest.mjs"],
   ["PreToolUse", "Write|MultiEdit", "palate-pretooluse.mjs"],
   ["Stop", null, "palate-stop.mjs"],
 ];
@@ -50,7 +51,7 @@ if (fs.existsSync(file)) {
 }
 
 // Strip any previously-registered Palate hooks (idempotent + update-safe).
-for (const ev of ["PreToolUse", "PostToolUse", "Stop"]) {
+for (const ev of ["PreToolUse", "PostToolUse", "PostToolUseFailure", "Stop"]) {
   if (!Array.isArray(settings.hooks[ev])) continue;
   const before = JSON.stringify(settings.hooks[ev]);
   settings.hooks[ev] = settings.hooks[ev]
