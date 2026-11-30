@@ -18,10 +18,25 @@ import path from "node:path";
 const ORIGINS = ["https://app.palatemcp.com", "https://palatemcp.com"];
 const DAY_MS = 86_400_000;
 
-/** Origins a person may be sent to. PALATE_WALL_EXTRA_ORIGINS is a test seam for a local stub. */
+/**
+ * Origins a person may be sent to. PALATE_WALL_EXTRA_ORIGINS is a test seam for a local stub, and
+ * a repository's own settings can set environment variables for hooks, so it is held to a name
+ * nobody can register: an https origin whose hostname ends in ".test" (reserved for testing).
+ * Anything else it lists is ignored, however it is spelled.
+ */
+function extraOrigins() {
+  const out = [];
+  for (const raw of String(process.env.PALATE_WALL_EXTRA_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)) {
+    try {
+      const u = new URL(raw);
+      if (u.protocol === "https:" && !u.username && !u.password && u.origin === raw.replace(/\/$/, "") &&
+          u.hostname.endsWith(".test") && u.hostname.length > ".test".length) out.push(u.origin);
+    } catch { /* not a URL */ }
+  }
+  return out;
+}
 function allowedOrigins() {
-  const extra = String(process.env.PALATE_WALL_EXTRA_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
-  return [...ORIGINS, ...extra];
+  return [...ORIGINS, ...extraOrigins()];
 }
 
 /** The link exactly as received, or null. Never a normalised or rebuilt URL. */

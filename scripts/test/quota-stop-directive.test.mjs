@@ -19,7 +19,7 @@
  *
  *   node --test scripts/test/quota-stop-directive.test.mjs
  */
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -30,8 +30,11 @@ import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const HOOK = path.join(HERE, "..", "..", "hooks", "palate-manifest.mjs");
 
+const made = [];
+after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 function tmp() {
   const d = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "palate-quota-"));
+  made.push(d);
   fs.mkdirSync(path.join(d, "src", "pages"), { recursive: true });
   fs.writeFileSync(path.join(d, "package.json"), '{"name":"site"}\n');
   return d;

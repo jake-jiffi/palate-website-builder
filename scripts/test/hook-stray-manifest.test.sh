@@ -22,6 +22,8 @@ bad() { echo "FAIL - $1"; fail=$((fail+1)); }
 # The physical path: on macOS /var is a symlink to /private/var, and --init-legacy records the
 # resolved path, so writes through the unresolved one would read as a different project.
 TMP="$(cd "$(mktemp -d)" && pwd -P)"; trap 'rm -rf "$TMP"' EXIT
+# The Stop hook appends to ~/.config/palate/builds.log.json: keep it off the real home.
+export HOME="$TMP/home"; mkdir -p "$HOME"
 
 write() { # <cwd> <file_path>
   printf '{"hook_event_name":"PostToolUse","tool_name":"Write","tool_input":{"file_path":"%s"},"tool_response":{},"cwd":"%s"}' "$2" "$1" |
