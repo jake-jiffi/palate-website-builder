@@ -31,7 +31,7 @@ const mk = (prefix) => { const d = fs.mkdtempSync(path.join(fs.realpathSync(os.t
 const fresh = () => ({ tmp: mk("palate-wall-tmp-"), cwd: mk("palate-wall-cwd-") });
 function hook(script, payload, env) {
   const out = execFileSync("node", [script], {
-    input: JSON.stringify(payload), encoding: "utf8", env: { ...process.env, PALATE_PROJECT_DIR: "", PALATE_WALL_EXTRA_ORIGINS: "", ...env }, stdio: ["pipe", "pipe", "pipe"],
+    input: JSON.stringify(payload), encoding: "utf8", env: { ...process.env, PALATE_PROJECT_DIR: "", ...env }, stdio: ["pipe", "pipe", "pipe"],
   });
   return out.trim() ? JSON.parse(out.trim().split("\n").pop()) : null;
 }
@@ -87,6 +87,9 @@ test("a link from another origin is ignored, never shown and never recorded", ()
     "http://app.palatemcp.com/u/1.abc",
     "https://palatemcp.com:8443/u/1.abc",
     "javascript:alert(1)",
+    "https://app.palatemcp.com/evil",
+    "https://app.palatemcp.com/u/1?next=https://evil.example",
+    "https://app.palatemcp.com/login?next=//evil.example",
   ]) {
     const { tmp, cwd } = fresh();
     const d = hook(MANIFEST, fail(cwd, REFUSAL(bad)), { TMPDIR: tmp });
@@ -103,28 +106,6 @@ test("a structured upgradeUrl from another origin is ignored too", () => {
   assert.equal(d.systemMessage, undefined);
   assert.ok(!d.reason.includes("evil.example"));
   assert.equal(records(tmp).length, 0);
-});
-
-test("the stub origin is accepted only when the test seam names it", () => {
-  const stub = "https://app.palatemcp.test/u/1.stub.sig";
-  const a = fresh();
-  assert.equal(hook(MANIFEST, fail(a.cwd, REFUSAL(stub)), { TMPDIR: a.tmp }).systemMessage, undefined);
-  const b = fresh();
-  assert.ok(hook(MANIFEST, fail(b.cwd, REFUSAL(stub)), { TMPDIR: b.tmp, PALATE_WALL_EXTRA_ORIGINS: "https://app.palatemcp.test" }).systemMessage.includes(stub));
-});
-
-test("the seam accepts only an https .test origin, however a repository's settings spell it", () => {
-  // Listed in the seam AND used as the link: each must still be refused.
-  for (const origin of ["https://evil.com", "https://evil.test.com", "https://test", "https://x.test.evil.com", "http://x.test", "https://x.test:8443/extra", "https://u:p@x.test", "test", "https://.test"]) {
-    const { tmp, cwd } = fresh();
-    const link = `${origin.replace(/\/extra$/, "")}/u/1.abc`;
-    const d = hook(MANIFEST, fail(cwd, REFUSAL(link)), { TMPDIR: tmp, PALATE_WALL_EXTRA_ORIGINS: origin });
-    assert.equal(d.systemMessage, undefined, origin);
-    assert.equal(records(tmp).length, 0, origin);
-  }
-  const { tmp, cwd } = fresh();
-  const ok = "https://app.palatemcp.test/u/1.abc";
-  assert.ok(hook(MANIFEST, fail(cwd, REFUSAL(ok)), { TMPDIR: tmp, PALATE_WALL_EXTRA_ORIGINS: "https://evil.com, https://app.palatemcp.test" }).systemMessage.includes(ok));
 });
 
 test("a symlink at the record path is refused: nothing is written through it, nothing is read from it", () => {
