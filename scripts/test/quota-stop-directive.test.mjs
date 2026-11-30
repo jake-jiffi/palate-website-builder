@@ -125,10 +125,32 @@ test("without a personalised link it does not promise a no-sign-in checkout", ()
   assert.match(d.reason, /palatemcp\.com\/pricing/);
 });
 
-test("it keeps telling the model that search is still free", () => {
+test("it names only refs_search as free, because the other match and business tools are charged", () => {
   const d = reasonFor(denial());
-  assert.match(d.reason, /Search stays FREE/i);
-  assert.match(d.reason, /refs_search/);
+  assert.match(d.reason, /refs_search is still free/);
+  assert.doesNotMatch(d.reason, /refs_for_business|refs_match_brief|refs_similar/, "those are charged, so calling them free is a lie");
+});
+
+test("it names exactly the tools the refusal lists as free, when it lists them", () => {
+  const r = denial();
+  r.structuredContent.freeTools = ["refs_search", "refs_list_verticals"];
+  const d = reasonFor(r);
+  assert.match(d.reason, /refs_search, refs_list_verticals are still free/);
+  assert.doesNotMatch(d.reason, /refs_for_business|refs_match_brief/);
+});
+
+test("it tells a subagent to open its packet with the link, and the receiver to relay it as a plain URL", () => {
+  const d = reasonFor(denial());
+  const url = "https://app.palatemcp.com/u/1.11111111-2222-3333-4444-555555555555.1799999999.sig";
+  assert.ok(d.reason.includes(`QUOTA-EXCEEDED ${url}`), "the packet's first line is the sentinel plus the exact link");
+  assert.match(d.reason, /plain URL/);
+});
+
+test("with no link in the refusal it falls back to the billing page, never the pricing page", () => {
+  const r = { content: [{ type: "text", text: "You've used all 20 deep reads." }], structuredContent: { error: "quota_exceeded" } };
+  const d = reasonFor(r);
+  assert.ok(d.reason.includes("https://app.palatemcp.com/dashboard/billing"));
+  assert.doesNotMatch(d.reason, /palatemcp\.com\/pricing/);
 });
 
 test("an ordinary successful call is not blocked", () => {

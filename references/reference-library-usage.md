@@ -264,13 +264,13 @@ build, it routes it to the template recipe and its budget, and writes a CURATE t
 instead of a wrong clone.
 
 **The ONE exception that fails CLOSED: a quota / upgrade error.** A `refs_*` error
-mentioning the daily limit (`used all … enriched requests for today`,
-`quota_exceeded`, `Upgrade to Pro`) is NOT a donor gap. It means the user hit the
-Palate free tier cap (20 deep reads a month), so falling back to a template recipe and
-continuing would silently ship a shallow build. Treat it as a HARD STOP and relay the
-upgrade prompt (SKILL.md step 6.1): stop calling `refs_*`, tell the user to upgrade at
-https://app.palatemcp.com/dashboard/billing and re-run, and do not write a CURATE task
-(this is billing, not coverage).
+mentioning the limit (`used all … enriched requests`, `quota_exceeded`,
+`Upgrade to Pro`) is NOT a donor gap. It means the user hit the Palate free
+allowance, so falling back to a template recipe and continuing would silently ship a
+shallow build. Treat it as a HARD STOP and relay the upgrade prompt (SKILL.md step 6.1):
+stop calling `refs_*`, give the user the refusal's own upgrade link as a plain URL
+(the billing page https://app.palatemcp.com/dashboard/billing only if it has none) and
+re-run, and do not write a CURATE task (this is billing, not coverage).
 
 ## The organ-transplant method (structure wholesale, then graft two organs)
 

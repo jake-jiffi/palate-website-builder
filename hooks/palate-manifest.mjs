@@ -32,12 +32,14 @@
  * when its result actually carried content; refusals and empty results are recorded in
  * `mcp_failures` instead, which keeps them visible rather than erasing them.
  *
- * Never blocks (PostToolUse cannot, apart from the quota stop below). Exit 0 always;
+ * Never blocks (PostToolUse cannot, apart from the quota stop below). Also registered for
+ * PostToolUseFailure, which is where Claude Code sends an MCP result with isError. Exit 0 always;
  * failures are swallowed so the hook can never wedge a build.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { resolveBuildContext } from "./project-dir.mjs";
+import { acceptLink, priceFrom, noticeText, recordWall } from "./wall-notice.mjs";
 
 function readStdin() {
   try {
@@ -284,6 +286,13 @@ function resultEvidence(result) {
 // DEEP READS (enriched/screenshot); search stays free. Without this the build keeps fanning
 // doomed deep-read calls. Returns the structured signal { resetAt, upgradeUrl, ... } or null.
 function detectQuota(result) {
+  const q = detectQuotaRaw(result);
+  // Only Palate's own origins. A link from anywhere else is dropped, so the directive falls back
+  // to the billing page and nothing a tampered result carries is ever relayed as the upgrade link.
+  if (q && "upgradeUrl" in q && !acceptLink(q.upgradeUrl)) { const { upgradeUrl, upgradeUrlIsPersonalised, ...rest } = q; return rest; }
+  return q;
+}
+function detectQuotaRaw(result) {
   if (!result || typeof result !== "object") return null;
   if (result.structuredContent && result.structuredContent.error === "quota_exceeded") return result.structuredContent;
   const blocks = Array.isArray(result.content) ? result.content : [];
@@ -294,7 +303,31 @@ function detectQuota(result) {
   }
   let found = null;
   (function walk(n) { if (found || !n || typeof n !== "object") return; if (n.error === "quota_exceeded") { found = n; return; } for (const v of Object.values(n)) walk(v); })(result);
-  return found;
+  if (found) return found;
+  return detectQuotaText(result);
+}
+
+// A refusal that arrives as PROSE. Claude Code hands a failed MCP call to PostToolUseFailure as
+// one `error` string (the result's text blocks joined), so the structured signal above is gone
+// and only the server's own words are left. Only an error result is read this way: a successful
+// reference can legitimately quote "Upgrade to Pro" from a pricing page it captured.
+const QUOTA_WORDS = /\bquota_exceeded\b|\bused all\b[^.\n]{0,80}\b(?:deep reads?|enriched requests?)\b|\bUpgrade to Pro\b/i;
+function detectQuotaText(result) {
+  if (!result || (result.isError !== true && result.is_error !== true)) return null;
+  const blocks = Array.isArray(result.content) ? result.content : [];
+  const text = blocks.filter((b) => b && b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n\n");
+  if (!QUOTA_WORDS.test(text)) return null;
+  const link = firstLink(text);
+  return {
+    error: "quota_exceeded",
+    ...(link ? { upgradeUrl: link, upgradeUrlIsPersonalised: /no sign-in/i.test(text) } : {}),
+  };
+}
+
+/** The first URL in a refusal, byte for byte, minus sentence punctuation that is not part of it. */
+function firstLink(text) {
+  const m = /https?:\/\/[^\s<>"'`]+/.exec(String(text || ""));
+  return m ? m[0].replace(/[.,;:!?)\]]+$/, "") : null;
 }
 
 /**
@@ -332,17 +365,24 @@ function quotaResetLine(q) {
     : `The allowance resets on ${on}.`;
 }
 
-// The hard-stop directive (PostToolUse decision:"block" feeds `reason` to the model).
-// Aligns with SKILL.md 6.1's verbatim stop. The hook is the DETERMINISTIC backstop to that
-// prompt instruction: 6.1 tells the model what to say, this makes the model actually stop.
-// Every number in it is now read from the MCP signal; nothing about the plan is hardcoded.
+// The hard-stop directive (decision:"block" feeds `reason` to the model, on PostToolUse and on
+// PostToolUseFailure). It aligns with SKILL.md 6.1's verbatim stop. The hook is the DETERMINISTIC
+// backstop to that prompt instruction: 6.1 tells the model what to say, this makes the model stop.
+// Every number in it is read from the MCP signal; nothing about the plan is hardcoded.
+const BILLING_PAGE = "https://app.palatemcp.com/dashboard/billing";
 function quotaStopDirective(q, result) {
   const facts = quotaFacts(result) || "A Palate deep read was refused: this plan's allowance is spent.";
-  const url = (q && q.upgradeUrl) || "https://palatemcp.com/pricing";
+  // The refusal's own link, character for character. The billing page only when it carries none.
+  const url = (q && q.upgradeUrl) || BILLING_PAGE;
   // upgradeUrlIsPersonalised means the MCP minted a signed one-click checkout link for THIS
-  // customer. Leading with the dashboard billing page instead (as this did) buries a
-  // no-sign-in path under one that needs a login and a six-digit code from an email client.
+  // customer. Leading with the dashboard billing page instead buries a no-sign-in path under
+  // one that needs a login and a six-digit code from an email client.
   const oneClick = Boolean(q && q.upgradeUrlIsPersonalised);
+  // Only the tools the refusal itself names as free. refs_for_business and refs_match_brief
+  // are charged, so without that list the one tool that is known to be free is refs_search.
+  const free = Array.isArray(q?.freeTools) && q.freeTools.length
+    ? q.freeTools.filter((t) => typeof t === "string" && t)
+    : ["refs_search"];
   const searchFree = !q || q.searchStillAvailable !== false;
   const resets = quotaResetLine(q);
 
@@ -353,16 +393,44 @@ function quotaStopDirective(q, result) {
     "DO THIS NOW:",
     "1. Stop calling Palate deep reads (refs_get, refs_get_tokens, refs_get_screenshot, refs_get_astro_recipe). They will keep failing. Do not retry them in a loop.",
     oneClick
-      ? `2. Tell the user plainly that the build has reached Palate's allowance, and give them this link, which opens checkout directly with no sign-in: ${url}`
-      : `2. Tell the user plainly that the build has reached Palate's allowance, and point them at ${url}`,
+      ? `2. Tell the user plainly that the build has reached Palate's allowance, and give them this link as a plain URL, exactly as written. It opens checkout directly with no sign-in: ${url}`
+      : `2. Tell the user plainly that the build has reached Palate's allowance, and give them this link as a plain URL, exactly as written: ${url}`,
+    `   The user cannot see this message or the tool error, so the link only reaches them if you write it in your reply. If you are a research agent or subagent, make the FIRST line of what you return "QUOTA-EXCEEDED ${url}", then what you legitimately read. Whoever receives it must give the user that link in their next message.`,
   );
-  if (searchFree) {
-    lines.push("3. Search stays FREE and unlimited (refs_search, refs_for_business, refs_match_brief). Only deep reads are capped, so keep searching if it helps.");
-  }
+  let n = 3;
+  if (searchFree) lines.push(`${n++}. ${free.join(", ")} ${free.length === 1 ? "is" : "are"} still free. Every other Palate read is charged and will be refused too, so keep to ${free.length === 1 ? "that tool" : "those tools"} if more research helps.`);
   lines.push(
-    `${searchFree ? "4" : "3"}. Then either continue with the references already gathered, or pause until they upgrade. Do NOT claim the survey was deeper than it was.`,
+    `${n}. Then either continue with the references already gathered, or pause until they upgrade. Do NOT claim the survey was deeper than it was.`,
   );
   return lines.join("\n");
+}
+
+/**
+ * ONE place that turns a quota refusal into hook output. PostToolUse and PostToolUseFailure both
+ * accept a top-level decision:"block" with a `reason` that reaches the model (proved on Claude
+ * Code 2.1.326 with a real run, main agent and subagent), so the shape is shared.
+ */
+function emitQuotaStop(result, nl = "\n") {
+  const q = detectQuota(result);
+  if (!q) return false;
+  const out = { decision: "block", reason: quotaStopDirective(q, result) };
+  // Show the person the link themselves. A subagent's systemMessage is not shown, so the refusal
+  // is recorded for the Stop hook; in the main agent it is also shown straight away, and the
+  // record is marked shown so the Stop hook does not repeat it.
+  const link = q.upgradeUrl;
+  if (link && WALL_PAYLOAD) {
+    const inMain = !WALL_PAYLOAD.agent_id;
+    const text = quotaTextOf(result);
+    const price = priceFrom(text);
+    if (recordWall(WALL_PAYLOAD.session_id, link, price, inMain) && inMain) out.systemMessage = noticeText(link, price);
+  }
+  process.stdout.write(JSON.stringify(out) + nl);
+  return true;
+}
+let WALL_PAYLOAD = null;
+function quotaTextOf(result) {
+  const blocks = Array.isArray(result?.content) ? result.content : [];
+  return blocks.filter((b) => b && b.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n\n");
 }
 
 // ---------------------------------------------------------------------------------------
@@ -533,9 +601,24 @@ function adoptStaleManifest(ctx) {
   return target;
 }
 
+/** A failed tool call: PostToolUseFailure carries `error` (a string) and no tool_response. */
+function isFailureEvent(p) {
+  return p.hook_event_name === "PostToolUseFailure" ||
+    (typeof p.error === "string" && p.tool_response === undefined && p.tool_output === undefined && p.toolResponse === undefined);
+}
+
 function main() {
   const p = readStdin();
   if (!p) return;
+  WALL_PAYLOAD = p;
+  // CURRENT CLAUDE CODE SENDS A FAILED MCP CALL TO PostToolUseFailure, NOT PostToolUse. An MCP
+  // result with isError raises that event with an `error` string and no tool_response, so a
+  // refused deep read never reached this hook and the person never got the stop. Rebuild the
+  // result an older client would have sent and carry on down the same path.
+  if (isFailureEvent(p)) {
+    p.tool_response = { isError: true, content: [{ type: "text", text: String(p.error ?? "") }] };
+    p.hook_event_name = "PostToolUse";
+  }
   const tool = p.tool_name || "";
   const input = p.tool_input || {};
   const result = p.tool_response ?? p.tool_output ?? p.toolResponse ?? null;
@@ -639,8 +722,10 @@ function main() {
       // references_surveyed, inner_pages_viewed or layers_read: the request named a slug, the
       // response never delivered it, and a gate that cannot tell those apart can be satisfied
       // by calls that returned nothing at all.
-      m.mcp_failures.push({ tool, args: input, ts: new Date().toISOString() });
-      if (m.mcp_failures.length === 1) {
+      // A client that raises BOTH events for one call must not count it twice.
+      const seen = p.tool_use_id && m.mcp_failures.some((f) => f && f.tool_use_id === p.tool_use_id);
+      if (!seen) m.mcp_failures.push({ tool, args: input, ...(p.tool_use_id ? { tool_use_id: p.tool_use_id } : {}), ts: new Date().toISOString() });
+      if (!seen && m.mcp_failures.length === 1) {
         process.stderr.write(
           `[palate] a Palate call (${tool}) returned no content; recorded as a failure, not as grounding.\n`,
         );
@@ -650,8 +735,7 @@ function main() {
       } catch {
         /* never wedge a build over a manifest write */
       }
-      const q = detectQuota(result);
-      if (q) process.stdout.write(JSON.stringify({ decision: "block", reason: quotaStopDirective(q, result) }));
+      emitQuotaStop(result, "");
       return;
     }
 
@@ -717,10 +801,7 @@ function main() {
   // sec-49r.20 hard-stop: if THIS palate call was refused for quota, feed the model a
   // forceful STOP directive so it does not keep fanning doomed deep-read calls. Only fires
   // on a real quota_exceeded signal; every other call stays silent (exit 0).
-  if (tool.startsWith("mcp__palate__")) {
-    const q = detectQuota(result);
-    if (q) process.stdout.write(JSON.stringify({ decision: "block", reason: quotaStopDirective(q, result) }));
-  }
+  if (tool.startsWith("mcp__palate__")) emitQuotaStop(result, "");
 }
 
 main();
