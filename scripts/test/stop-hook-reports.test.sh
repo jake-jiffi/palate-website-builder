@@ -91,7 +91,7 @@ let raw = ""; process.stdin.on("data", (d) => (raw += d)).on("end", () => {
 });' 2>/dev/null)"
 want "the ungrounded headline reaches the user" "$umsg" "ZERO Palate MCP calls"
 want "and so does what went unchecked"          "$umsg" "Unchecked:"
-want "and the command that fixes it"            "$umsg" "claude mcp add"
+want "and the step that fixes it"               "$umsg" "Plugins, open Palate, Connect"
 
 # --- THE NO-JQ SKIP SAYS HOW TO FIX IT, AND BOTH GATES ARE HEARD -------------------------
 # Without jq every gate is off. The operator saw one line with no remedy, and the depth gate's

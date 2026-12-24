@@ -13,7 +13,7 @@ A="$DIR/references/anti-patterns.md"
 fail() { echo "FAIL: $1"; exit 1; }
 
 # 1. The build spine + the MCP namespace must be present in BOTH the doctrine and LEGACY.md.
-for f in DIVERGE CONVERGE COMMISSION EXPLORE "mcp__palate"; do
+for f in DIVERGE CONVERGE COMMISSION EXPLORE "refs_list_verticals"; do
   grep -q "$f" "$D" || fail "doctrine is missing '$f' (the build spine / MCP namespace)"
   grep -q "$f" "$S" || fail "LEGACY.md is missing '$f' but the doctrine has it (they diverged)"
 done

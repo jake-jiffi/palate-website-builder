@@ -1,28 +1,51 @@
 # Palate Website Builder
 
-Palate helps Claude and Codex turn an existing website, brief and assets into working Astro designs. It uses real reference sites for composition and interaction, keeps motion in the normal experience, and carries the chosen direction into the finished site.
+Palate builds websites with Claude. You say what the site is for, and it shows you working pages you can click through, grounded in a library of more than 2,000 real, closely studied websites. Pick the one you like and it finishes the site: every page, on phones too, with motion and the search basics.
 
-## Live design beta
+It works from whatever you have: an existing website, a brand guide, some photos, or only an idea.
 
-New builds start in an empty directory. The first useful design appears as a live page while the remaining options are being made. Choose in chat, then continue in the same project. Its saved choice and runtime work across sessions and hosts.
+## Set it up
+
+In the Claude desktop app, on a paid Claude plan:
+
+1. Click **Plugins**, **Add**, **Add marketplace**, and enter `jake-jiffi/palate-marketplace`.
+2. Choose **palate-website-builder** and click **Add**.
+3. On its page, under **Connectors**, click **Connect** beside **palate**, sign in and click **Allow**. This makes your Palate account if you don't have one.
+4. Click **Code**, open a new, empty folder, and set the mode to **Auto**.
+5. Type: *Use Palate to build a website for my bakery.*
+
+In a terminal, it's one command, then `/mcp` to sign in:
+
+```bash
+claude plugin install palate-website-builder --marketplace jake-jiffi/palate-marketplace
+```
+
+[INSTALL.md](INSTALL.md) has the same steps with what to do when something looks different, plus ChatGPT, Codex, Cursor and other tools.
+
+Palate's tools run on [Node](https://nodejs.org) 22.12 or later, a free download. macOS and Linux run everything. On Windows, some checks need Git Bash and say so when they can't run.
+
+## What it sends, and where
+
+- **To Palate** (`mcp.palatemcp.com`): what it looks up in the library, such as a short description of the business, a search or the name of a reference, and the sign-in that says who you are. Palate keeps a log of these lookups. Your files and your site stay on your computer. [Privacy](https://palatemcp.com/privacy) and [terms](https://palatemcp.com/terms).
+- **To Claude**: everything in your session, as with any Claude session.
+- **To Higgsfield**, only if you connect it and agree to a budget: what's needed to make an image or video.
+- **To your host, GitHub or email service**, only when you ask to put a site live.
+
+Free accounts get a monthly number of deep reads. Searching is free. When the reads run out, Palate says so and shows a link, and nothing you've built is lost.
+
+## Working on a site
 
 - Start with [the builder skill](SKILL.md) and [live build instructions](references/live-build.md).
-- Run the generated project's `npm run preview:live` to open its development gallery. The gallery and discarded draft routes are excluded from production builds.
-- Use `node scripts/palate.mjs status` to resume. The project owns a pinned runtime; it does not search another host's plugin cache.
-- Existing Shopify stores can use the optional buying integration. Service, portfolio, editorial and SaaS marketing websites retain their own journeys. A Shopify CDN image alone does not make a website a shop.
-- Reduced motion is a visitor preference, with an alternative interaction. It is not the design default.
+- `npm run preview:live` in the project opens the development gallery. The gallery and discarded drafts are left out of the live site.
+- `node scripts/palate.mjs status` says where a project is up to. A project keeps its own copy of the runtime, so it carries on in another session or another tool.
+- Existing Shopify stores can use the optional buying integration. A Shopify image address alone doesn't make a website a shop.
+- Reduced motion is a visitor's preference, with an alternative interaction. It isn't the design default.
 
-A new design preview needs Node 22.12 or later and the Palate MCP connection. Hosting, email delivery, CMS, private brand packages and commerce persistence are configured when the actual project needs them. A local preview does not establish production delivery or deployment.
+An independent critic reviews the chosen direction once it's viewable, and the whole site before handover. It asks for deeper work when design, creativity or motion falls short, within four shared rounds. You can ask for it yourself with `/palate-website-builder:jury`. [The critic protocol](references/critic-review.md) has the detail.
 
-The beta package includes conventional skill discovery for Claude and Codex. Install only one Palate plugin at a time. Connect the existing `palate` MCP server through the host's supported settings, keep its token in the environment, and start a fresh session after updating. Hook installation and hook trust are separate; the explicit project commands remain available without hooks.
+# Older sites and brand packages
 
-Existing projects without `palate.project.json`, brand packages and legacy maintenance use [LEGACY.md](LEGACY.md). They are not automatically migrated. The details below apply to those retained workflows, including their older scaffold and deployment setup.
-
-Live builds include an independent critic after the chosen direction is viewable and before full-site handover. The coordinator autonomously deepens the critic/builder effort when observed design, creativity or motion gaps need stronger work; a manual request or rating is not required. You can also ask for a **jury review** or use `/palate-website-builder:jury`. [The critic protocol](references/critic-review.md) shares four revision rounds across corrections, escalation and final repairs, with early stopping, stable Palate references and actual motion checks. It preserves identity and product facts, stays separate from the grading instrument and does not restart for small edits.
-
-# Legacy website and brand workflows
-
-A Claude Code skill that builds production-grade Astro websites, grounded by the Palate MCP. The Palate MCP serves a library of analysed real websites (with inner-page depth, design tokens, do/don't rules, component prompts, and a taste layer), so the sites this skill builds carry real design craft instead of generic AI output.
+Projects without `palate.project.json`, brand packages and 1.x maintenance use [LEGACY.md](LEGACY.md). They aren't moved to the new way of building. The rest of this page is about them.
 
 ## Two modes
 
@@ -41,35 +64,6 @@ Palate MCP references  ──informs──>  BUILD SITE
 
 A website build can trigger a brand build in-process (Phase 0, when the client has no brand package yet). The Palate MCP's reference library feeds every build with real design taste.
 
-## Requirements
-
-**macOS or Linux.** The gates are shell scripts, so on Windows run Claude Code inside WSL or
-Git Bash. Without a shell the plugin still builds but every deterministic gate is skipped, and
-it says so rather than reporting a pass. Details in `INSTALL.md`.
-
-## Install
-
-Palate is a Claude Code plugin (it bundles the skill, the agents, and the MCP-depth enforcement
-hooks). In your terminal, one at a time (these work for Claude Code in the terminal, an IDE or the
-desktop app; the `/plugin` chat commands only run in the terminal version):
-```bash
-claude plugin marketplace add jake-jiffi/palate-marketplace
-claude plugin install palate-website-builder@palate
-```
-Then connect the Palate MCP, in the same terminal. Two equal paths (always with `--scope user`, so the connector exists in
-every directory the skill builds in, not just the current one). Static token (deterministic, one
-header, works in CLI / IDE / Desktop / CI), token from https://app.palatemcp.com:
-```bash
-claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp --header 'Authorization: Bearer plt_live_...'
-```
-Or OAuth (no-copy convenience, browser sign-in):
-```bash
-claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp
-```
-Restart Claude Code so the plugin loads. With the token, Palate is connected; without it, run `/mcp`,
-choose `palate`, then Authenticate, and click Allow in the browser. Full steps, updating, and the
-legacy/manual path: see `INSTALL.md`.
-
 ## Layout
 
 - `SKILL.md`: mode dispatch + the two mode workflows
@@ -77,12 +71,12 @@ legacy/manual path: see `INSTALL.md`.
 - `scripts/`: build scripts, brand scripts (brand- prefixed where they'd collide), all tested bash
 - `templates/`: `astro-project/` (the site, build-in-CI workflows), `brand-repo-skeleton/` (the brand package shape), `cms-sanity/` (the opt-in CMS overlay, applied by `scripts/add-sanity.sh`), `sanity-schema/`, `github-workflows/`, `cro/` (dormant sub-skills as .tpl)
 
-## Setup required once per machine
+## What the older workflows need
 
-`gh`, `node` 22+, `npm`, `jq`, plus env for the modes you use:
+`gh`, `node` 22+, `npm` and `jq`, plus settings for the mode you use:
 
-- **Build a website**: Vercel CLI (`vercel`), `RESEND_API_KEY`. `SANITY_AUTH_TOKEN` + `SANITY_ORG_ID` (your Sanity org id, from Settings then API in the Sanity dashboard) are needed **only if the build adds a CMS**; the default scaffold has none. The brand GitHub Packages token (`GITHUB_PACKAGES_TOKEN` in `~/.npmrc`, `read:packages` scope) is **Required unless you pass `--vendor-brand`**, since a build consumes the private brand package.
-- **Build a brand package**: `GITHUB_PACKAGES_TOKEN` with `write:packages` scope (this mode publishes a package).
+- **Build a website**: the Vercel CLI and `RESEND_API_KEY`. `SANITY_AUTH_TOKEN` and `SANITY_ORG_ID` only if the build adds a CMS. A GitHub Packages token with `read:packages` in `~/.npmrc` only if the build uses a private brand package; pass `--vendor-brand` to do without.
+- **Build a brand package**: a GitHub Packages token with `write:packages`.
 
 `scripts/preflight.sh` (build) and `scripts/brand-preflight.sh` (brand) check what's needed.
 
@@ -111,7 +105,3 @@ still render differently.
 Accessibility is a subset of axe rather than a WCAG pass, and performance is a throttled local
 lab run of Core Web Vitals on the home route. `references/testing.md` says exactly what each
 one covers; nothing here runs Lighthouse.
-
-## The Palate MCP
-
-The skill reads the reference library through the Palate MCP (`palate` connector, `refs_*` tools) at `https://mcp.palatemcp.com/api/mcp` (http transport), authenticated with your `plt_live_...` token. You add the connector once with `claude mcp add --scope user` (see Install); the token is baked into your Claude Code config, so there is no env var to manage and the tools resolve as `mcp__palate__*` for the skill and the depth gate.

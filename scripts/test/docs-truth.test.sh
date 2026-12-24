@@ -561,7 +561,7 @@ matches "palate-verifier.md carries the judging step as a step" \
   "agents/palate-verifier.md" "^2c\."
 present "palate-verifier.md names the file the judgements are collected into" \
   "agents/palate-verifier.md" "judgements.json"
-# THE VERIFIER HAS NO Agent TOOL (its frontmatter is Bash, Read, Grep, Glob, Write, mcp__palate),
+# THE VERIFIER HAS NO Agent TOOL (its frontmatter disallows it),
 # so a doctrine telling it to dispatch a subagent describes a thing it cannot do. The main build
 # agent dispatches, exactly as it does for the site ladder.
 absent "palate-verifier.md never tells the verifier to dispatch a subagent" \
@@ -714,12 +714,16 @@ present "commands/README.md says the judge states three surfaces" \
 # agent that cannot do its own step 6 and step 7. The verifier is the opposite ruling: it has
 # no Agent tool on purpose, because the judging subagents must know nothing about this build,
 # so it STATES the comparisons and the main build agent dispatches them.
-matches "palate-surveyor.md may write the packet files it is told to write" \
-  "agents/palate-surveyor.md" "^tools:.*Write"
-absent "palate-verifier.md is not given an Agent tool" \
-  "agents/palate-verifier.md" "tools: Bash, Read, Grep, Glob, Write, mcp__palate, Agent"
-matches "palate-verifier.md's tools line carries no Agent or Task tool" \
-  "agents/palate-verifier.md" "^tools:[^A-Za-z]*\(Bash\|Read\|Grep\|Glob\|Write\|mcp__palate\|, \)*$"
+# Both are said as what is DISALLOWED. An allowlist has to name the library's tools, and their
+# names depend on how the person connected (hooks/tool-names.mjs), so a list loses the library.
+matches "palate-surveyor.md may not edit the product" \
+  "agents/palate-surveyor.md" "^disallowedTools: Edit, NotebookEdit, Agent$"
+matches "palate-verifier.md is not given an Agent tool" \
+  "agents/palate-verifier.md" "^disallowedTools: .*Agent"
+for agent in surveyor verifier; do
+  absent "palate-$agent.md keeps Write, which it needs for its own evidence" \
+    "agents/palate-$agent.md" "disallowedTools: .*Write"
+done
 present "explore-stage.md publishes the canvas only once the judge has passed" \
   "references/explore-stage.md" "once the board judge"
 

@@ -2,11 +2,29 @@
 
 What changed in the Palate website builder, and why it matters to a build you are about to run.
 
-Update from a terminal with `claude plugin marketplace update palate`, then
-`claude plugin update palate-website-builder@palate`, then restart Claude Code. The first command only
-refreshes the list of versions; the second installs the new one. No reinstall is needed.
+In the Claude app, a plugin you added under Plugins updates itself. In a terminal, run
+`claude plugin marketplace update palate`, then `claude plugin update palate-website-builder@palate`.
+Start a new session after either.
 
 ## 2.2.0 (in progress)
+
+**Set up without a terminal.** The plugin carries its own connection to the library again, so there is
+no command to paste and no token to copy. Add Palate under Plugins in the Claude app, click Connect,
+sign in and click Allow. That also makes your account. If you connected Palate before, nothing changes
+and you won't be asked to sign in again. `INSTALL.md` is rewritten around the app, with the terminal
+second.
+
+**It works however you connected.** Claude gives the same tool a different name depending on whether it
+came from the plugin, a command or a connector. The hooks only knew one of those names. Anyone connected
+another way had no reads recorded, never saw the upgrade link, and could have Higgsfield credits spent
+without being asked. Every hook now knows them all, and the research and checking agents no longer lose
+the library.
+
+**A design option can't claim a reference nobody read.** If there is no record of a read, the option is
+refused, or marked as unchecked with the reason. Before, no record meant no check.
+
+**A refused connection says so.** If the library stops accepting your sign-in, Palate tells you once, with
+the one thing to do.
 
 **The person always gets the upgrade link.** When Palate refuses a deep read because the free
 allowance is used up, the link to continue now reaches you whether the refusal happened in the

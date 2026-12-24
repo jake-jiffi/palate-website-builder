@@ -15,9 +15,10 @@
  *   - NEVER blocks and exits 0 always, including on a malformed payload, an unreadable file or a
  *     thrown error. Nothing here is worth costing someone a session.
  *   - SINGLE-DIGIT MILLISECONDS of its own work. Everything is an fs read against a file that is
- *     already small, every walk is bounded and exits on its first hit, and nothing spawns a
- *     process, imports a sibling module, touches git or opens a socket. PALATE_HOOK_TIMING=1
- *     prints the real figure to stderr.
+ *     already small, every walk is bounded and exits on its first hit, and nothing touches git or
+ *     opens a socket. PALATE_HOOK_TIMING=1 prints the real figure to stderr. The one exception is a
+ *     live-design site, where the package's `keep` command gets up to two seconds to say what the
+ *     site is and what is worth doing next.
  *
  * It reports facts, never verdicts. "The index is behind" is a fact; "your site is broken" is a
  * judgement this hook has not earned, because it has rendered nothing and run no check.
@@ -26,7 +27,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import os from "node:os";
-import { handleLiveWorkflow } from "./live-workflow.mjs";
+import { handleLiveWorkflow, liveSessionLine } from "./live-workflow.mjs";
+import { keep } from "./palate-keep.mjs";
+import { examplePasted } from "./connection-notice.mjs";
 
 // A source file newer than its baseline by less than this is checkout noise, not an edit. See
 // staleBaselines() for why the comparison is mtime-to-mtime rather than mtime-to-timestamp.
@@ -43,6 +46,8 @@ const WALK_BUDGET = 800;
 const MAX_CLAUSES = 4;
 
 const started = process.hrtime.bigint();
+const lines = []; // what Claude is told
+let owner = null; // what the person sees
 
 function readStdin() {
   try {
@@ -201,7 +206,20 @@ function daysSincePublished(index) {
 
 function main() {
   const payload = readStdin();
-  if (!payload || payload.source !== "compact") pluginNotices();
+  if (!payload || payload.source !== "compact") {
+    const example = examplePasted(os.homedir());
+    if (example) { owner = example.person; lines.push(example.claude); }
+    pluginNotices();
+  }
+  const live = liveSessionLine(payload || {});
+  if (live) {
+    // A finished site says what it is and what is worth doing next. Anything else keeps the one line.
+    const answer = payload?.source === "compact" || !live.root ? null : keep("start", live.root, 2_000);
+    const say = answer?.active && Array.isArray(answer.say) ? answer.say.filter((l) => typeof l === "string" && l) : [];
+    if (say.length) owner = [owner, ...say].filter(Boolean).join("\n");
+    lines.push(say.length ? [...say, answer.do].filter(Boolean).join("\n") : live.line);
+    return;
+  }
   if (handleLiveWorkflow(payload || {}, "SessionStart")) return;
 
   // "compact" is not a session opening, it is the middle of one. The person has already seen this
@@ -261,7 +279,7 @@ function main() {
 
   if (!clauses.length) return;
   const line = `Palate: ${clauses.slice(0, MAX_CLAUSES).join(" · ")}${red ? ` · run /${pluginName()}:status` : ""}`;
-  process.stdout.write(line + "\n");
+  lines.push(line);
 }
 
 try {
@@ -269,6 +287,8 @@ try {
 } catch {
   /* a hook that throws on the first turn of a session is worse than a hook that says nothing */
 }
+if (owner) process.stdout.write(JSON.stringify({ systemMessage: owner, hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: lines.join("\n") } }) + "\n");
+else if (lines.length) process.stdout.write(lines.join("\n") + "\n");
 if (process.env.PALATE_HOOK_TIMING === "1") {
   process.stderr.write(`palate-sessionstart: ${(Number(process.hrtime.bigint() - started) / 1e6).toFixed(2)}ms\n`);
 }
@@ -285,8 +305,8 @@ function pluginName() {
   }
 }
 
-// Two notices that sit outside any one site. Once per machine after the 2.0 update: what changed
-// and the way back to the previous builder. Every session while another Palate plugin is installed
+// Two notices that sit outside any one site. Once per machine after the 2.0 update, for someone who
+// used Palate before it: what changed and the way back to the previous builder. Every session while another Palate plugin is installed
 // beside this one: both register the same hooks, so a build double-counts its library calls.
 function pluginNotices() {
   const name = pluginName();
@@ -298,17 +318,18 @@ function pluginNotices() {
       .filter((key) => /^palate-(beta|classic)@/.test(key))
       .map((key) => key.split("@")[0]);
     if (others.length) {
-      process.stdout.write(`Palate: ${others.join(" and ")} is installed beside palate-website-builder. Use one Palate plugin at a time: uninstall one with claude plugin uninstall <name>@palate, then restart.\n`);
+      lines.push(`Palate: ${others.join(" and ")} is installed beside palate-website-builder. Use one Palate plugin at a time. In the Claude app, open Plugins and remove one. In a terminal: claude plugin uninstall <name>@palate. Then start a new session.`);
     }
   } catch {
     /* no plugin registry to read is not worth a warning */
   }
   try {
     const marker = path.join(home, ".config", "palate", "notice-2.0.0");
-    if (fs.existsSync(marker)) return;
-    fs.mkdirSync(path.dirname(marker), { recursive: true });
+    // No folder means Palate has never been used here, and there is nothing to go back to.
+    // servers.json is only which connector is Palate's (tool-names.mjs), and somebody new has one too.
+    if (fs.existsSync(marker) || fs.readdirSync(path.dirname(marker)).every((f) => f.startsWith("servers.json"))) return;
     fs.writeFileSync(marker, new Date().toISOString() + "\n");
-    process.stdout.write("Palate 2.0: new sites now start with working design options you can click through, and existing sites carry on as before. To go back to the previous builder, in a terminal: claude plugin uninstall palate-website-builder@palate, then claude plugin install palate-classic@palate, then restart Claude Code.\n");
+    lines.push("Palate 2.0: new sites now start with working design options you can click through, and existing sites carry on as before. To go back to the previous builder, open Plugins in the Claude app, remove palate-website-builder, add palate-classic, then start a new session. In a terminal: claude plugin uninstall palate-website-builder@palate, then claude plugin install palate-classic@palate.");
   } catch {
     /* a read-only home costs the notice, never the session */
   }

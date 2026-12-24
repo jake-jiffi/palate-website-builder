@@ -217,6 +217,19 @@ export function recordWall(payload, link, price, shown) {
   }
 }
 
+/** Is this the first time this session that `what` happened? With nowhere safe to remember it, yes. */
+export function firstTime(payload, what) {
+  const sid = sessionId(payload?.session_id);
+  const dir = sid && recordDir(payload);
+  if (!dir) return true;
+  try {
+    fs.closeSync(fs.openSync(path.join(dir, `palate-${what}-${sid}`), fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | nofollowFlag(), 0o600));
+    return true;
+  } catch (error) {
+    return error.code !== "EEXIST";
+  }
+}
+
 /** The line to show for this session, once. The record is deleted whether or not it is shown. */
 export function takeWall(payload) {
   const sid = sessionId(payload?.session_id);
