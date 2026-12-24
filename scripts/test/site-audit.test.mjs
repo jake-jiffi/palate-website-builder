@@ -155,6 +155,15 @@ test('the search check says no to a build that hides or names localhost', t => {
   edit(project, 'dist/robots.txt', () => 'User-agent: *\nDisallow: /\n'); assert.match(run().stderr, /hides the whole site/); assert.equal(run().status, 1);
   for (const name of ['index.html', 'sitemap-0.xml', 'sitemap-index.xml', 'robots.txt', 'llms.txt']) edit(project, `dist/${name}`, text => text.replaceAll('https://www.harbourdrainco.example', 'http://localhost:4321')); assert.match(run().stderr, /names localhost/); assert.equal(run().status, 1);
 });
+test('pages made from a plain list are read from the build; pages made on request stay unknown', t => {
+  const project = finished(t), at = 'https://www.harbourdrainco.example', run = () => spawnSync(process.execPath, [path.join(here, '../gate-seo.mjs'), project], { encoding: 'utf8' });
+  fs.writeFileSync(path.join(project, 'palate.project.json'), '{}'); fs.copyFileSync(path.join(template, 'src/pages/robots.txt.ts'), path.join(project, 'src/pages/robots.txt.ts'));
+  const source = path.join(project, 'src/pages/[drain].astro'); fs.writeFileSync(source, "---\nexport const getStaticPaths = () => ['sinks'].map(drain => ({ params: { drain } }));\n---\n<h1>Drain</h1>");
+  fs.mkdirSync(path.join(project, 'dist/sinks')); const html = fs.readFileSync(path.join(project, 'dist/index.html'), 'utf8'); fs.writeFileSync(path.join(project, 'dist/sinks/index.html'), html.replace(`rel="canonical" href="${at}/"`, `rel="canonical" href="${at}/sinks/"`));
+  assert.match(run().stderr, /route missing from the sitemap[\s\S]*\/sinks/);
+  edit(project, 'dist/sitemap-0.xml', xml => xml.replace('</urlset>', `<url><loc>${at}/sinks/</loc></url></urlset>`)); assert.equal(run().status, 0, run().stderr);
+  fs.writeFileSync(source, '---\nexport const prerender = false;\n---\n<h1>Drain</h1>'); assert.equal(run().status, 2); assert.match(run().stderr, /not enumerable/);
+});
 
 function visitor(origin = 'https://site.example') {
   const loaded = []; const w = { location: { origin, protocol: new URL(origin).protocol, pathname: '/contact/', search: '?email=a@b.example' }, document: { title: 'Secret title', createElement: () => ({}), head: { append: item => loaded.push(item.src) } } };

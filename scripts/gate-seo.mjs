@@ -316,6 +316,25 @@ function collectionOf(route) {
   return m ? m[1] : null;
 }
 
+/**
+ * The addresses a prerendered dynamic route really produced, read from the build. A shop's
+ * [product].astro over a plain list names no collection, and every page it makes is on disk, so
+ * the build answers what the parser can't. Only for a route the build prerendered: a page the
+ * server makes on request leaves nothing here, and stays unknown. New-style projects only: they
+ * build static pages, where the older scaffold renders on request.
+ */
+function builtFrom(route) {
+  if (!existsSync(join(dir, "palate.project.json")) || /export\s+const\s+prerender\s*=\s*false/.test(read(join(dir, route.source)) || "")) return null;
+  const shape = new RegExp(`^${route.path.split(/(\[[^\]]+\])/).map((part) =>
+    /^\[\.\.\./.test(part) ? ".*" : /^\[/.test(part) ? "[^/]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("")}/?$`);
+  const page = /\.(astro|md|mdx)$/.test(route.source);
+  const fixed = new Set(index.routes.filter((r) => r.kind !== "dynamic").map((r) => norm(r.path)));
+  const hits = outFiles.filter((f) => f.endsWith(".html") === page)
+    .map((f) => (page ? routeOfHtml(f) : "/" + relative(outRoot, f).replace(/\\/g, "/")))
+    .filter((p) => shape.test(p) && !fixed.has(p) && !NEVER_INDEXED.has(p));
+  return hits.length ? { page, hits } : null;
+}
+
 for (const r of index.routes) {
   if (r.kind === "endpoint") { knownRoutes.add(r.path); continue; }
   if (NEVER_INDEXED.has(r.path)) { knownRoutes.add(r.path); continue; }
@@ -333,8 +352,13 @@ for (const r of index.routes) {
   }
 
   // dynamic
+  const built = builtFrom(r);
   // More than one bracket segment and the entry id fills only one of them, so every URL this
   // would predict is wrong. Say so rather than emit a page of confident nonsense.
+  if (built && ((r.path.match(/\[/g) || []).length > 1 || !built.page || (!commerceUrlsFor(r, dir) && !collectionOf(r)))) {
+    for (const p of built.hits) { knownRoutes.add(p); if (built.page) expected.push({ path: p, why: `${r.source} (built)` }); }
+    continue;
+  }
   if ((r.path.match(/\[/g) || []).length > 1) {
     cannot(
       "dynamic route has more than one parameter",
