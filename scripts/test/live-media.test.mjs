@@ -270,7 +270,9 @@ test('the guard keeps direct spend out of a live site and leaves everything else
   assert.match(mcp('mcp__plugin_studio_higgsfield__create_video_job').permissionDecisionReason, /Nobody has agreed/);
   assert.equal(mcp('mcp__higgsfield__get_balance'), null);
   await media(project, 'consent', { decision: 'images-100' });
-  assert.equal(mcp('mcp__higgsfield__generate_image'), null);
+  // A connector job is let through once it is held against the budget.
+  const { call } = await media(project, 'connector', still('a', 'held', { quoted: 1 }), 'held');
+  assert.equal(hook({ tool_name: 'mcp__higgsfield__generate_image', cwd: project, tool_input: { params: call.params } }), null);
   assert.match(bash('higgsfield generate create gpt_image_2 --prompt x').permissionDecisionReason, /palate\.mjs media generate/, 'consent never licenses bypassing the wrapper');
   await media(project, 'record', { model: 'x', credits: 100, purpose: 'All of it' });
   assert.match(mcp('mcp__higgsfield__generate_image').permissionDecisionReason, /budget for this site is spent/);

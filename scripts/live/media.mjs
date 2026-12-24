@@ -420,7 +420,7 @@ export function connectorRefusal(project, toolName, toolInput) {
   const how = 'Run `media connector` for this job first: it checks the agreed limit and gives you the exact call to make.';
   if (toolInput?.requests || asked?.count > 1 || asked?.batch_size > 1) return `Make one at a time, so each one is counted. ${how}`;
   const held = readBudget(project).entries.filter(item => item.via === 'connector' && item.status === 'reserved' && item.tool === action && (action === 'remove_background' || item.model === asked?.model));
-  if (!held.length) return how;
+  if (!held.length) return summary(readBudget(project)).remaining > 0 ? how : `The agreed ${agreed.cap}-credit budget for this site is spent. Carry on without generated media, or ask whether to raise it.`;
   const calls = confined(project, '.palate/media/calls'); fs.mkdirSync(calls, { recursive: true });
   for (const item of held) { try { fs.closeSync(fs.openSync(path.join(calls, item.id), 'wx')); return null; } catch (error) { if (error.code !== 'EEXIST') throw error; } }
   return 'That job has already been sent once. Record its result with `media record`, or 0 credits if it never started, before making another.';
