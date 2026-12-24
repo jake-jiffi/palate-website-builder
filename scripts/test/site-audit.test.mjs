@@ -74,6 +74,11 @@ test('ordinary words and settings are not mistaken for faults', async t => {
   edit(project, 'vercel.json', text => JSON.stringify({ ...JSON.parse(text), headers: [...JSON.parse(text).headers, { source: '/(.*)', has: [{ type: 'host', value: 'drains.vercel.app' }], headers: [{ key: 'X-Robots-Tag', value: 'noindex' }] }] }));
   const result = await audit(project); assert.equal(result.ok, true, result.output);
 });
+test('a site from before its facts held an address is judged by the address its pages name', async t => {
+  const project = finished(t); edit(project, 'src/site.ts', text => text.replace(/ {2}url: .*\n/, ''));
+  assert.equal((await audit(project)).ok, true);
+  edit(project, 'dist/index.html', html => html.replaceAll('https://www.harbourdrainco.example', 'http://localhost:4321')); assert.ok(codes(await audit(project)).includes('local_address'));
+});
 test('robots.txt is read as Google reads it', () => {
   const closed = 'User-agent: *\nDisallow: /\n';
   assert.equal(allowed(closed, 'Googlebot', '/'), false); assert.equal(allowed('User-agent: GPTBot\nDisallow: /', 'Googlebot', '/'), true); assert.equal(allowed(`${closed}\nUser-agent: Googlebot\nAllow: /`, 'Googlebot', '/x'), true);

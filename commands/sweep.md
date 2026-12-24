@@ -10,7 +10,7 @@ caused any of it, so no contribution gate will ever catch it.
 
 Run this monthly, and after any infrastructure or DNS change.
 
-For a project with `palate.project.json` (including a parent directory), do this and skip the sections below. In the project, run `npm run build`, then `node scripts/palate.mjs audit details`. That covers the pages, old addresses, structured data and facts, and says when an agreed exception has run out. Then check the copy people actually visit with `node "$PALATE/scripts/gate-seo.mjs" "$SITE" --base <the site's address>`, because a host or firewall rule never shows on this computer. Fix what is wrong at its cause and build again. Ask the owner to confirm the hours, phone, areas and prices in `src/site.ts`: only they can. Report in the audit's own plain words.
+For a project with `palate.project.json` (including a parent directory), do this and skip the sections below. In the project, run `npm run build`, then `node scripts/palate.mjs audit details` (on an older site that rejects it, `node "$PALATE/scripts/palate.mjs" audit details --project "$SITE"`). That covers the pages, old addresses, structured data and facts, and says when an agreed exception has run out. Then check the copy people actually visit with `node "$PALATE/scripts/gate-seo.mjs" "$SITE" --base <the site's address>`, because a host or firewall rule never shows on this computer. Fix what is wrong at its cause and build again. Ask the owner to confirm the hours, phone, areas and prices in `src/site.ts`: only they can. Report in the audit's own plain words.
 
 **Paths.** `$PALATE` is `${CLAUDE_PLUGIN_ROOT}` (or the skill checkout root). `$SITE` is the
 project directory.

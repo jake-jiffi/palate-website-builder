@@ -62,7 +62,8 @@ export function check(site, { preview = false } = {}) {
   const closed = blocked('/').length > 0;
   const hides = page => ['robots', 'googlebot', 'bingbot'].some(name => noindex(page.meta(name).join(',')));
   if (preview) { for (const page of pages) if (!noindex(page.meta('robots').join(','))) add('preview_index_review', page); return { found, notes, pages: live.length, origin }; }
-  if (!recorded && !site.factsProblem) add('address_unknown');
+  // A site made before its facts held an address is judged by the one its pages name.
+  if (!recorded && !site.factsProblem && ('url' in facts || !originOf(home?.rel('canonical')[0]?.attrs.href))) add('address_unknown');
   else if (recorded && (!facts.url.startsWith('https://') || isLocal(new URL(facts.url).hostname))) add('local_address', null, facts.url);
   if (/^(?:www\.)?example\.(?:com|org|net)$/.test(originOf(facts.url) ? new URL(facts.url).hostname : '')) add('address_unknown', null, `${facts.url} is only a stand-in`);
   if (closed) add('hidden_from_search', null, 'the instructions to search engines say to stay out');
