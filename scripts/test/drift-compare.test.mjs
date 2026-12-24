@@ -4,10 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execute } from '../live/cli.mjs';
 import { keep } from '../live/drift/keep.mjs';
-import { comparePage, holdUp } from '../live/drift/compare.mjs';
+import { comparePage, holdUp, siblingsOf } from '../live/drift/compare.mjs';
 import { judgeFinish } from '../live/drift/finish.mjs';
 import { readSystem } from '../live/drift/tokens.mjs';
 import { finished, room, write, read } from './lib/keep-site.mjs';
+const readFile = read;
 
 const art = seed => `<svg viewBox="0 0 90 90">${[1, 2, 3, 4, 5].map(n => `<path d="M${seed} ${n}h${n + seed}v9z"/>`).join('')}</svg>`;
 const KIT = art(1000), FORM = extra => `<section class="ask background-color-ink"><h2>Send us a photo</h2><form><label class="field">Name<input class="line"></label>${extra || ''}<button class="button">Send</button></form></section>`;
@@ -53,6 +54,13 @@ test('publishing holds a thin new page once, and never an old one', async t => {
   const looked = [], look = async (_, route) => { looked.push(route); return { faults: [{ rule: 'nearly-joined', todo: 'Join the lead.' }] }; };
   const first = await keep(project, 'publish', { build, look }); assert.equal(first.ok, false, JSON.stringify(first)); assert.match(first.do, /\/new\/ doesn't hold up.*Draw at least one new scene.*Join the lead\..*won't be held for this twice/s); assert.deepEqual(looked, ['/new/']);
   assert.equal((await keep(project, 'publish', { build, look })).ok, true); assert.deepEqual(looked, ['/new/']);
+});
+test('before a page is added, what the finished ones have is written down', async t => {
+  const project = await site(t), read = async (_, routes) => routes.map(() => ({ ...good, type: { h1: '80px plain' } }));
+  const answer = await siblingsOf(project, readSystem(project), read), saved = JSON.parse(readFile(project, '.palate/keep/siblings.json'));
+  assert.deepEqual(saved.pages.find(item => item.route === '/'), { route: '/', sections: 4, grounds: ['--color-chalk', '--color-moss', '--color-brick', '--color-ink'], drawnForIt: true, toDo: 1, headings: 'lines', margin: '58px', rules: ['2px'], type: { h1: '80px plain' }, labelFace: ['plain'] });
+  assert.deepEqual([answer.ok, saved.shared, saved.sharedForm], [true, ['.ask'], ['label.field', 'input.line', 'button.button']]);
+  const blind = await siblingsOf(project, readSystem(project), async () => { throw new Error('No Chrome'); }); assert.match(blind.notRun[0], /were not read/); assert.equal(blind.pages[0].sections, 4);
 });
 test('no browser is said, not passed', async t => {
   const project = await site(t, full(77)), answer = await holdUp(project, readSystem(project), '/new/', async () => { throw new Error('No Chrome or Edge was found on this computer, so the page could not be looked at.'); });

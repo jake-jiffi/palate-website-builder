@@ -9,6 +9,7 @@ dist/
 .palate/preview-launch-*.json
 .palate/preview-logs/
 .palate/keep/last.json
+.palate/keep/siblings.json
 .palate/checkpoints/
 .palate/submissions/
 .palate/cart/

@@ -51,7 +51,7 @@ function readFinish() {
   const face = element => getComputedStyle(element).fontFamily.split(',')[0].replace(/["']/g, '').toLowerCase();
   const labels = [...main.querySelectorAll('label, legend')].filter(seen).map(element => ({ face: face(element), name: name(element) }));
   const rules = [...new Set(all.filter(element => !element.closest('svg, form') && !/^(?:BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(element.tagName)).flatMap(element => { const style = getComputedStyle(element), rect = box(element); return rect.width < 120 ? [] : ['Top', 'Bottom'].filter(side => style[`border${side}Style`] !== 'none').map(side => Math.round(parseFloat(style[`border${side}Width`]) * 2) / 2); }).filter(size => size > 0))];
-  return { margin, over: [...new Set(over)], loose: [...new Set(loose)], bands, under, heading: top ? name(top) : '', labels, rules };
+  return { margin, over: [...new Set(over)], loose: [...new Set(loose)], bands, under, heading: top ? name(top) : '', labels, rules, type: Object.fromEntries(['h1', 'h2', 'h3'].map(tag => [tag, [...main.querySelectorAll(tag)].find(seen)]).filter(([, element]) => element).map(([tag, element]) => [tag, `${Math.round(parseFloat(getComputedStyle(element).fontSize))}px ${face(element)}`])) };
 }
 
 /** The new page's faults that none of the pages beside it have. */
@@ -66,8 +66,11 @@ export function judgeFinish(mine, others) {
   const sizes = common('rules'), own = sizes.size ? mine.rules.filter(size => ![...sizes].some(other => Math.abs(other - size) <= 0.5)) : []; if (own.length) add('own-rule-weight', `It draws lines ${own.map(size => `${size}px`).join(' and ')} thick. The site's are ${[...sizes].sort((a, b) => a - b).map(size => `${size}px`).join(', ')}.`);
   return faults;
 }
-export async function checkFinish(project, route, beside, options) {
+export function readPages(project, routes, options) {
   const root = ['dist', 'dist/client'].map(name => path.join(project, name)).find(at => fs.existsSync(path.join(at, 'index.html')));
-  const [mine, ...others] = await lookAt(root, [route, ...beside.slice(0, 5)], readFinish.toString(), null, options);
+  return lookAt(root, routes, readFinish.toString(), null, options);
+}
+export async function checkFinish(project, route, beside, options) {
+  const [mine, ...others] = await readPages(project, [route, ...beside.slice(0, 5)], options);
   return { faults: judgeFinish(mine, others), mine, others };
 }

@@ -2,7 +2,8 @@
 // do, not at the least of it: as many sections, as many grounds, art drawn for it alone, something to
 // do where they have something to do, headings that speak the way theirs speak, the shared form as is.
 import path from 'node:path';
-import { listFiles } from '../project.mjs';
+import fs from 'node:fs';
+import { listFiles, confined, atomicJson } from '../project.mjs';
 import { readBuilt, sourceOf } from './built.mjs';
 import { isPage } from './source.mjs';
 import { attribute, inside } from './parse.mjs';
@@ -112,4 +113,17 @@ export async function holdUp(project, system, route, look) {
   const beside = made.beside, result = { page: route, range: made.range, mine: made.mine, short: made.short, finish: [], notRun: [] };
   if (beside.length >= 2) { try { result.finish = (await look(project, route, beside)).faults; } catch (error) { result.notRun.push(`The page was measured but not looked at: ${error.message}`); } }
   return { ok: !result.short.length && !result.finish.length && !result.notRun.length, ...result };
+}
+
+/** What the finished pages have, written down before another is added to them. */
+export async function siblingsOf(project, system, read) {
+  const { siblings, others, shared, range } = measurePages(project, system), notRun = []; let seen = [];
+  try { seen = await read(project, others.slice(0, 6).map(page => page.route)); } catch (error) { notRun.push(`Margins, line weights and lettering were not read: ${error.message}`); }
+  const form = others.flatMap(page => bandsOf(page).filter(element => classesOf(element).some(name => shared.has(name))).map(element => outline(page, element).filter(item => /^(?:label|input|select|textarea|button)/.test(item))))[0];
+  const value = {
+    match: range, pages: siblings.map(({ route, sections, grounds, drawnHere, toDo, labels, headings }, i) => ({ route, sections, grounds, drawnForIt: drawnHere > 3, toDo, headings: headings ? (labels / headings > 0.5 ? 'labels' : 'lines') : 'none', ...(seen[i] && { margin: `${seen[i].margin}px`, rules: seen[i].rules.map(size => `${size}px`), type: seen[i].type, labelFace: [...new Set(seen[i].labels.map(label => label.face))] }) })),
+    shared: [...shared].map(name => `.${name}`), ...(form?.length && { sharedForm: form }),
+  };
+  fs.mkdirSync(confined(project, '.palate/keep'), { recursive: true }); atomicJson(confined(project, '.palate/keep/siblings.json'), value);
+  return { ok: siblings.length > 0, ...value, notRun };
 }

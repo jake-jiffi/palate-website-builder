@@ -371,7 +371,7 @@ Taste evidence is local-grade.json from grade-local.mjs: passed only when its la
 node scripts/palate.mjs system check    after build: every page against the site's own style guide (references/site-system.md)
 node scripts/palate.mjs system fix      corrects what has one right answer, lists the rest
 node scripts/palate.mjs system guide    what the site is made of: read it before adding a page, section or part
-node scripts/palate.mjs system compare --page /weddings/    after build: a new page against its siblings, measured and looked at
+node scripts/palate.mjs system compare    what the finished pages have, before adding one; --page /weddings/ holds a new page against them
 node scripts/palate.mjs system add --input FILE    {"name":"Red","colour":"#c8102e"} or {"name":"Poster","size":"8rem","once":"why"}
 node scripts/palate.mjs fact --input FILE          {"from":"02 5550 0100","to":"02 5550 0199"}: one fact, every place; no "to" only looks
 node scripts/palate.mjs keep --event start|edit|publish    a finished site: where it's up to, after an edit, before going live
