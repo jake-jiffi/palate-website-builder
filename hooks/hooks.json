@@ -2,6 +2,12 @@
   "hooks": {
     "PostToolUse": [
       {
+        "matcher": "^mcp__([0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|claude_ai_.+)__|^mcp__.*[Hh]iggsfield.*__",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-media-guard.mjs\"" }
+        ]
+      },
+      {
         "matcher": "^mcp__.+__palate_(taste_score|grade_pack)$",
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-lookups.mjs\"" }

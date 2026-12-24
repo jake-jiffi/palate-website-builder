@@ -326,7 +326,8 @@ function pluginNotices() {
   try {
     const marker = path.join(home, ".config", "palate", "notice-2.0.0");
     // No folder means Palate has never been used here, and there is nothing to go back to.
-    if (fs.existsSync(marker) || !fs.existsSync(path.dirname(marker))) return;
+    // servers.json is only which connector is Palate's (tool-names.mjs), and somebody new has one too.
+    if (fs.existsSync(marker) || fs.readdirSync(path.dirname(marker)).every((f) => f.startsWith("servers.json"))) return;
     fs.writeFileSync(marker, new Date().toISOString() + "\n");
     lines.push("Palate 2.0: new sites now start with working design options you can click through, and existing sites carry on as before. To go back to the previous builder, open Plugins in the Claude app, remove palate-website-builder, add palate-classic, then start a new session. In a terminal: claude plugin uninstall palate-website-builder@palate, then claude plugin install palate-classic@palate.");
   } catch {

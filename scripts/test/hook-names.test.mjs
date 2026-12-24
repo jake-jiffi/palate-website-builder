@@ -126,7 +126,7 @@ test("every Palate tool is recognised under every name, once the server has show
 });
 test("each of the library's own answers is proof, and the refusal is too", () => {
   process.env.HOME = HOME;
-  const proofs = [batch(["linear"]), answer({ record: record("linear"), sections: {} }), answer({ total: 1, results: [record("linear")] }), answer({ total: 2170, catalogue_stamp: "2026-12-01", verticals: [] }), JSON.stringify({ results: [record("linear")] }), { content: [], structuredContent: { results: [record("linear")] } }];
+  const proofs = [batch(["linear"]), answer({ record: record("linear"), sections: {} }), answer({ total: 1, results: [record("linear")] }), answer({ coverage: {}, backbone: record("linear"), donors: [] }), answer({ backbone: null, donors: [record("linear")] }), answer({ total: 2170, catalogue_stamp: "2026-12-01", verticals: [] }), JSON.stringify({ results: [record("linear")] }), { content: [], structuredContent: { results: [record("linear")] } }];
   for (const [i, tool_response] of proofs.entries()) { forget(); assert.equal(palateTool({ tool_name: `mcp__${UUID}__refs_get`, tool_input: {}, tool_response }), "refs_get", `answer ${i}`); }
   forget(); assert.equal(palateTool({ tool_name: `mcp__${UUID}__refs_get`, tool_input: {}, error: REFUSAL }), "refs_get");
   forget(); assert.equal(palateTool({ tool_name: `mcp__${UUID}__refs_get`, tool_input: {}, error: "You've used all 20 deep reads. See https://example.com/pay" }), null, "our words with somebody else's link");
@@ -206,25 +206,169 @@ for (const [how, prefix] of Object.entries(HIGGSFIELD)) {
     assert.ok(!denied({ tool_name: `${prefix}generate_image`, tool_input: { params: {} } }, cwd));
   });
 }
-const asked = (payload, cwd) => fire("PreToolUse", { cwd, ...payload }).map((o) => o.hookSpecificOutput?.permissionDecision).find(Boolean) || null;
-function agreed() {
-  const cwd = liveSite(); fs.mkdirSync(path.join(cwd, ".palate/media"), { recursive: true });
-  fs.writeFileSync(path.join(cwd, ".palate/media/budget.json"), JSON.stringify({ schema: 1, consent: { decision: "full-300", cap: 300, at: "2026-12-25T00:00:00Z" }, entries: [] })); return cwd;
+const asked = (payload, cwd) => fire("PreToolUse", { cwd, ...payload }).map((o) => o.hookSpecificOutput?.permissionDecision).find(Boolean) || "allow";
+
+// What the guard does with a call, one row each: whose server it is, the tool, its input, and what the
+// person has agreed. A new gap is a new row.
+//   server   "Higgsfield" and "Photo Editor" are the names Claude Code gives; "unnamed" is an id and nothing else.
+//            "+ answered" means it has already given one of Higgsfield's own answers in this site.
+//   consent  none, declined, agreed, spent (agreed, nothing left), unreadable, or "yes to it" (agreed, asked about this tool, allowed)
+const PARAMS = { params: { model: "auto", prompt: "x" } }, QUOTE = { params: { get_cost: true } };
+const BALANCE = { credits: 100, subscription_plan_type: "plus", free_gens: [] };
+const GUARD = [
+  // A name Claude Code gives beats a guess from the tool's name; one of Higgsfield's own answers beats both.
+  ["Photo Editor", "get_presets", {}, "none", "allow"],
+  ["Photo Editor", "send_invoice", {}, "none", "allow"],
+  ["Photo Editor", "generate_image", PARAMS, "none", "allow"],
+  ["Photo Editor", "generate_image_batch", { requests: [] }, "none", "allow"],
+  ["Photo Editor + answered", "generate_image", PARAMS, "none", "deny"],
+  ["Photo Editor + answered", "hologram", {}, "none", "deny"],
+  ["unnamed", "send_invoice", {}, "none", "allow"],
+  ["unnamed", "hologram", {}, "none", "allow"],
+  ["unnamed", "delete_generation", {}, "none", "allow"],
+  ["unnamed", "generate_image", { prompt: "x" }, "none", "allow"],
+  ["unnamed", "generate_image", PARAMS, "none", "deny"],
+  ["unnamed", "generate_avatar", PARAMS, "none", "deny"],
+  ["unnamed", "generate_avatar", PARAMS, "agreed", "ask"],
+  ["unnamed", "execute_preset", {}, "none", "deny"],
+  ["unnamed + answered", "hologram", {}, "none", "deny"],
+  ["unnamed + answered", "hologram", {}, "agreed", "ask"],
+  // Nobody has listed it: that is never a way past, whatever it is called and whatever flag it carries.
+  ["Higgsfield", "create_avatar", QUOTE, "none", "deny"],
+  ["Higgsfield", "create_avatar", QUOTE, "agreed", "ask"],
+  ["Higgsfield", "clone_voice", {}, "none", "deny"],
+  ["Higgsfield", "clone_voice", {}, "declined", "deny"],
+  ["Higgsfield", "clone_voice", {}, "agreed", "ask"],
+  ["Higgsfield", "clone_voice", {}, "spent", "deny"],
+  ["Higgsfield", "clone_voice", {}, "unreadable", "deny"],
+  ["Higgsfield", "finetune_model", {}, "none", "deny"],
+  ["Higgsfield", "run_job", {}, "none", "deny"],
+  ["Higgsfield", "get_avatar_made", {}, "none", "deny"],
+  ["Higgsfield", "models_finetune", {}, "none", "deny"],
+  ["Higgsfield", "renew_trial_auto_renewal", {}, "none", "deny"],
+  ["Higgsfield", "meta_ads_write", {}, "none", "deny"],
+  ["Higgsfield", "remove_watermark", {}, "none", "deny"],
+  ["Higgsfield", "delete_and_regenerate", {}, "none", "deny"],
+  ["Higgsfield", "Balance", {}, "none", "deny"],
+  // Once it has been allowed in this site it isn't asked again, but the budget still rules.
+  ["Higgsfield", "clone_voice", {}, "yes to it", "allow"],
+  ["Higgsfield", "create_avatar", {}, "yes to clone_voice", "ask"],
+  ["Higgsfield", "generate_image", PARAMS, "yes to clone_voice", "allow"],
+  // Listed and paid.
+  ["Higgsfield", "generate_image", PARAMS, "none", "deny"],
+  ["Higgsfield", "generate_image", QUOTE, "none", "deny"],
+  ["Higgsfield", "generate_image", PARAMS, "declined", "deny"],
+  ["Higgsfield", "generate_image", PARAMS, "unreadable", "deny"],
+  ["Higgsfield", "generate_image", PARAMS, "spent", "deny"],
+  ["Higgsfield", "upscale_video", QUOTE, "none", "deny"],
+  ["Higgsfield", "remove_background", QUOTE, "none", "deny"],
+  // Free by name and by what was sent.
+  ["Higgsfield", "upscale_image", QUOTE, "none", "allow"],
+  ["Higgsfield", "reframe", QUOTE, "none", "allow"],
+  ["Higgsfield", "generate_3d", QUOTE, "none", "allow"],
+  ["Higgsfield", "generate_3d", { params: '{"get_cost":true}' }, "none", "deny"],
+  ["Higgsfield", "reframe", { params: { get_cost: "true" } }, "none", "deny"],
+  ["Higgsfield", "reframe", { get_cost: true, params: {} }, "none", "deny"],
+  ["Higgsfield", "balance", {}, "none", "allow"],
+  ["Higgsfield", "balance", {}, "declined", "allow"],
+  ["Higgsfield", "get_presets", {}, "none", "allow"],
+  ["Higgsfield", "animation_actions", { query: "walk" }, "none", "allow"],
+  ["Higgsfield", "show_characters", {}, "none", "allow"],
+  ["Higgsfield", "show_characters", { action: "status", soul_id: "s" }, "none", "allow"],
+  ["Higgsfield", "show_characters", { action: "train", name: "x", images: [] }, "none", "deny"],
+  ["Higgsfield", "show_characters", { name: "x", images: [] }, "none", "deny"],
+  ["Higgsfield", "canvas_run", { node_ids: ["n"] }, "none", "allow"],
+  ["Higgsfield", "canvas_run", { node_ids: ["n"], confirm: true }, "none", "deny"],
+  ["Higgsfield", "canvas_run", { node_ids: ["n"], confirm: "true" }, "none", "deny"],
+  // Can't spend, so nobody is asked.
+  ["Higgsfield", "delete_generation", {}, "none", "allow"],
+  ["Higgsfield", "delete_generation", {}, "agreed", "allow"],
+  ["Higgsfield", "archive_project", {}, "agreed", "allow"],
+  ["Higgsfield", "cancel_everything", {}, "none", "allow"],
+  ["Higgsfield", "rename_folder", {}, "agreed", "allow"],
+  ["Higgsfield", "gpu_rental_stop", {}, "none", "allow"],
+];
+const SERVER = {
+  Higgsfield: { mcp_server: { name: "claude.ai Higgsfield", source: "claudeai" } },
+  "Photo Editor": { mcp_server: { name: "claude.ai Photo Editor", source: "claudeai" } },
+  unnamed: {},
+};
+const call = (server, tool, tool_input = {}) => ({ tool_name: `mcp__${UUID}__${tool}`, tool_input, ...SERVER[server] });
+/** Claude Code's order: the guard is asked, the tool runs, and only then does the answer reach a hook. */
+const ran = (cwd, payload, tool_response, id = `r${++n}`) => { const said = asked({ ...payload, tool_use_id: id }, cwd); fire("PostToolUse", { cwd, ...payload, tool_use_id: id, tool_response }); return said; };
+function siteWith(consent) {
+  const cwd = liveSite(); if (consent === "none") return cwd;
+  const at = "2026-12-25T00:00:00Z", entries = consent === "spent" ? [{ status: "done", credits: 300 }] : [];
+  fs.mkdirSync(path.join(cwd, ".palate/media"), { recursive: true });
+  fs.writeFileSync(path.join(cwd, ".palate/media/budget.json"), consent === "unreadable" ? "not json" : JSON.stringify({ schema: 1, consent: consent === "declined" ? { decision: "declined", cap: 0, at } : { decision: "full-300", cap: 300, at }, entries }));
+  return cwd;
 }
-const NEW_TOOL = { tool_name: `mcp__${UUID}__generate_avatar`, tool_input: { params: { model: "auto" } } };
-test("a paid tool nobody has heard of is stopped, however the connection is named", () => {
-  assert.equal(asked({ ...NEW_TOOL, mcp_server: { name: "claude.ai Higgsfield", source: "claudeai" } }, liveSite()), "deny", "the server is named");
-  forget(); assert.equal(asked(NEW_TOOL, liveSite()), "deny", "the call has Higgsfield's shape");
-  forget(); const cwd = liveSite();
-  assert.equal(asked({ tool_name: `mcp__${UUID}__hologram`, tool_input: {} }, cwd), null, "a server that has shown nothing is left alone");
-  assert.equal(asked({ tool_name: `mcp__${UUID}__models_explore`, tool_input: { action: "list" } }, cwd), null);
-  assert.equal(asked({ tool_name: `mcp__${UUID}__hologram`, tool_input: {} }, cwd), "deny", "after one of Higgsfield's own tools, the rest of that server is known");
+for (const [who, tool, input, consent, expected] of GUARD) test(`guard: ${who}, ${tool} ${JSON.stringify(input)}, consent ${consent} -> ${expected}`, () => {
+  const cwd = siteWith(consent), [server, answered] = who.split(" + ");
+  if (answered) ran(cwd, call(server, "balance"), answer(BALANCE));
+  const yes = /^yes to (.+)$/.exec(consent)?.[1];
+  if (yes) assert.equal(ran(cwd, call(server, yes === "it" ? tool : yes, yes === "it" ? input : {}), answer({ ok: true })), "ask");
+  assert.equal(asked({ ...call(server, tool, input), tool_use_id: "now" }, cwd), expected);
 });
-test("with a budget agreed, the person is asked about a tool whose price nobody knows", () => {
-  const cwd = agreed(), mcp_server = { name: "claude.ai Higgsfield", source: "claudeai" };
-  assert.equal(asked({ ...NEW_TOOL, mcp_server }, cwd), "ask");
-  assert.equal(asked({ tool_name: `mcp__${UUID}__balance`, tool_input: {}, mcp_server }, cwd), null);
+
+test("a shared tool name teaches nothing, in a site or out of one", () => {
+  const cwd = liveSite(), elsewhere = path.join(scratch, `elsewhere-${++n}`); fs.mkdirSync(elsewhere);
+  for (const place of [cwd, elsewhere]) for (const server of ["Photo Editor", "unnamed"]) for (const tool of ["get_presets", "jobs_wait", "job_display", "balance", "generate_avatar", "models_explore"]) {
+    ran(place, call(server, tool, PARAMS), answer({ ok: true, items: [], balance: 3, credits: 9 }));
+  }
+  for (const server of ["Photo Editor", "unnamed"]) assert.equal(asked(call(server, "send_invoice"), cwd), "allow");
 });
+const PROOF = [["balance", BALANCE], ["models_explore", { items: [], has_more: false, unlim: { available: false }, free_gens: [] }], ["estimate_image_cost", { cost: { credits: 1, credits_exact: 1.25 }, quote_ref: "quote:1" }]];
+for (const [tool, value] of PROOF) test(`Higgsfield's own answer to ${tool} says whose server it is, in that site only`, () => {
+  const cwd = liveSite(), other = liveSite();
+  ran(cwd, call("unnamed", tool), JSON.stringify(value));
+  assert.equal(asked(call("unnamed", "hologram"), cwd), "deny");
+  assert.equal(asked(call("unnamed", "hologram"), other), "allow", "another project has not heard it");
+  assert.ok(!fs.existsSync(path.join(HOME, ".config/palate/servers.json")), "and nothing is kept for the whole computer");
+  ran(cwd, call("unnamed", tool), answer({ error: "Try again" }));
+  assert.equal(asked(call("unnamed", "hologram"), cwd), "deny", "an error takes nothing back");
+  ran(cwd, call("unnamed", tool), answer({ account: "main", total: 12 }));
+  assert.equal(asked(call("unnamed", "hologram"), cwd), "allow", "an answer that isn't Higgsfield's does");
+});
+test("a server that answers as Palate is not Higgsfield's any more", () => {
+  const cwd = liveSite();
+  ran(cwd, call("unnamed", "balance"), answer(BALANCE));
+  ran(cwd, call("unnamed", "refs_get", { slug: "linear" }), batch(["linear"]));
+  assert.equal(asked(call("unnamed", "hologram"), cwd), "allow");
+});
+test("a question left unanswered, or answered no, is asked again", () => {
+  const cwd = siteWith("agreed"), voice = call("Higgsfield", "clone_voice");
+  assert.equal(asked({ ...voice, tool_use_id: "q1" }, cwd), "ask");
+  assert.equal(asked({ ...voice, tool_use_id: "q2" }, cwd), "ask", "it never ran");
+  fire("PostToolUse", { cwd, ...voice, tool_use_id: "somebody-else", tool_response: answer({}) });
+  assert.equal(asked({ ...voice, tool_use_id: "q3" }, cwd), "ask", "a run nobody was asked about is not a yes");
+  fire("PostToolUse", { cwd, ...voice, tool_use_id: "q2", tool_response: answer({}) });
+  assert.equal(asked({ ...voice, tool_use_id: "q4" }, cwd), "allow");
+  assert.equal(asked({ ...voice, tool_use_id: "q5" }, siteWith("agreed")), "ask", "another project asks for itself");
+  assert.equal(ran(cwd, call("Higgsfield", "run_job"), answer({})), "ask");
+  assert.deepEqual([asked(voice, cwd), asked(call("Higgsfield", "run_job"), cwd)], ["allow", "allow"], "one yes doesn't push out another");
+});
+test("what the guard remembers never leaves the site, and a link can't send it elsewhere", () => {
+  const cwd = siteWith("agreed"), out = path.join(scratch, `out-${++n}`); fs.mkdirSync(out);
+  fs.symlinkSync(out, path.join(cwd, ".palate/media/work"));
+  ran(cwd, call("Higgsfield", "clone_voice"), answer({}));
+  assert.deepEqual(fs.readdirSync(out), []);
+  assert.equal(asked(call("Higgsfield", "clone_voice"), cwd), "ask");
+  const kept = siteWith("agreed"); ran(kept, call("Higgsfield", "clone_voice"), answer({}));
+  assert.match(fs.readFileSync(path.join(PACKAGE, "templates/live-astro-project/.gitignore"), "utf8"), /^\.palate\/media\/work\/$/m);
+  assert.deepEqual(fs.readdirSync(path.join(kept, ".palate/media/work")), ["connector.json"], "in a folder git ignores");
+  for (const junk of ["not json", "[]", '{"agreed":"clone_voice","servers":7,"asking":null}']) {
+    fs.writeFileSync(path.join(kept, ".palate/media/work/connector.json"), junk);
+    assert.equal(asked(call("Higgsfield", "clone_voice"), kept), "ask", junk);
+  }
+});
+// Every tool on Higgsfield's live connector on 25 December 2026 that may cost something, change what is
+// public, or do more than its name says. None of them may ever be waved through as free.
+const MAY_SPEND = "ads_studio_generate ai_influencer_generate apps_invoke build_ai_influencer confirm_project_publication_review create_voice create_voice_from_confirmed_audio create_website deploy_website download_sound_effect editing_room_render_timeline execute_preset export_editing_room generate_3d generate_audio generate_audio_batch generate_image generate_image_batch generate_video generate_video_batch gpu_generate gpu_job_start gpu_lora_import gpu_rent gpu_rental_exec gpu_rental_generate gpu_rental_prepare meta_ads_connect meta_ads_write moodboard_train motion_control outpaint_image participate_in_contest publish_playable_game publish_project publish_website reframe remove_background renew_trial_auto_renewal request_group_limit_increase sandbox_exec scene_builder_3d_generate_angles scene_builder_3d_generate_video scene_builder_3d_run_python separate_stems soul_train_wizard upscale_image upscale_video video_analysis_create virality_predictor voice_change website_secrets".split(" ");
+test("no Higgsfield tool that may spend is taken for a free one", () => {
+  for (const tool of MAY_SPEND) assert.notEqual(higgsfieldCall({ tool_name: `mcp__higgsfield__${tool}`, tool_input: { params: {} } }), "free", tool);
+});
+
 const NOT_HIGGSFIELD = [
   ["Sanity's generate_image", { tool_name: "mcp__Sanity__generate_image", tool_input: { projectId: "p", documentId: "d", imagePath: "hero", instruction: "x" } }],
   ["the same tool behind a connector id", { tool_name: `mcp__${UUID}__generate_image`, tool_input: { projectId: "p", documentId: "d", imagePath: "hero", instruction: "x" } }],
@@ -257,6 +401,16 @@ test("Claude Code's own word for the server settles an unusual name", () => {
   assert.equal(palateTool({ tool_name: "mcp__library__refs_get", tool_input: {}, ...mine }), "refs_get");
   assert.equal(palateTool({ tool_name: "mcp__library__delete_all", tool_input: {}, ...mine }), null);
   assert.equal(palateTool({ tool_name: "mcp__library__refs_get", tool_input: {}, mcp_server: { name: "claude.ai Palate Cleanser", source: "claudeai" } }), null);
+});
+
+test("remembering a connection doesn't make somebody new look like a 2.0 upgrade", () => {
+  for (const [files, told] of [[[], false], [["servers.json"], false], [["servers.json", "skill-version"], true]]) {
+    const home = path.join(scratch, `person-${++n}`), dir = path.join(home, ".config/palate");
+    if (files.length) fs.mkdirSync(dir, { recursive: true }); else fs.mkdirSync(home);
+    for (const f of files) fs.writeFileSync(path.join(dir, f), "{}");
+    const out = spawnSync(process.execPath, [path.join(PACKAGE, "hooks/palate-sessionstart.mjs")], { input: JSON.stringify({ source: "startup", cwd: home }), encoding: "utf8", env: { PATH: process.env.PATH, HOME: home, TMPDIR: TMP } }).stdout;
+    assert.equal(/previous builder/.test(out), told, files.join("+") || "nothing");
+  }
 });
 
 test("the agents are not tied to one name", () => {
