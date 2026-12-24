@@ -127,7 +127,7 @@ export function check(site, { preview = false } = {}) {
     if (h1.length !== 1) add('h1_review', page, `${h1.length} main headings`);
     if (h1.some(item => !page.name(item))) add('h1_empty_review', page);
     const images = page.of('img').filter(item => !('hidden' in item.attrs));
-    const silent = images.filter(item => !('alt' in item.attrs)); if (silent.length) add('alt_missing', page, `${silent.length} of ${images.length} pictures`);
+    const silent = images.filter(item => !('alt' in item.attrs) || /^(?:image|photo|picture|img|untitled)?[\s_-]*\d*$/i.test(item.attrs.alt) && item.attrs.alt || /\.(?:jpe?g|png|webp|avif|gif|svg)$/i.test(item.attrs.alt)); if (silent.length) add('alt_missing', page, `${silent.length} of ${images.length} pictures`);
     const sizeless = images.filter(item => !(item.attrs.width && item.attrs.height)); if (sizeless.length) add('dimensions_review', page, `${sizeless.length} of ${images.length} pictures`);
     page.images = images;
 
@@ -139,6 +139,9 @@ export function check(site, { preview = false } = {}) {
     const bare = page.of('input', 'select', 'textarea').filter(item => !['hidden', 'submit', 'button', 'reset', 'image'].includes((item.attrs.type || '').toLowerCase()) && !item.attrs['aria-label']?.trim() && !item.attrs['aria-labelledby'] && !item.attrs.title && item.attrs['aria-hidden'] !== 'true' && item.attrs.tabindex !== '-1' && !inside(item, one => one.tag === 'label') && !page.of('label').some(one => one.attrs.for && one.attrs.for === item.attrs.id));
     if (bare.length) add('input_unlabelled', page, bare.map(item => item.attrs.name || item.attrs.type || item.tag).slice(0, 5).join(', '));
     if (page.of('iframe').some(item => !item.attrs.title?.trim() && !item.attrs['aria-label'])) add('frame_unnamed', page);
+
+    const code = page.of('script').some(item => !/json/.test(item.attrs.type || ''));
+    if (page.of('form').some(item => /^#?$/.test((item.attrs.action || '').trim()) && !code)) add('form_goes_nowhere', page);
 
     // Links and files.
     const links = page.of('a').filter(item => 'href' in item.attrs), missing = new Set(), anchors = new Set();
@@ -158,7 +161,7 @@ export function check(site, { preview = false } = {}) {
     const candidates = text => (text || '').split(/,\s+/).map(item => item.trim().split(/\s+/)[0]).filter(Boolean);
     const styles = page.of('style').map(item => item.raw).concat(page.rel('stylesheet').map(item => { const url = local(item.attrs.href || '', page); return url ? site.text(safeDecode(url.pathname)) || '' : ''; }));
     const inCss = styles.flatMap(css => [...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map(match => match[1])).filter(href => !/^(?:data:|#|%23)/.test(href));
-    const assets = page.elements.flatMap(item => [['img', 'script', 'video', 'iframe', 'source', 'audio', 'embed'].includes(item.tag) && item.attrs.src, item.attrs.poster, item.tag === 'link' && /stylesheet|icon|preload|manifest/i.test(item.attrs.rel || '') && item.attrs.href, ...(['img', 'source'].includes(item.tag) ? candidates(item.attrs.srcset) : [])]).filter(Boolean).concat(meta('og:image'), page.of('style').length || page.rel('stylesheet').length ? inCss.filter(href => href.startsWith('/')) : []);
+    const assets = page.elements.flatMap(item => [['img', 'script', 'video', 'iframe', 'source', 'audio', 'embed'].includes(item.tag) && item.attrs.src, item.attrs.poster, item.tag === 'link' && /stylesheet|icon|preload|manifest/i.test(item.attrs.rel || '') && item.attrs.href, ...(['img', 'source'].includes(item.tag) ? candidates(item.attrs.srcset) : [])]).filter(Boolean).concat(meta('og:image'), inCss.filter(href => href.startsWith('/')), page.of('style').map(item => item.raw).concat(page.elements.map(item => item.attrs.style || '')).flatMap(css => [...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map(match => match[1])).filter(href => !/^(?:data:|#|%23)/.test(href)));
     const gone = new Set(assets.map(href => exists(href, page)).filter(Boolean)); if (gone.size) add('asset_not_in_export', page, [...gone].sort().slice(0, 8).join(', '));
     if (assets.concat(inCss).some(href => /^http:\/\//i.test(href) && !isLocal(new URL(href).hostname))) add('mixed_content_review', page);
     page.assets = assets; page.styles = styles;
