@@ -163,7 +163,7 @@ or, on exit 3:
 
 ```
 Grounding: ungrounded. The recorded build made no Palate MCP calls, so it carries no taste layer.
-Reconnect: claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp
+Reconnect: In the Claude app: Plugins, open Palate, Connect. In a terminal: type /mcp, choose palate, then Authenticate.
 ```
 
 or, on a skip:

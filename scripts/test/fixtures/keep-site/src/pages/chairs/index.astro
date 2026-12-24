@@ -1,0 +1,22 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import '../../styles/system.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import Enquire from '../../components/Enquire.astro';
+import JobCard from '../../components/JobCard.astro';
+---
+<BaseLayout title="Chairs | Wattle Street Upholstery" description="Dining chairs, wing chairs and the odd piano stool." image="/img/share.png">
+  <SiteHeader />
+  <main>
+    <section class="padding-global padding-section-large">
+      <div class="container-large">
+        <h1>Chairs</h1>
+        <p class="text-size-large">Dining chairs, wing chairs and the odd piano stool.</p>
+        <JobCard name="Dining chair" price="from $95">Drop-in seats while you wait.</JobCard><JobCard name="Wing chair" price="from $680" featured>Ten days in the workshop.</JobCard>
+      </div>
+    </section>
+    <Enquire />
+  </main>
+  <SiteFooter />
+</BaseLayout>

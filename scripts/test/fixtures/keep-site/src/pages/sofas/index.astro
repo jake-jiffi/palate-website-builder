@@ -1,0 +1,22 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import '../../styles/system.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import Enquire from '../../components/Enquire.astro';
+import JobCard from '../../components/JobCard.astro';
+---
+<BaseLayout title="Sofas | Wattle Street Upholstery" description="Two and three seaters, back to the frame and up again." image="/img/share.png">
+  <SiteHeader />
+  <main>
+    <section class="padding-global padding-section-large">
+      <div class="container-large">
+        <h1>Sofas</h1>
+        <p class="text-size-large">Two and three seaters, back to the frame and up again.</p>
+        <JobCard name="Two seater" price="from $1,450">Three weeks, frame checked first.</JobCard>
+      </div>
+    </section>
+    <Enquire />
+  </main>
+  <SiteFooter />
+</BaseLayout>

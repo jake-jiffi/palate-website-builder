@@ -5,7 +5,7 @@ argument-hint: "[the page or section, e.g. \"a services page\" or \"a pricing ta
 
 For a project with `palate.project.json` (including a parent directory), use the live-design route below. If the marker is corrupt or unsupported, report it and leave state unchanged.
 
-Add the requested route to the selected site, reusing its selected components and source profile. Identify the actual page type and preserve existing integrations. Verify that route and affected navigation. Read `../references/live-build.md` for the exact commands, then finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs" system guide --project <site>` first: it lists the site's colours, sizes, parts, motion, pages and way of talking. Build the page from those, modelled on the existing page closest to it, and never from a blank start. Keep to what `everyPage` says the pages share. Make it as full as its siblings, with one idea of its own that no other page has, built to the same finish, and every fact stated once. Give it its own title, description and sharing picture, a link from the menu, footer or the page it belongs with, and the motion its siblings have. A part the site lacks goes into `src/style-guide/index.astro` first, with every state, and is then used. If the owner names another site they like, take its idea (the order, the emphasis), never its colours, type, alignment or words. Turn a pasted table or long text into real, readable structure that works on a phone, with every point kept and the site's voice throughout. When it is built, do what the guide's `beforeYouFinish` says, the second opinion included. Then run the same script with `keep --event publish`, tell the owner anything it says to tell them, and fix the rest yourself. Identify the actual page type and preserve existing integrations. Read `../references/live-build.md` only if you need the verification commands, then finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
 
 
 A new page or a substantial new section. This is a STRUCTURAL diff: it changes what the site
@@ -48,7 +48,7 @@ exactly how a site drifts to the average, and the references are what stop that.
 
 ## 2. Ground it in the library
 
-Probe once: `mcp__palate__refs_list_verticals`.
+Probe once: Palate's `refs_list_verticals`.
 
 **Start from the site's own lineage.** Read `.palate/donors.json` first: those are the library
 references this site's craft actually came from, recorded when the build passed its gates. A new
@@ -61,11 +61,11 @@ when it happens.
 **Grounded path.** Do all four, in order. Naming the exact surface in `query` is what separates
 a useful donor from a generic one:
 
-1. `mcp__palate__refs_search { vertical, pageType, uxPattern, conversionPrimitive, query }` for
+1. Palate's `refs_search { vertical, pageType, uxPattern, conversionPrimitive, query }` for
    references that build THIS surface well. Not references that look nice.
-2. `mcp__palate__refs_get_screenshot { slug, page: "<the inner page>" }` on the two or three best.
+2. Palate's `refs_get_screenshot { slug, page: "<the inner page>" }` on the two or three best.
    View the real inner page, not the home hero. Design from the pixels.
-3. `mcp__palate__refs_get { slug, layer: ["pages", "signature_moves", "do_dont", "component_prompts"] }`
+3. Palate's `refs_get { slug, layer: ["pages", "signature_moves", "do_dont", "component_prompts"] }`
    for the inner-page structure, the move, the discipline and the component anatomy. `pages` is
    the layer almost nothing reads and it is the depth half of the moat: the written analysis of
    how the donor STRUCTURES its inner pages (~920 of them across the library), which is exactly
@@ -77,7 +77,7 @@ a useful donor from a generic one:
 
 **Ungrounded path.** If the tools are absent or error, say ONCE what is missing: no reference
 grounding, no taste percentile, no judging exemplars, and the recovery line
-`claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp`.
+"In the Claude app: Plugins, open Palate, Connect. In a terminal: type /mcp, choose palate, then Authenticate."
 
 Then compose from the site's OWN existing section patterns instead. Read three sections this
 site already ships, take their spacing rhythm, their heading scale, their component structure,

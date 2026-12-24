@@ -1,0 +1,18 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import '../styles/system.css';
+import SystemSpecimen from '../../palate-preview/SystemSpecimen.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import JobCard from '../components/JobCard.astro';
+import Enquire from '../components/Enquire.astro';
+---
+<BaseLayout title="Style guide">
+  <SystemSpecimen>
+    <SiteHeader />
+    <JobCard name="An ordinary job" price="from $95">What it involves.</JobCard>
+    <JobCard name="A featured job" price="from $680" featured>What it involves.</JobCard>
+    <Enquire />
+    <SiteFooter />
+  </SystemSpecimen>
+</BaseLayout>

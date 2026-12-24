@@ -3,6 +3,16 @@ description: Create a campaign landing page with its matched copy, its UTM desti
 argument-hint: "[the campaign, e.g. \"spring service special for Google search\"]"
 ---
 
+For a project with `palate.project.json` (including a parent directory), use the live-design route below, then finish this command without executing the legacy instructions under it. If the marker is corrupt or unsupported, report it and leave state unchanged. `PALATE` stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs"`, and every command takes `--project <site>`. Speak to the owner in plain words: no file names, no token names.
+
+1. Run `PALATE system guide` and compose the page from the parts it lists, in the site's voice. The heading repeats the promise the ad makes. One action, no invented urgency, and only prices or claims the owner supplied.
+2. Pick one key in lower case with hyphens. Use it as the address, `src/pages/c/<key>/index.astro`, and as `utm_campaign` in the link the ad points at.
+3. Keep the page out of search with the layout's `noindex`, and record it in `.palate/audit-exceptions.json` if that file exists. A page people arrive at only from an ad does not need a link from the menu.
+4. Tracking uses the site's existing consent-aware measurement. If it has none, say the visits cannot be counted yet and what is needed; do not paste in a tag.
+5. When it is done, run `PALATE keep --event edit`, tell the owner anything it says to tell them, fix what it lists, and show them the page in the local preview. Give the owner the finished link for the ad.
+
+Projects without the new marker retain the following workflow.
+
 A campaign is a landing page, the copy that matches the promise in the ad, the destination URL
 the ad points at, and the tracking that proves it worked. This command makes all four at once
 and binds them to one key, because they are only useful together.
@@ -62,9 +72,9 @@ Read `.palate/brain/voice.md` and `.palate/brain/constraints.md` if they exist. 
 `src/lib/business.ts`. One primary action on the page, repeated, with nothing competing with it.
 
 Ground the page's composition in the library if the MCP is reachable:
-`mcp__palate__refs_search { pageType: "landing", conversionPrimitive, query }` then
-`mcp__palate__refs_get_screenshot` on the best two, **and pull their taste layer, which is where
-the library earns its keep on a landing page**: `mcp__palate__refs_get { slug, layer: ["do_dont",
+Palate's `refs_search { pageType: "landing", conversionPrimitive, query }` then
+Palate's `refs_get_screenshot` on the best two, **and pull their taste layer, which is where
+the library earns its keep on a landing page**: Palate's `refs_get { slug, layer: ["do_dont",
 "component_prompts"] }` on both. The screenshot shows what the donor did; `do_dont` says what it
 REFUSED to do, and a landing page is mostly made of refusals (one action, no nav competition, no
 vanity strip above the offer). `component_prompts` carries the donor's own recipe for the
@@ -73,7 +83,7 @@ conversion blocks you are about to build. Take the composition and the rules, no
 A campaign page also stays THIS site's page: read `.palate/donors.json` and, when the spine donor
 is a plausible fit for a landing composition, weigh it against the search results before
 reaching for a stranger. If the tools are absent, say so once with the recovery line
-`claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp` and
+"In the Claude app: Plugins, open Palate, Connect. In a terminal: type /mcp, choose palate, then Authenticate." and
 compose from the site's own highest-converting page instead.
 
 **Indexing.** If the landing page substantially duplicates an existing page, set `noindex` on it

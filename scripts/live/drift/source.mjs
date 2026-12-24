@@ -1,0 +1,368 @@
+// The rules that read a site's source: type and colour come from the system, whichever way they are
+// written; every part a page uses is in the style guide; every part is used. Each finding carries
+// `say` (for the owner), `todo` (for whoever is editing) and, where there is one right answer, `edits`.
+import fs from 'node:fs';
+import path from 'node:path';
+import { listFiles, readState } from '../project.mjs';
+import { declarations, plainCss } from './css.mjs';
+import { readSource, attribute, lineAt } from './parse.mjs';
+import { literalColours, parseColour, pixels, hueWord, closing } from './values.mjs';
+import { SYSTEM, isSystem, readSystem, nearestColour, nearestSize } from './tokens.mjs';
+
+const TYPE = new Set(['font-size', 'line-height', 'letter-spacing', 'font-weight', 'font-family', 'font']);
+const COLOUR = /^(?:color|background(?:-color|-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-start|-end)?)?(?:-color)?|outline(?:-color)?|fill|stroke|box-shadow|text-shadow|text-decoration(?:-color)?|caret-color|accent-color|column-rule(?:-color)?|filter|stop-color|flood-color|-webkit-text-(?:stroke|fill-color).*)$/;
+const SPACING = /^(?:padding|margin)(?:-(?:top|right|bottom|left|block|inline)(?:-start|-end)?)?$|^(?:row-|column-)?gap$/;
+const ABSOLUTE = /-?\d*\.?\d+(?:px|rem|vw|vh|vmin|vmax|svh|dvh|lvh|svw|dvw|lvw|vi|vb|cqw|cqi|pt|pc|cm|mm|in|ch|ex|cap|lh|rlh|q)\b/i;
+const KEYWORD = /^(?:inherit|initial|unset|revert|revert-layer|normal|auto|none|bolder|lighter|smaller|larger)$/i;
+const GENERIC_FONT = /\b(?:serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded|emoji|math)\b/gi;
+const MARKUP = /\.(?:astro|[jt]sx)$/, SCRIPT = /\.[cm]?[jt]s$/, PART = /\.(?:astro|[jt]sx|vue|svelte)$/;
+const REQUIRED = ['.padding-global', '.container-', '.padding-section-', '.heading-style-h1', '.heading-style-h2', '.heading-style-h3', '.heading-style-h4', '.heading-style-h5', '.heading-style-h6', '.text-size-regular'];
+const PALETTE = /^(?:[\w-]+:)*(?:text|bg|border|ring|fill|stroke|from|via|to|outline|decoration|shadow|accent|caret|divide|placeholder)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}(?:\/\d+)?$/;
+
+export function withoutVars(value) { let out = ''; for (let i = 0; i < value.length;) { if (/^var\(/i.test(value.slice(i, i + 4)) && !/[\w-]/.test(value[i - 1] || '')) i = closing(value, i + 3) + 1; else out += value[i++]; } return out; }
+export function typeValueOk(value) {
+  const plain = value.replace(/!important/i, '').trim();
+  if (KEYWORD.test(plain) || /^-?\d*\.?\d+(?:em|%)$/.test(plain) || /^[01]$/.test(plain)) return true; // 0 and 1 are resets
+  if (!/var\(/.test(plain)) return false;
+  const rest = withoutVars(plain).replace(GENERIC_FONT, '');
+  return !ABSOLUTE.test(rest) && !/["']/.test(rest) && !/\b(?!calc|clamp|min|max)[a-z][a-z-]{2,}\b/i.test(rest);
+}
+const cssName = name => name.startsWith('--') ? name : name.replace(/^(?:webkit|moz)(?=[A-Z])/i, '-webkit').replace(/[A-Z]/g, c => `-${c.toLowerCase()}`);
+
+// ---- Script ----------------------------------------------------------------------------------
+
+// The `key: value` pairs of the object literal whose `{` is tokens[at], nested objects included.
+function objectPairs(tokens, at) {
+  const pairs = []; let depth = 0;
+  for (let i = at; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token.type === 'punct' && '{(['.includes(token.value)) depth++;
+    else if (token.type === 'punct' && '})]'.includes(token.value)) { if (--depth === 0) return { pairs, end: i }; }
+    else if (token.type === 'punct' && token.value === ':' && ['name', 'string'].includes(tokens[i - 1]?.type) && /^[{,]$/.test(tokens[i - 2]?.value)) {
+      const values = []; let inner = 0;
+      for (let j = i + 1; j < tokens.length; j++) {
+        const value = tokens[j];
+        if (value.type === 'punct' && inner === 0 && /^[,}]$/.test(value.value)) break;
+        if (value.type === 'punct' && '{(['.includes(value.value)) inner++; else if (value.type === 'punct' && '})]'.includes(value.value)) inner--;
+        if (inner === 0 && ['string', 'number', 'template'].includes(value.type)) values.push(value);
+      }
+      if (values.length) pairs.push({ property: cssName(tokens[i - 1].value), values });
+    }
+  }
+  return { pairs, end: tokens.length };
+}
+const templateText = token => token.type === 'template' ? token.value.join('var(--x)') : token.value;
+function initialiser(tokens, name) {
+  for (let i = 0; i < tokens.length; i++) if (tokens[i].type === 'name' && tokens[i].value === name && /^(?:const|let|var)$/.test(tokens[i - 1]?.value)) {
+    for (let j = i + 1; j < tokens.length && tokens[j].value !== ';'; j++) if (tokens[j].value === '=' && tokens[j + 1]?.value === '{') return j + 1;
+  }
+  return -1;
+}
+/** Styles written from script: style={...}, define:vars, el.style.x =, setProperty, cssText, animate(). */
+function scriptStyles(doc, resolveImport) {
+  const out = [], add = (pairs, how) => { for (const pair of pairs) for (const token of pair.values) out.push({ property: pair.property, token, how }); };
+  const css = (token, how) => { for (const item of declarations(`x{${templateText(token)}}`)) out.push({ property: item.property, token, value: item.value, how, whole: true }); };
+  for (const element of doc.elements) for (const attr of element.attributes) {
+    if (!['style', 'define:vars'].includes(attr.name) || !attr.tokens) continue;
+    const { tokens } = attr;
+    if (attr.name === 'define:vars') { add(objectPairs(tokens, 0).pairs.map(pair => ({ ...pair, property: `--${pair.property.replace(/^--/, '')}` })), 'define:vars'); continue; }
+    if (tokens[0]?.value === '{') { add(objectPairs(tokens, 0).pairs, 'style object'); }
+    else for (const token of tokens) if (['string', 'template'].includes(token.type) && /:/.test(templateText(token))) css(token, 'style text');
+    for (const root of new Set([attr.kind === 'shorthand' ? 'style' : null, ...tokens.filter((token, i) => token.type === 'name' && tokens[i - 1]?.value !== '.' && tokens[i + 1]?.value !== ':').map(token => token.value)].filter(Boolean))) {
+      const at = initialiser(doc.code, root);
+      if (at >= 0) add(objectPairs(doc.code, at).pairs, 'style object'); else resolveImport?.(root);
+    }
+  }
+  const { code } = doc; const gsap = code.some(token => /^(?:gsap|timeline)$/.test(token.value));
+  for (let i = 0; i < code.length; i++) {
+    const is = (offset, value) => code[i + offset]?.value === value;
+    if (is(0, 'style') && is(-1, '.') && code[i].type === 'name') {
+      let property = null, at = 0;
+      if (is(1, '.') && code[i + 2]?.type === 'name') { property = code[i + 2].value; at = 3; }
+      else if (is(1, '[') && code[i + 2]?.type === 'string') { property = code[i + 2].value; at = 4; }
+      else if (is(1, ',') && is(2, '{')) { add(objectPairs(code, i + 2).pairs, 'Object.assign'); continue; }
+      if (!property) continue;
+      if (property === 'setProperty' && code[i + 4]?.type === 'string') { property = code[i + 4].value; at = 6; }
+      else if (!is(at, '=') || is(at + 1, '=')) continue;
+      for (let j = i + at; j < Math.min(code.length, i + at + 24) && code[j].value !== ';' && !(code[j].value === '=' && code[j + 1]?.value !== '=' && j > i + at && code[j - 1]?.value !== '=' && !/[<>!]/.test(code[j - 1]?.value)); j++) {
+        if (!['string', 'template', 'number'].includes(code[j].type)) continue;
+        if (code[j].type === 'number' && !(code[j - 1]?.value === '=' || code[j - 1]?.value === ',')) continue;
+        if (property === 'cssText') css(code[j], 'cssText'); else out.push({ property: cssName(property), token: code[j], how: 'script style' });
+      }
+    }
+    if (is(0, 'setAttribute') && is(1, '(') && is(2, 'style') && code[i + 4]) css(code[i + 4], 'style text');
+    if (code[i].type === 'name' && is(1, '(') && is(-1, '.') && (is(0, 'animate') || (gsap && /^(?:to|from|fromTo|set)$/.test(code[i].value)))) {
+      for (let j = i + 2, depth = 1; j < code.length && depth; j++) { if (code[j].value === '(' && code[j].type === 'punct') depth++; else if (code[j].value === ')' && code[j].type === 'punct') depth--; else if (code[j].value === '{' && code[j].type === 'punct') { const { pairs, end } = objectPairs(code, j); add(pairs.filter(pair => COLOUR.test(pair.property)), 'animation'); j = end; } }
+    }
+  }
+  const seen = new Set(); return out.filter(item => { const key = `${item.property}:${item.token.start}:${item.value || ''}`; return !seen.has(key) && seen.add(key); });
+}
+
+function classTokens(doc) {
+  const out = [];
+  const split = (text, start, element, plain) => { for (const match of text.matchAll(/\S+/g)) out.push({ name: match[0], start: start + match.index, end: start + match.index + match[0].length, element, plain }); };
+  for (const element of doc.elements) for (const attr of element.attributes) {
+    if (!/^(?:class|className|class:list|\w+Class|classes)$/.test(attr.name)) continue;
+    if (attr.kind === 'text') split(attr.value, attr.valueStart, element, true);
+    else for (const token of attr.tokens || []) {
+      if (token.type === 'string') split(token.value, token.start + 1, element, !token.nested);
+      else if (token.type === 'template') for (const part of token.value) split(part, token.start + 1, element, false);
+    }
+  }
+  const { code } = doc;
+  for (let i = 0; i < code.length; i++) if (code[i].value === 'classList' && code[i + 1]?.value === '.') for (let j = i + 4; j < code.length && code[j].value !== ')'; j++) if (code[j].type === 'string') split(code[j].value, code[j].start + 1, null, true);
+  return out;
+}
+
+// ---- The site as a graph of files --------------------------------------------------------------
+
+const RESOLVE = ['', '.astro', '.ts', '.tsx', '.js', '.jsx', '.mjs', '/index.astro', '/index.ts', '/index.tsx', '/index.js'];
+function aliases(project) {
+  try {
+    const text = fs.readFileSync(path.join(project, 'tsconfig.json'), 'utf8').replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (whole, quoted) => quoted || '').replace(/,(\s*[}\]])/g, '$1');
+    const options = JSON.parse(text).compilerOptions || {}, base = options.baseUrl || '.';
+    return Object.entries(options.paths || {}).flatMap(([from, to]) => to.map(target => [from.replace(/\*$/, ''), path.posix.normalize(path.posix.join(base, target.replace(/\*$/, '')))]));
+  } catch { return []; }
+}
+function importsOf(doc) {
+  const { code } = doc, out = [];
+  for (let i = 0; i < code.length; i++) {
+    if (code[i].type !== 'name') continue;
+    if (code[i].value === 'import' && code[i + 1]?.value === '(') { if (code[i + 2]?.type === 'string') out.push({ from: code[i + 2].value, names: null, at: i }); continue; }
+    if (code[i].value === 'glob' && code[i - 1]?.value === '.') { if (code.slice(i, i + 40).some(token => token.type === 'string' && /raw|url/.test(token.value) && /^\??\w+$/.test(token.value))) continue; for (let j = i + 1; j < code.length && code[j].value !== ')'; j++) { if (code[j].type === 'string') out.push({ from: code[j].value, glob: true }); if (code[j].value === '{') break; } continue; }
+    if (!['import', 'export'].includes(code[i].value) || code[i + 1]?.value === '.') continue;
+    const names = []; let j = i + 1;
+    if (code[j]?.type === 'string') { out.push({ from: code[j].value, names: null }); i = j; continue; }
+    if (code[i].value === 'export' && !/^[{*]$/.test(code[j]?.value)) continue;
+    while (j < code.length && code[j].value !== 'from' && code[j].value !== ';' && j - i < 400) { if (code[j].type === 'name' && !['as', 'type'].includes(code[j].value) && code[j + 1]?.value !== 'as') names.push(code[j].value); j++; }
+    if (code[j]?.value === 'from' && code[j + 1]?.type === 'string') { out.push({ from: code[j + 1].value, names: code[i].value === 'export' ? null : names, first: i, last: j + 1 }); i = j + 1; }
+  }
+  // An import nobody mentions again is not a use.
+  const mentioned = new Map(); for (const [index, token] of code.entries()) if (token.type === 'name') mentioned.set(token.value, [...(mentioned.get(token.value) || []), index]);
+  const tags = new Set(doc.elements.map(element => element.name.split('.')[0]));
+  const inAttributes = new Set(doc.elements.flatMap(element => element.attributes.flatMap(attr => (attr.tokens || []).filter(token => token.type === 'name').map(token => token.value))));
+  return out.filter(item => !item.names || item.names.some(name => tags.has(name) || inAttributes.has(name) || (mentioned.get(name) || []).some(index => index < item.first || index > item.last)));
+}
+const globToRegExp = pattern => new RegExp(`^${pattern.split('**/').map(part => part.split('*').map(piece => piece.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\\\{([^}]*)\\\}/g, (whole, list) => `(?:${list.split(',').join('|')})`)).join('[^/]*')).join('(?:.*/)?')}$`);
+
+export function siteGraph(project, files, docs) {
+  const have = new Set(files), alias = aliases(project), edges = new Map();
+  const resolve = (from, spec) => {
+    let base;
+    if (spec.startsWith('.')) base = path.posix.normalize(path.posix.join(path.posix.dirname(from), spec));
+    else if (spec.startsWith('/src/')) base = spec.slice(1);
+    else { const hit = alias.find(([prefix]) => prefix && spec.startsWith(prefix)); base = hit ? path.posix.normalize(hit[1] + spec.slice(hit[0].length)) : spec.startsWith('src/') ? spec : null; }
+    if (!base) return null;
+    return RESOLVE.map(end => base.replace(/\?.*$/, '') + end).find(name => have.has(name)) || RESOLVE.map(end => base.replace(/\.js$/, '') + end).find(name => have.has(name)) || null;
+  };
+  for (const [file, doc] of docs) {
+    const to = new Set();
+    for (const item of importsOf(doc)) {
+      if (item.glob) { const base = item.from.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(file), item.from)) : item.from.replace(/^\//, ''); if (!item.from.startsWith('!')) { const match = globToRegExp(base); for (const name of files) if (match.test(name)) to.add(name); } }
+      else { const target = resolve(file, item.from); if (target) to.add(target); }
+    }
+    edges.set(file, to);
+  }
+  for (const file of files.filter(name => name.endsWith('.mdx'))) edges.set(file, new Set([...fs.readFileSync(path.join(project, file), 'utf8').matchAll(/^import\s[^'"]*['"]([^'"]+)['"]/gm)].map(match => resolve(file, match[1])).filter(Boolean)));
+  // Nothing renders a page but its own address. A helper that lists the pages (for a sitemap, for
+  // structured data) does not make everything on them part of whatever imports the helper.
+  const reach = roots => { const seen = new Set(roots), queue = [...roots]; while (queue.length) for (const next of edges.get(queue.pop()) || []) if (!seen.has(next) && !isPage(next)) { seen.add(next); queue.push(next); } return seen; };
+  return { edges, reach, resolve };
+}
+export const isPage = file => /^src\/pages\/(?:.*\/)?[^_/][^/]*\.(?:astro|mdx?|html)$/.test(file) && !/\/_/.test(file);
+export function routeOf(file) { const route = file.replace(/^src\/pages/, '').replace(/\.(?:astro|mdx?|html)$/, '').replace(/\/index$/, ''); return route ? `${route}/` : '/'; }
+const isPart = file => PART.test(file) && !/^src\/(?:pages|layouts|style-guide|directions|launch|motion|content)\//.test(file) || /^src\/pages\/(?:.*\/)?_[^/]*\.(?:astro|[jt]sx)$/.test(file);
+export const partName = file => path.posix.basename(file).replace(/\.\w+$/, '');
+const HIDDEN = new Set(['script', 'style', 'meta', 'link', 'slot', 'fragment', 'template', 'noscript', 'title', 'base', '']);
+const hasLook = doc => doc.elements.some(element => !HIDDEN.has(element.name.toLowerCase()));
+
+// ---- Findings ----------------------------------------------------------------------------------
+
+const NOUN = { 'font-size': 'text size', 'line-height': 'line spacing', 'letter-spacing': 'letter spacing', 'font-weight': 'text weight', 'font-family': 'font', font: 'text style' };
+
+function typeFix(system, property, value) {
+  if (property === 'font-size') {
+    const px = pixels(value), near = px && nearestSize(system, px);
+    if (near && near.ratio <= Math.log(1.25)) return { text: `var(${near.token.name})`, name: near.name, exact: near.ratio < 0.03 };
+    return null;
+  }
+  if (property === 'font') return null;
+  if (property === 'font-family') {
+    const wanted = value.split(',')[0].replace(/["']/g, '').trim().toLowerCase();
+    const same = system.of('family').find(token => token.value.split(',')[0].replace(/["']/g, '').trim().toLowerCase() === wanted);
+    return same ? { text: `var(${same.name})`, exact: true } : { text: 'inherit' };
+  }
+  const kind = { 'line-height': 'line', 'letter-spacing': 'tracking', 'font-weight': 'weight' }[property];
+  const number = text => { const plain = text.replace(/!important/i, '').trim(); return plain === 'bold' ? 700 : /^-?\d*\.?\d+(?:em)?$/.test(plain) ? parseFloat(plain) : null; };
+  const wanted = number(value), room = { line: 0.12, tracking: 0.012, weight: 60 }[kind];
+  const near = wanted === null ? null : system.of(kind).map(token => ({ token, gap: Math.abs(number(token.value) - wanted) })).filter(item => number(item.token.value) !== null && item.gap <= room).sort((a, b) => a.gap - b.gap)[0];
+  return near ? { text: `var(${near.token.name})`, exact: near.gap < 1e-6 } : { text: 'inherit' };
+}
+/** Rewrites each literal colour to the nearest system one; null when any of them has no near match. */
+function colourFix(system, property, value) {
+  let text = '', from = 0; const words = [];
+  for (const literal of literalColours(value)) {
+    const colour = parseColour(literal.text);
+    if (colour?.alpha === 0) { text += `${value.slice(from, literal.start)}transparent`; from = literal.end; words.push({ exact: true }); continue; }
+    const near = colour && nearestColour(system, colour, property);
+    if (!near) return { fix: null, word: colour ? hueWord(colour) : 'colour', near: null };
+    // Shades of grey and tints forgive less distance than a strong colour does.
+    if (near.distance * colour.alpha > 0.2 || (!near.kin && colour.alpha > 0.5)) return { fix: null, word: hueWord(colour), near };
+    text += value.slice(from, literal.start) + (colour.alpha < 1 ? `color-mix(in srgb, var(${near.token.name}) ${Math.round(colour.alpha * 100)}%, transparent)` : `var(${near.token.name})`); from = literal.end;
+    words.push({ word: hueWord(colour), name: near.name, exact: near.distance < 0.02 });
+  }
+  return { fix: text + value.slice(from), words };
+}
+
+export function scanSource(project, { chosen }) {
+  const all = listFiles(path.join(project, 'src'), 'src').filter(file => !(file.startsWith('src/directions/') && !file.startsWith(`src/directions/${chosen}/`)));
+  const system = readSystem(project), findings = [], unreadable = [], spacing = {};
+  const find = (rule, file, line, detail) => findings.push({ rule, file, line, ...detail });
+  const texts = new Map(), docs = new Map();
+  for (const file of all) {
+    if (!/\.(?:astro|css|[cm]?[jt]sx?)$/.test(file) || file.endsWith('.d.ts')) continue;
+    const text = fs.readFileSync(path.join(project, file), 'utf8'); texts.set(file, text);
+    if (file.endsWith('.css')) continue;
+    try { docs.set(file, readSource(file, text)); } catch (error) { if (error.code !== 'UNREADABLE') throw error; unreadable.push({ file, why: error.message }); }
+  }
+
+  if (!texts.has(SYSTEM)) find('system-missing', SYSTEM, 0, { say: 'Your site has no style guide yet, so nothing can be matched to it.', todo: `Codify the chosen direction into ${SYSTEM} before building pages (references/site-system.md).`, detail: `Codify the chosen direction into ${SYSTEM} before building pages (references/site-system.md).` });
+  else {
+    const missing = REQUIRED.filter(name => !system.text.includes(name));
+    const incomplete = detail => find('system-incomplete', SYSTEM, 0, { say: 'Your style guide is missing some of its basic sizes.', todo: detail, detail });
+    if (missing.length) incomplete(`The system does not define ${missing.join(', ')}.`);
+    const bare = declarations(system.text).filter(item => item.property === 'font-size').flatMap(item => item.selector.split(',').map(part => part.trim()));
+    const untagged = [1, 2, 3, 4, 5, 6].filter(level => !bare.includes(`h${level}`));
+    if (untagged.length) incomplete(`Bare heading tags need their default size in the system: ${untagged.map(level => `h${level}`).join(', ')}.`);
+  }
+
+  const styled = [...texts].filter(([file]) => !isSystem(file) && !/^src\/(?:style-guide|launch)\//.test(file) && !/^src\/pages\/.*\.(?:[cm]?[jt]s)$/.test(file));
+  const blocks = new Map(), defined = new Set(system.tokens.keys()), headingClasses = new Set();
+  for (const [file, text] of texts) {
+    const css = [], doc = docs.get(file);
+    if (file.endsWith('.css')) css.push({ text, line: 1, at: 0 });
+    for (const element of doc?.elements || []) {
+      if (element.name === 'style' && element.raw) css.push({ text: /scss|sass|less/.test(attribute(element, 'lang') || '') ? plainCss(element.raw.text) : element.raw.text, line: lineAt(text, element.raw.start), at: element.raw.start });
+      const style = element.attributes.find(attr => attr.name === 'style' && attr.kind === 'text');
+      if (style) css.push({ text: `x{${style.value}}`, line: lineAt(text, style.start), at: style.valueStart - 2, inline: element });
+      if (/^h[1-6]$/i.test(element.name)) for (const name of String(attribute(element, 'class') || '').split(/\s+/)) if (/^[\w-]+$/.test(name) && !name.startsWith('heading-style-') && !system.classes.has(name)) headingClasses.add(name);
+    }
+    const items = css.flatMap(block => declarations(block.text, block.line).map(item => ({ ...item, at: block.at, inline: block.inline })));
+    blocks.set(file, items);
+    for (const item of items) if (item.property.startsWith('--')) defined.add(item.property);
+    for (const match of text.matchAll(/@property\s+(--[\w-]+)/g)) defined.add(match[1]);
+    for (const token of doc?.code || []) if (token.type === 'string' && token.value.startsWith('--')) defined.add(token.value);
+  }
+  // Tokens can also come from public/ or from a package. Where a stylesheet cannot be read here, an
+  // unfamiliar name proves nothing.
+  for (const file of listFiles(path.join(project, 'public'), 'public')) if (file.endsWith('.css')) for (const item of declarations(fs.readFileSync(path.join(project, file), 'utf8'))) if (item.property.startsWith('--')) defined.add(item.property);
+  const complete = texts.has(SYSTEM) && ![...texts.values()].some(text => /(?:@import\s+(?:url\()?|import\s+)["'](?![./]|src\/)[^"']*\.css["']/.test(text) || /<link\b[^>]*rel="stylesheet"[^>]*href="(?:https?:)?\/\//.test(text));
+  const exported = new Map();
+  const scripts = new Map([...docs].map(([file, doc]) => [file, scriptStyles(doc, name => exported.set(name, file))]));
+  // A style object kept in another file: follow the import to the object it names.
+  for (const [name] of exported) for (const [file, doc] of docs) if (SCRIPT.test(file) || MARKUP.test(file)) { const at = initialiser(doc.code, name); if (at >= 0 && doc.code.slice(0, at).some(token => token.value === 'export')) for (const pair of objectPairs(doc.code, at).pairs) for (const token of pair.values) if (!scripts.get(file).some(item => item.token.start === token.start)) scripts.get(file).push({ property: pair.property, token, how: 'style object' }); }
+  for (const items of scripts.values()) for (const item of items) if (item.property.startsWith('--')) defined.add(item.property);
+
+  const sizesHeading = selector => selector.split(',').some(part => { const last = part.trim().split(/[\s>+~]+/).at(-1) || ''; return /^h[1-6](?![\w-])/i.test(last) || [...last.matchAll(/\.([\w-]+)/g)].some(match => headingClasses.has(match[1])); });
+  const usedForType = new Set([...blocks.values()].flat().filter(item => TYPE.has(item.property)).flatMap(item => [...item.value.matchAll(/var\(\s*(--[\w-]+)/g)].map(match => match[1])));
+  const judge = (file, item, write) => {
+    const { property, value } = item, own = /^(?:--|\$|@)/.test(property);
+    // Ink on paper, and a person's own high-contrast colours, are not the site's to theme.
+    if (/\bprint\b|forced-colors/.test(item.media || '')) return;
+    const where = { selector: item.selector || item.how || '', property, value: String(value) };
+    const heading = property === 'font-size' && !item.how && (item.inline ? /^h[1-6]$/i.test(item.inline.name) : sizesHeading(item.selector));
+    if (heading && !/^var\(\s*--once-/.test(value) && !KEYWORD.test(value)) {
+      const only = item.inline || item.selector.split(',').every(part => sizesHeading(part));
+      find('heading-size-outside-system', file, item.line, { ...where, say: 'A heading was set to a size of its own. It now matches your other headings.', todo: 'A heading takes its size from its tag or a heading-style-* class. Remove this font-size.', edits: only ? [write.remove()] : undefined }); return;
+    }
+    if ((TYPE.has(property) || (own && usedForType.has(property) && /^\s*-?[\d.]/.test(value))) && !typeValueOk(String(value))) {
+      const role = own ? (pixels(value) !== null && /\d(?:px|rem|vw)/.test(value) ? 'font-size' : 'line-height') : property, fix = typeFix(system, role, String(value)), noun = NOUN[role];
+      find('type-literal', file, item.line, { ...where, quiet: Boolean(fix?.exact), say: fix ? (fix.name ? `That ${noun} isn't one of yours. The closest is ${fix.name}, so I used that.` : `That ${noun} isn't one of yours, so I matched it to the rest of the page.`) : `That ${noun} isn't one of your site's.`, todo: `Use a text-size-* or heading-style-* class, or var(--token) from ${SYSTEM}. A size the site really needs is added first: \`system add\`.`, edits: fix ? [write.value(fix.text)] : undefined }); return;
+    }
+    if ((COLOUR.test(property) || own) && literalColours(String(value)).length) {
+      const result = colourFix(system, property, String(value));
+      const loud = result.words?.find(word => !word.exact);
+      const say = result.fix ? (loud ? `That ${loud.word} isn't one of your colours. The closest is ${loud.name}, so I used that. Want a new ${loud.word} added everywhere?` : 'A colour was typed in by hand. It now follows your style guide.')
+        : result.near ? `Your site has no ${result.word} like that. The nearest is ${result.near.name}, which looks quite different. Use ${result.near.name}, or add a new ${result.word} to your colours?` : 'That colour isn\'t in your style guide.';
+      find('colour-literal', file, item.line, { ...where, quiet: Boolean(result.fix) && !loud, say, todo: `Colours come from ${SYSTEM} as var(--token). If the owner asked for this colour, add it for them: \`system add\` with {"colour":"${literalColours(String(value))[0].text}","name":"..."}; it checks legibility and shows it in the guide.`, edits: result.fix ? [write.value(result.fix)] : undefined }); return;
+    }
+    // A name nothing defines: the browser ignores the line, so the part loses its colour or size.
+    if (!own && (TYPE.has(property) || COLOUR.test(property))) for (const match of value.matchAll(/var\(\s*(--[\w-]+)\s*(,?)/g)) if (complete && !match[2] && !defined.has(match[1]) && match[1] !== '--x') { find('unknown-token', file, item.line, { ...where, say: `One part of the page asks for a ${COLOUR.test(property) ? 'colour' : 'text style'} your site doesn't have.`, todo: `${match[1]} is not defined anywhere. Use a token from ${SYSTEM}, or add it with \`system add\`.` }); return; }
+  };
+  for (const [file, text] of styled) {
+    for (const item of blocks.get(file)) {
+      if (file === 'src/layouts/BaseLayout.astro' && /^--colour-(?:text|bg)$/.test(item.property)) continue; // the starter's own fallback, before a system exists
+      const base = item.at;
+      const write = {
+        value: next => ({ file, start: base + item.start, end: base + item.end, text: `${item.property}: ${next}${/!important/i.test(item.value) ? ' !important' : ''}` }),
+        remove: () => { let end = base + item.end; if (text[end] === ';') end++; return { file, start: base + item.start, end, text: '' }; },
+      };
+      judge(file, item, write);
+      if (SPACING.test(item.property) && ABSOLUTE.test(withoutVars(item.value))) spacing[file] = (spacing[file] || 0) + 1;
+    }
+    const doc = docs.get(file); if (!doc) continue;
+    for (const item of scripts.get(file)) {
+      const { token } = item, number = token.type === 'number', value = item.value ?? templateText(token);
+      if (/^(?:0|1|inherit)$/.test(value) && item.property !== 'font-size') continue;
+      const unitless = number && item.property === 'font-size' ? `${value}px` : value;
+      const colourOnly = item.how === 'animation' || item.property.startsWith('--');
+      if (colourOnly && !literalColours(value).length) continue;
+      if (token.type !== 'number' && !number && item.how === 'script style' && TYPE.has(item.property) && !/\d|[a-z]/i.test(value)) continue;
+      judge(file, { ...item, value: unitless, line: lineAt(text, token.start) }, {
+        value: next => item.whole || token.type === 'template' ? null : { file, start: token.start, end: token.end, text: `'${next}'` },
+        remove: () => null,
+      });
+    }
+    // A drawing may shade between the site's colours. One far from all of them, outside a logo, stands out.
+    if (!/(?:logo|mark|icon|badge|flag)/i.test(partName(file))) for (const element of doc.elements) for (const attr of element.attributes) {
+      if (attr.kind !== 'text' || !/^(?:fill|stroke|stop-color)$/.test(attr.name)) continue;
+      const colour = parseColour(attr.value), near = colour && nearestColour(system, colour);
+      if (near && near.distance * colour.alpha > 0.2) find('colour-literal', file, lineAt(text, attr.start), { selector: element.name, property: attr.name, value: attr.value, say: `There's a ${hueWord(colour)} in a drawing that isn't close to any of your colours. The nearest is ${near.name}.`, todo: `Redraw it in the site's colours: fill="currentColor", or a class that uses var(${near.token.name}).` });
+    }
+    const tailwind = hasTailwind(project);
+    for (const item of classTokens(doc)) {
+      const arbitrary = /^(?:[^\s[\]]+:)*!?-?(?:([a-z][\w-]*)-)?\[([^\s]*?)\]?(?:\/[\w.[\]%]+)?!?$/.exec(item.name), line = lineAt(text, item.start);
+      if (arbitrary && item.name.includes('[') && (arbitrary[1] || /^[a-z-]+:/.test(arbitrary[2]))) {
+        const [, utility, value] = arbitrary, plain = value.replace(/^(?:length|color|family-name|number):/, '');
+        if (/var\(--|^--/.test(plain) && !literalColours(plain).length && !ABSOLUTE.test(withoutVars(plain))) continue;
+        if (utility && !/^(?:text|font|leading|tracking|bg|border|fill|stroke|shadow|ring|from|via|to|w|h|size|p\w?|m\w?|gap.*)$/.test(utility) && !ABSOLUTE.test(plain) && !literalColours(plain).length) continue;
+        const colour = literalColours(plain.replace(/_/g, ' '))[0], px = !colour && utility === 'text' ? pixels(plain) : null;
+        const near = colour ? nearestColour(system, parseColour(colour.text) || { L: 0, a: 0, b: 0 }) : px ? nearestSize(system, px) : null;
+        const close = near && (colour ? near.kin && near.distance <= 0.2 : near.ratio <= Math.log(1.25));
+        const sizeClass = !colour && near && [...system.classes].find(name => name.startsWith('text-size-') && new RegExp(`\\.${name}[^{]*\\{[^}]*var\\(\\s*${near.token.name}\\s*\\)`).test(system.text));
+        const swap = !close || !item.plain ? null : tailwind && item.name.endsWith(']') ? item.name.replace(/\[.*\]/, colour ? `[${utility === 'text' ? 'color:' : ''}var(${near.token.name})]` : `[length:var(${near.token.name})]`) : sizeClass && !item.name.includes(':') && !/^h[1-6]$/.test(item.element?.name || '') ? sizeClass : null;
+        find('arbitrary-class', file, line, { selector: item.name, property: utility || '', value: item.name, say: near && close ? (colour ? `That ${hueWord(parseColour(colour.text))} isn't one of your colours. The closest is ${near.name}, so I used that.` : `That text size isn't one of yours. The closest is ${near.name}, so I used that.`) : 'A one-off measurement was typed straight into the page, outside your style guide.', todo: `${item.name} is a value of its own${tailwind ? '' : ' (and this site has no Tailwind, so it does nothing)'}. Use a system class or a var(--token) in the part's own <style>.`, edits: swap ? [{ file, start: item.start, end: item.end, text: swap }] : undefined });
+      } else if (PALETTE.test(item.name) && !system.classes.has(item.name) && ![...texts].some(([name, css]) => /\.(?:css|astro)$/.test(name) && css.includes(`.${item.name}`))) {
+        find('arbitrary-class', file, line, { selector: item.name, property: '', value: item.name, say: 'A colour from outside your site was used on the page.', todo: `${item.name} is a stock palette colour. Use a system class or a var(--token) from ${SYSTEM}.` });
+      }
+    }
+  }
+
+  const graph = siteGraph(project, all, docs);
+  const roots = all.filter(file => /^src\/(?:pages|content|actions|middleware|live\.config|content\.config)(?:\/|\.|$)/.test(file) && !/^src\/pages\/(?:.*\/)?_/.test(file));
+  const live = graph.reach(roots), guideFiles = all.filter(file => file.startsWith('src/style-guide/')), guide = graph.reach(guideFiles);
+  const shown = new Set(guideFiles.flatMap(file => (docs.get(file)?.elements || []).filter(element => element.name === 'InUse').map(element => attribute(element, 'part'))));
+  const parts = all.filter(isPart), pages = all.filter(isPage);
+  const inventory = [];
+  for (const file of parts) {
+    const name = partName(file), doc = docs.get(file), used = live.has(file);
+    const on = used ? pages.filter(page => graph.reach([page]).has(file)).map(routeOf) : [];
+    if (!used) { find('unused-part', file, 0, { say: `The "${words(name)}" part isn't on any page.`, todo: `Nothing renders ${file}. Put it on a page, or delete it and its style guide entry.`, name }); continue; }
+    if (doc && !hasLook(doc)) continue;
+    const inGuide = guide.has(file) || shown.has(name) || shown.has(file.replace(/^src\/(?:components\/)?/, '').replace(/\.\w+$/, ''));
+    inventory.push({ file, name, on, inGuide });
+    if (!inGuide) find('part-not-in-guide', file, 0, { quiet: true, name, on, say: `The "${words(name)}" part isn't in your style guide yet.`, todo: `${file} is on ${on[0] || 'a page'} but not in src/style-guide/index.astro. Show it there with every state, then use it.` });
+  }
+  return { findings, unreadable, spacing, system, graph, inventory, scanned: styled.length, texts, docs };
+}
+export const words = name => name.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ').toLowerCase();
+export function hasTailwind(project) { try { const pkg = JSON.parse(fs.readFileSync(path.join(project, 'package.json'), 'utf8')); return Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).some(name => /^(?:tailwindcss|@tailwindcss\/.*|@astrojs\/tailwind)$/.test(name)); } catch { return false; } }
+export function applyEdits(project, edits) {
+  const byFile = new Map(); for (const edit of edits.filter(Boolean)) byFile.set(edit.file, [...(byFile.get(edit.file) || []), edit]);
+  for (const [file, list] of byFile) {
+    const target = path.join(project, file); let text = fs.readFileSync(target, 'utf8'), last = Infinity;
+    for (const edit of list.sort((a, b) => b.start - a.start)) { if (edit.end > last) continue; text = text.slice(0, edit.start) + edit.text + text.slice(edit.end); last = edit.start; }
+    fs.writeFileSync(target, text);
+  }
+  return [...byFile.keys()];
+}

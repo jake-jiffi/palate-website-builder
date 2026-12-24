@@ -1,0 +1,22 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import '../styles/system.css';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import Enquire from '../components/Enquire.astro';
+import JobCard from '../components/JobCard.astro';
+---
+<BaseLayout title="Wattle Street Upholstery" description="Chairs and sofas rebuilt by hand in a two-person workshop." image="/img/share.png">
+  <SiteHeader />
+  <main>
+    <section class="padding-global padding-section-large">
+      <div class="container-large">
+        <h1>Your nan's chair has another forty years in it.</h1>
+        <p class="text-size-large">Chairs and sofas rebuilt by hand in a two-person workshop.</p>
+        <img src="/img/chair.png" width="640" height="420" alt="A wing chair stripped to its frame" /><JobCard name="Wing chair" price="from $680" featured>New springs, new webbing, your fabric.</JobCard>
+      </div>
+    </section>
+    <Enquire />
+  </main>
+  <SiteFooter />
+</BaseLayout>

@@ -10,7 +10,7 @@ import { readState } from '../live/project.mjs';
 import { declarations } from '../live/system.mjs';
 
 const base = fs.realpathSync(os.tmpdir());
-const SYSTEM = `:root { --heading-size-h1: 4rem; --text-size-regular: 1rem; --color-ink: #1d1d1b; }
+const SYSTEM = `:root { --heading-size-h1: 4rem; --text-size-regular: 1rem; --color-ink: #1d1d1b; --font-body: Georgia; --heading-size-h2: 3rem; }
 h1, .heading-style-h1 { font-size: var(--heading-size-h1); }
 h2, .heading-style-h2 { font-size: 3rem; }
 h3, .heading-style-h3 { font-size: 2rem; }
@@ -41,15 +41,16 @@ async function site(t, { select = true, system = SYSTEM } = {}) {
   if (system !== null) write(project, 'src/styles/system.css', system);
   return project;
 }
-const check = project => execute({ command: 'system', action: 'check', project });
+// These read source only: the built pages have their own suites (drift-violations, clean-edits).
+const check = async project => { const result = await execute({ command: 'system', action: 'check', project }); const rest = result.notRun.filter(line => !/not been built/.test(line)), failures = result.failures.filter(item => item.rule !== 'unused-part'); return { ...result, failures, notRun: rest, ok: !failures.length && !rest.length }; };
 const rules = result => result.failures.map(item => `${item.rule}:${item.file}:${item.property || ''}`);
 
-test('before a direction is chosen, options are free to explore', async t => {
+test('before a direction is chosen the check says it did not run, which is not a pass', async t => {
   const project = await site(t, { select: false, system: null });
   write(project, 'src/directions/a/index.astro', '<h1 class="big">a</h1><style>.big { font-size: 90px; color: #f00; }</style>');
   const result = await check(project);
-  assert.equal(result.ok, true);
-  assert.match(result.skipped, /starts at the pick/);
+  assert.equal(result.ok, false); assert.deepEqual(result.failures, []);
+  assert.match(result.notRun[0], /No direction is chosen/);
 });
 
 test('after the pick, the system must exist and define the shared structure and heading defaults', async t => {
@@ -86,16 +87,18 @@ test('a heading is sized only by the system, even with a token, wherever its rul
   assert.deepEqual(rules(result).sort(), ['heading-size-outside-system:src/components/Family.astro:font-size', 'heading-size-outside-system:src/styles/pages.css:font-size']);
 });
 
-test('a written reason turns a failure into a recorded exception', async t => {
+test('a written reason explains a value but no longer excuses it; a named one-off does', async t => {
   const project = await site(t);
   write(project, 'src/components/Hero.astro', `<h1 class="mega">Hi</h1><style>
   /* system: the opening line is set once at poster scale */
   .mega { font-size: 12vw; }
   .note { color: #b00; } /* system: legal red from the licence notice */
 </style>`);
-  const result = await check(project);
-  assert.equal(result.ok, true);
-  assert.deepEqual(result.exceptions.map(item => [item.rule, item.reason]), [['heading-size-outside-system', 'the opening line is set once at poster scale'], ['colour-literal', 'legal red from the licence notice']]);
+  assert.deepEqual((await check(project)).failures.filter(item => item.file.endsWith('Hero.astro') && item.line).map(item => item.rule), ['heading-size-outside-system', 'colour-literal']);
+  const add = value => { const file = path.join(path.dirname(project), `add-${crypto.randomUUID()}.json`); fs.writeFileSync(file, JSON.stringify(value)); return execute({ command: 'system', action: 'add', project, input: file }); };
+  const poster = await add({ name: 'Opening line', size: '12vw', once: 'the opening line is set once at poster scale' }), red = await add({ name: 'Legal red', colour: '#b00', once: 'the licence notice' });
+  write(project, 'src/components/Hero.astro', `<h1 class="mega">Hi</h1><style>.mega { font-size: ${poster.use}; } .note { color: ${red.use}; }</style>`);
+  assert.deepEqual((await check(project)).failures.filter(item => item.line), []);
 });
 
 test('spacing literals warn without failing, and discarded directions, font descriptors and the style guide are out of scope', async t => {
@@ -118,11 +121,15 @@ test('inline style attributes are checked like stylesheet rules', async t => {
 
 test('the check exits non-zero through the project wrapper, so verify can require it', async t => {
   const project = await site(t);
-  write(project, 'src/components/Card.astro', '<style>.c { font-size: 17px; }</style>');
+  write(project, 'src/styles/card.css', '.c { font-size: 17px; }');
+  write(project, 'dist/index.html', '<html><head><title>Home</title><meta property="og:image" content="/share.png"></head><body><main><h1>Home</h1></main></body></html>'); write(project, 'dist/share.png', '');
   let run = spawnSync(process.execPath, [path.join(project, 'scripts/palate.mjs'), 'system', 'check'], { cwd: project, encoding: 'utf8' });
   assert.equal(run.status, 1);
   assert.equal(JSON.parse(run.stdout).summary.typeLiterals, 1);
-  write(project, 'src/components/Card.astro', '<style>.c { font-size: var(--text-size-regular); }</style>');
+  write(project, 'src/styles/card.css', '.c { font-size: var(--text-size-regular); }');
+  run = spawnSync(process.execPath, [path.join(project, 'scripts/palate.mjs'), 'system', 'check'], { cwd: project, encoding: 'utf8' });
+  assert.equal(run.status, 1, 'a build older than the source is not a pass'); assert.match(run.stdout, /changed since it was last built/);
+  write(project, 'dist/index.html', fs.readFileSync(path.join(project, 'dist/index.html'), 'utf8'));
   run = spawnSync(process.execPath, [path.join(project, 'scripts/palate.mjs'), 'system', 'check'], { cwd: project, encoding: 'utf8' });
   assert.equal(run.status, 0, run.stdout);
 });

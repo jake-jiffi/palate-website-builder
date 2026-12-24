@@ -1,7 +1,7 @@
 ---
 // The site's hidden style guide, served only by the local preview at /_palate/style-guide.
-// src/style-guide/index.astro (the site's layout, <SystemSpecimen> and its real components) is
-// preferred; without it the generated specimen stands alone.
+// src/style-guide/index.astro (the site's layout, <SystemSpecimen> and its parts) is preferred;
+// without it the generated guide stands alone.
 import SystemSpecimen from './SystemSpecimen.astro';
 import.meta.glob(['/src/styles/system.css'], { eager: true });
 const pages = import.meta.glob('/src/style-guide/index.astro');

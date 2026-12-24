@@ -3,6 +3,15 @@ description: Explain a verdict or a past decision: the lane, the route, the numb
 argument-hint: "[a verdict, a route, a lane, a rule id, or a plain question]"
 ---
 
+For a project with `palate.project.json` (including a parent directory), use the live-design route below, then finish this command without executing the legacy instructions under it. If the marker is corrupt or unsupported, report it and leave state unchanged. `PALATE` stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs"`, and every command takes `--project <site>`. Speak to the owner in plain words: no file names, no token names.
+
+- **Why was this flagged or changed?** Run `PALATE system check` after a build. Each entry in `failures` has `say` (for the owner), the file, the value and what to do. Give the owner `say`, then the smallest fix. If it is now clean, `.palate/keep/last.json` shows when it was last checked.
+- **Why does the site look like this?** `palate.project.json` holds the direction that was chosen, its reasons and the references behind it. `.palate/brain/decisions.md` holds later decisions, with dates.
+- **Who changed it, and when?** `git log` on the file.
+If none of them says, answer "I don't have that recorded" and offer to write the reason down with `/palate-website-builder:remember`. Never make up a reason.
+
+Projects without the new marker retain the following workflow.
+
 # /palate-website-builder:why
 
 Asked about: **$ARGUMENTS**

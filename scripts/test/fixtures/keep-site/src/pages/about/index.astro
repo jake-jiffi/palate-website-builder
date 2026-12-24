@@ -1,0 +1,21 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import '../../styles/system.css';
+import SiteHeader from '../../components/SiteHeader.astro';
+import SiteFooter from '../../components/SiteFooter.astro';
+import Enquire from '../../components/Enquire.astro';
+---
+<BaseLayout title="About us | Wattle Street Upholstery" description="Two people, one long bench and a lot of tacks." image="/img/share.png">
+  <SiteHeader />
+  <main>
+    <section class="padding-global padding-section-large">
+      <div class="container-large">
+        <h1>About us</h1>
+        <p class="text-size-large">Two people, one long bench and a lot of tacks.</p>
+        <p class="rise">Nell cuts and sews. Arlo does frames and springs.</p>
+      </div>
+    </section>
+    <Enquire />
+  </main>
+  <SiteFooter />
+</BaseLayout>

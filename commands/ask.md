@@ -3,6 +3,22 @@ description: Answer any question about this site by reading its own artefacts on
 argument-hint: "[question, e.g. which pages still say the old price]"
 ---
 
+For a project with `palate.project.json` (including a parent directory), use the live-design route below, then finish this command without executing the legacy instructions under it. If the marker is corrupt or unsupported, report it and leave state unchanged. `PALATE` stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs"`, and every command takes `--project <site>`. Speak to the owner in plain words: no file names, no token names.
+
+Answer from the site, never from memory. Rebuild first if the question is about what visitors see.
+| The question | Where the answer is |
+|---|---|
+| What pages, parts, colours or sizes are there? How do we talk? | `PALATE system guide` |
+| Where does it still say something? | `PALATE fact --input <file>` with `{"from":"<the words>"}` |
+| Is anything out of place? | `PALATE system check` |
+| Is it online, and what is waiting? | `PALATE keep --event start` |
+| What is orphaned, linked to or out of date? | `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate-index.mjs" <site>` |
+| Why is it like this? | `palate.project.json`, then `.palate/brain/` |
+| What changed, and when? | `git log` |
+Say where each answer came from, in ordinary words. If nothing holds it, say "I don't have that recorded".
+
+Projects without the new marker retain the following workflow.
+
 # /palate-website-builder:ask
 
 The question: **$ARGUMENTS**
@@ -41,7 +57,7 @@ index exits 2 the directory is not an Astro site; say so and stop.
 | voice, business facts, constraints, why a past call was made | **BRAIN** | `.palate/brain/*.md` |
 | how a route is doing, whether it has moved | **BASELINES** | `.palate/baselines/*.json` |
 | what changed, when, and by which commit | **CHANGELOG** | `.palate/changelog.md`, `CHANGELOG.md`, else `git log` |
-| what good looks like on other sites | **LIBRARY** | Palate MCP, `mcp__palate__refs_*` |
+| what good looks like on other sites | **LIBRARY** | Palate's `refs_*` tools |
 
 Most real questions take two. Worked:
 
@@ -93,7 +109,7 @@ git log -1 --date=short --format='%cd %h %s' -- src/pages/pricing.astro
 
 Name the commit hash and date. "Recently" is not an answer.
 
-**LIBRARY (needs the MCP).** For "what do good sites do here", call `mcp__palate__refs_search`,
+**LIBRARY (needs the MCP).** For "what do good sites do here", call Palate's `refs_search`,
 `refs_for_business`, `refs_match_brief` or `refs_insights`, then `refs_get` with an intent layer
 (`signature_moves`, `do_dont`, `component_prompts`, `pages`, `concept`) or `format:"design"` for
 tokens with the reasoning. Name the slugs you read. Never describe a reference you did not fetch.
@@ -103,7 +119,7 @@ tokens with the reasoning. Name the slugs you read. Never describe a reference y
 Say it once, factually, then carry on:
 
 > The Palate MCP is not connected, so I cannot compare this against the library. Reconnect with
-> `claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp`
+> "In the Claude app: Plugins, open Palate, Connect. In a terminal: type /mcp, choose palate, then Authenticate."
 > and restart Claude Code. Everything else here reads off disk and still works.
 
 Never repeat it in the same answer, never at the end, never as a nag. If the error text mentions
