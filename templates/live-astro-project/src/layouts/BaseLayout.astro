@@ -19,7 +19,8 @@ interface Props {
 }
 const { title, description = site.description, lang = 'en-AU', image, jsonLd, noindex = false } = Astro.props;
 const path = Astro.url.pathname, home = path === '/';
-const canonical = new URL(path, Astro.site).href;
+// The not-found page is a file with its own name. Everything else is the address people visit.
+const canonical = new URL(/^\/404\/?$/.test(path) ? '/404.html' : path, Astro.site).href;
 const ogImage = new URL(image ?? `/social/${path.replace(/^\/|\/$/g, '') || 'index'}.jpg`, Astro.site).href;
 const routes = Object.keys(import.meta.glob('/src/pages/**/*.{astro,md,mdx}')).map(file => file.slice('/src/pages'.length).replace(/(?:\/index)?\.\w+$/, '/'));
 const given = [jsonLd ?? []].flat().flatMap(node => (Array.isArray(node['@graph']) ? node['@graph'] : [node]) as Record<string, unknown>[]).map(({ '@context': _, ...node }) => node);

@@ -1,6 +1,8 @@
 // What each finding says to the person: what's wrong, why it matters, and what happens next.
 // "never" marks the ones no exception can excuse: with these the site is hidden, unsafe or unread.
 const w = (wrong, why, fix, never = false) => ({ wrong, why, fix, never });
+// "each" marks a finding about one detail, such as one phone number. An exception has to name it.
+const each = words => ({ ...words, each: true });
 const HIDDEN = 'A hidden site never turns up when people search for you, however good it is.';
 const UNREAD = "A check that didn't run is never a pass.";
 const FOUND = "Search engines use it to work out what a page is and when to show it.";
@@ -106,7 +108,7 @@ export const WORDS = {
   question_unanswered: w("A page asks a question and doesn't answer it in plain sight.", 'Visitors who came for the answer leave.', "I'll answer it from your facts, or take the question out."),
   answer_too_long: w('An answer takes too long to get to the point.', 'People and answer engines read the first line or two.', "I'll put a short answer first and the detail after it."),
   fact_not_shown: w("Something you told me isn't anywhere on the site.", 'Visitors would want to know it.', "I'll add it where people would look."),
-  fact_not_recorded: w("A contact detail on the pages isn't in the business's recorded facts, or doesn't match.", 'Search engines and the pages would disagree.', "I'll check which one is right and use it everywhere."),
+  fact_not_recorded: each(w("A phone number or email on the pages isn't one you've given me.", 'If it is wrong, people reach nobody. If it is right, it belongs with your other details.', "I'll ask you about it if I can't tell. A right one goes in your details, beside the others. A wrong one gets corrected.")),
   phone_not_tappable: w("The phone number can't be tapped to call.", 'Most visitors are on a phone.', "I'll make it a tap-to-call link."),
 
   // Links, forms and pages that should exist.
@@ -125,6 +127,7 @@ export const WORDS = {
   not_found_stranded: w("The \"page not found\" page doesn't link to the home page.", 'People who land there have nowhere to go.', "I'll add the link."),
   old_address_lost: w('An address from the old website leads nowhere on the new one.', 'People with old links, and Google, would hit a dead end, and the page loses its place in search.', "I'll send it to the closest page on the new site."),
   redirect_broken: w('An old address leads somewhere that is not right.', 'People following it hit a dead end or a detour.', "I'll send it straight to the right page."),
+  page_forwarded: w("Nobody can open one of the pages, because its address forwards somewhere else.", 'Browsers remember a permanent forward, so people can miss the page long after it is fixed.', "I'll take the forward off, and build again.", true),
   redirect_shadowed: w('An address is listed as old, but a page still lives there.', 'One of them will never be seen.', "I'll keep whichever is right."),
   redirect_not_wired: w("An old address is on the list, but the finished site doesn't act on it yet.", 'People following it hit a dead end.', "I'll build the site again so it takes effect."),
   llms_missing: w('The short summary for answer engines is missing.', 'It gives them your facts in one place.', "I'll put it back."),

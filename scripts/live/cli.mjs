@@ -322,7 +322,7 @@ export async function execute(args) {
       if (!status.validity.verificationCurrent) fail('Release needs a current passing verification of the selected source and build. Run verify, then deploy that build.', 'NOT_VERIFIED');
       const verification = [...state.verification].reverse().find(record => record.result === 'passed' && record.sourceFingerprint === status.validity.sourceFingerprint && record.buildFingerprint === status.validity.buildFingerprint);
       state.release = { ...receipt, at: new Date().toISOString(), decisionId: state.selection.decisionId, verificationId: verification.id, sourceFingerprint: status.validity.sourceFingerprint, buildFingerprint: status.validity.buildFingerprint };
-      state.stage = receipt.production ? 'released' : 'verified'; details.release = state.release;
+      state.stage = receipt.production && !receipt.waitingFor ? 'released' : 'verified'; details.release = state.release;
     } else if (args.action === 'create') details.checkpoint = createCheckpoint(project, state);
     else if (args.action === 'restore') {
       if (!args.into) fail('checkpoint restore needs --into <empty directory>.');

@@ -2,6 +2,11 @@
 import fs from 'node:fs';
 import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
 
+// Public Sans ships with the site, so a picture has its words on a computer with no fonts at all,
+// which is what most hosts build on.
+const SHIPPED = [['Site fallback', 'fallback.woff2'], ['Site fallback extended', 'fallback-ext.woff2']];
+for (const [family, file] of SHIPPED) GlobalFonts.register(fs.readFileSync(new URL(file, import.meta.url)), family);
+
 const loaded = new Map();
 /** Registers the site's own font files and returns a font list to draw with. */
 function fonts(design, wanted) {
@@ -12,7 +17,8 @@ function fonts(design, wanted) {
     try { ok = Boolean(GlobalFonts.register(file.startsWith('data:') ? Buffer.from(file.slice(file.indexOf(',') + 1), 'base64') : fs.readFileSync(file), family)); } catch { /* a missing file is the audit's to report */ }
     loaded.set(key, ok);
   }
-  return [...wanted.map(name => /^(?:serif|sans-serif|monospace|system-ui|ui-[\w-]+)$/i.test(name) ? name : `"${name}"`), 'sans-serif'].join(', ');
+  // "serif" or "system-ui" is a different font on every computer, and none on some, so it isn't asked for.
+  return [...wanted.filter(name => GlobalFonts.has(name)), ...SHIPPED.map(([family]) => family)].map(name => `"${name}"`).join(', ');
 }
 const weight = value => ({ normal: '400', bold: '700' }[value] || (/^\d+$/.test(value) ? value : '700'));
 

@@ -39,7 +39,11 @@ export default function launch({ here, redirects }) {
       'astro:build:done': async ({ dir, pages, logger }) => {
         output = fileURLToPath(dir);
         const { pageCss, readDesign } = await import('./design.mjs');
-        const { shareCard, icon } = await import('./card.mjs');
+        // The drawing module is a separate file for each kind of computer. Without it the site still
+        // gets built, and the audit then stops it going live without its pictures.
+        const undrawn = "The pictures for shared links and the tab icon couldn't be drawn on this computer, so they're missing from this copy. Run npm ci, then build again.";
+        const { shareCard, icon } = await import('./card.mjs').catch(() => ({}));
+        if (!shareCard) logger.warn(undrawn);
         const address = new URL(here.url || 'http://localhost:4321').hostname.replace(/^www\./, '');
         const listed = [];
         let home = null, drawn = 0;
@@ -53,7 +57,7 @@ export default function launch({ here, redirects }) {
           const title = attribute(html, /property="og:title"/i) || site.name;
           const picture = attribute(html, /property="og:image"/i);
           const target = picture.startsWith(here.url || 'http://localhost:4321') ? new URL(picture).pathname : '';
-          if (target.startsWith('/social/') && !fs.existsSync(path.join(output, target))) {
+          if (shareCard && target.startsWith('/social/') && !fs.existsSync(path.join(output, target))) {
             const destination = path.join(output, decodeURIComponent(target));
             fs.mkdirSync(path.dirname(destination), { recursive: true });
             fs.writeFileSync(destination, await shareCard(design, { title: shortTitle(title), name: site.name, address, picture: opening(html) }));
@@ -61,13 +65,13 @@ export default function launch({ here, redirects }) {
           }
           if (!hidden(html) || !open) listed.push({ path: `/${pathname}`, title: shortTitle(title), description: attribute(html, /name="description"/i) });
         }
-        if (home) for (const [name, size] of [['icon.png', 192], ['apple-touch-icon.png', 180]]) {
+        if (icon && home) for (const [name, size] of [['icon.png', 192], ['apple-touch-icon.png', 180]]) {
           const file = path.join(output, name);
           if (!fs.existsSync(file)) fs.writeFileSync(file, icon(home, site.name, size));
         }
         fs.writeFileSync(path.join(output, 'llms.txt'), summary(listed));
         writeRedirects(redirects, output);
-        logger.info(`${drawn} link pictures, the site icon and the answer-engine summary are ready.`);
+        logger.info(`${shareCard ? `${drawn} link pictures, the site icon and the` : 'The'} answer-engine summary ${shareCard ? 'are' : 'is'} ready.`);
       },
     },
   };
@@ -90,25 +94,31 @@ function opening(html) {
 function summary(listed) {
   const { business, summary: answer } = site;
   const place = Object.values(business.address).filter(Boolean).join(', ');
-  const facts = [['Phone', business.telephone], ['Email', business.email], ['Address', place], ['Areas served', business.areas.join(', ')], ['Hours', business.hours.join('; ')], ['Prices', business.prices.join('; ')]].filter(([, value]) => value);
+  const facts = [['Phone', [business.telephone, ...(business.otherPhones || [])].filter(Boolean).join('; ')], ['Email', business.email], ['Address', place], ['Areas served', business.areas.join(', ')], ['Hours', business.hours.join('; ')], ['Prices', business.prices.join('; ')]].filter(([, value]) => value);
   return [`# ${site.name}`, '', `> ${answer || site.description}`, '',
     ...(facts.length ? ['## Facts', ...facts.map(([label, value]) => `- ${label}: ${value}`), ''] : []),
     '## Pages', ...listed.sort((a, b) => a.path.localeCompare(b.path)).map(page => `- [${page.title}](${page.path})${page.description ? `: ${page.description}` : ''}`), ''].join('\n');
 }
 
 // Netlify and Cloudflare read _redirects from the finished site. Vercel reads vercel.json from the
-// project before it builds, so that list is kept in step here, on the person's own computer.
+// project before it builds, so that list is kept in step here, on the person's own computer. The
+// ones added here are written down in .palate/forwards.json, so an address taken off the list stops
+// forwarding. Anything somebody added to vercel.json by hand is theirs and stays.
 function writeRedirects(redirects, out) {
-  const map = Object.entries(redirects);
-  if (!map.length) return;
-  const both = map.flatMap(([from, to]) => from === '/' || /\.\w+$/.test(from) ? [[from, to]] : [[from.replace(/\/$/, ''), to], [`${from.replace(/\/$/, '')}/`, to]]);
-  const file = path.join(out, '_redirects'), force = process.env.NETLIFY ? '!' : '';
-  const kept = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trimEnd() + '\n' : '';
-  fs.writeFileSync(file, kept + both.map(([from, to]) => `${from} ${to} 301${force}`).join('\n') + '\n');
-  const config = path.join(root, 'vercel.json');
+  const both = Object.entries(redirects).flatMap(([from, to]) => from === '/' || /\.\w+$/.test(from) ? [[from, to]] : [[from.replace(/\/$/, ''), to], [`${from.replace(/\/$/, '')}/`, to]]);
+  if (both.length) {
+    const file = path.join(out, '_redirects'), force = process.env.NETLIFY ? '!' : '';
+    const kept = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trimEnd() + '\n' : '';
+    fs.writeFileSync(file, kept + both.map(([from, to]) => `${from} ${to} 301${force}`).join('\n') + '\n');
+  }
+  const config = path.join(root, 'vercel.json'), record = path.join(root, '.palate/forwards.json');
   if (process.env.VERCEL || !fs.existsSync(config)) return;
-  const vercel = JSON.parse(fs.readFileSync(config, 'utf8'));
-  const own = (vercel.redirects || []).filter(rule => !both.some(([from]) => from === rule.source));
-  const next = JSON.stringify({ ...vercel, redirects: [...own, ...both.map(([source, destination]) => ({ source, destination, permanent: true }))] }, null, 2) + '\n';
-  if (next !== fs.readFileSync(config, 'utf8')) fs.writeFileSync(config, next);
+  const text = fs.readFileSync(config, 'utf8'), vercel = JSON.parse(text);
+  const before = fs.existsSync(record) ? JSON.parse(fs.readFileSync(record, 'utf8')) : [];
+  const ours = new Set([...before, ...both.map(([from]) => from)]);
+  const next = JSON.stringify({ ...vercel, redirects: [...(vercel.redirects || []).filter(rule => !ours.has(rule.source)), ...both.map(([source, destination]) => ({ source, destination, permanent: true }))] }, null, 2) + '\n';
+  if (next !== text) fs.writeFileSync(config, next);
+  if (!before.length && !both.length) return;
+  fs.mkdirSync(path.dirname(record), { recursive: true });
+  fs.writeFileSync(record, `${JSON.stringify(both.map(([from]) => from), null, 2)}\n`);
 }

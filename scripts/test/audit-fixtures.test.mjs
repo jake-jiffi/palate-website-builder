@@ -133,6 +133,7 @@ const FAULTS = [
   ['an answer that rambles', 'answer_too_long', '/about/', () => about(`<h2>How long does it take?</h2><p>${'Well it depends on many things. '.repeat(20)}</p>`), {}],
   ['a price the client gave appears nowhere', 'fact_not_shown', null, () => swap('src/site.ts', "'Camera inspection $240'", "'Camera inspection $240', 'Pipe relining from $950'"), {}],
   ['the page shows a different phone number', 'fact_not_recorded', null, () => swap('src/components/Page.astro', 'const phone = site.business.telephone;', "const phone = '02 5550 0199';"), {}],
+  ['a wrong phone number typed as plain words', 'fact_not_recorded', null, () => about('<p>After hours call (02) 5550 0163.</p>'), {}],
   ['the phone number cannot be tapped', 'phone_not_tappable', null, () => swap('src/components/Page.astro', /<a href=\{`tel:[^>]*>\{phone\}<\/a>/, '{phone}'), {}],
 
   // Links, forms, missing pages and old addresses.
@@ -152,6 +153,7 @@ const FAULTS = [
   ['an old page that was forgotten in the rebuild', 'old_address_lost', null, () => profile({ productKind: 'service', platform: 'wordpress', routes: ['/', 'https://old-drains.example/hot-water-repairs/'] }), false],
   ['an old address that leads to a dead end', 'redirect_broken', null, () => write('src/redirects.json', '{ "/our-services": "/drain-services/" }'), {}],
   ['an old address on a live page', 'redirect_shadowed', null, () => write('src/redirects.json', '{ "/about": "/contact/" }'), {}],
+  ['a permanent forward left on a live page', 'page_forwarded', '/about/', () => swap('vercel.json', '"redirects": [', '"redirects": [ { "source": "/about", "destination": "/services/", "permanent": true },'), false],
   ['old addresses the host never hears about', 'redirect_not_wired', null, () => fs.rmSync(at('dist/_redirects')), false],
   ['no summary for answer engines', 'llms_missing', null, () => fs.rmSync(at('dist/llms.txt')), false],
   ['a summary that links to a missing page', 'llms_broken', null, () => swap('dist/llms.txt', '(/about/)', '(/team/)'), false],
@@ -178,6 +180,7 @@ const FAULTS = [
   ['a picture with no size', 'dimensions_review', '/about/', () => about('<img src="/icon.png" alt="Our mark" />'), {}],
   ['an opening picture that waits', 'hero_lazy', '/', () => swap('src/pages/index.astro', ' priority />', ' />'), {}],
   ['a huge picture', 'image_heavy', '/about/', () => { picture('public/team.jpg', 1900, 1300, 'image/jpeg', true); about('<img src="/team.jpg" alt="The team" width="1400" height="900" loading="lazy" />'); }, {}],
+  ['a huge background picture', 'image_heavy', '/about/', () => { picture('public/team.jpg', 1900, 1300, 'image/jpeg', true); about('<div style="background-image:url(/team.jpg)">Our team</div>'); }, {}],
   ['a video that starts with nothing to show', 'video_heavy', '/about/', () => { write('public/van.mp4', Buffer.alloc(1000)); about('<video src="/van.mp4" autoplay muted loop></video>'); }, {}],
   ['a page buried in code', 'script_heavy', '/about/', () => { let seed = 1, code = ''; while (code.length < 700000) code += (seed = (seed * 48271) % 2147483647).toString(36); write('public/big.js', `window.x="${code}"`); about('<script is:inline src="/big.js"></script>'); }, {}],
   ['a font in a slow format', 'font_format', '/', () => { write('public/face.ttf', Buffer.alloc(100)); swap('src/styles/system.css', ':root', "@font-face { font-family: Face; src: url('/face.ttf'); font-display: swap; }\n:root"); }, {}],
@@ -252,6 +255,32 @@ for (const [what, code, where, seed, env, kind] of FAULTS) test(`caught: ${what}
   assert.ok(block, `expected ${code}, got:\n${text}${result.stderr}`);
   if (where) assert.match(block, new RegExp(where === '/' ? 'the home page' : `${where.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\n|:|$)`), `${code} should name ${where}:\n${block}`);
   caught++;
+});
+test('an old address taken off the list stops forwarding, and rules somebody added by hand stay', () => {
+  copy(saved, project); fs.rmSync(at('.palate/forwards.json'), { force: true });
+  const hand = { source: '/old-blog/:path*', destination: '/guides/', permanent: true }, sources = () => JSON.parse(read('vercel.json')).redirects.map(rule => rule.source);
+  write('vercel.json', JSON.stringify({ ...JSON.parse(read('vercel.json')), redirects: [hand] }));
+  write('src/redirects.json', '{ "/team": "/about/", "/our-services": "/services/" }'); build(); assert.deepEqual(sources(), ['/old-blog/:path*', '/team', '/team/', '/our-services', '/our-services/']);
+  write('src/redirects.json', '{ "/our-services": "/services/" }'); build(); assert.deepEqual(sources(), ['/old-blog/:path*', '/our-services', '/our-services/']);
+  write('src/redirects.json', '{}'); build(); assert.deepEqual(sources(), ['/old-blog/:path*']);
+});
+test('the not-found page names its own address', () => {
+  copy(saved, project); assert.match(read('dist/404.html'), /rel="canonical" href="https:\/\/www\.harbourdrainco\.example\/404\.html"/);
+});
+test('pictures are drawn with the font that ships, whatever this computer has', async () => {
+  copy(saved, project); const { shareCard, icon } = await import(at('src/launch/card.mjs'));
+  const design = family => ({ background: '#fff', text: '#111', accent: '#d9480f', heading: { family, weight: '700' }, body: { family, weight: '400' }, faces: [] }), page = { title: 'Blocked drains', name: 'Harbour Drain Co', address: 'harbourdrainco.example' };
+  const plain = await shareCard(design([]), page); for (const family of [['Nowhere Sans'], ['serif'], ['system-ui', 'sans-serif']]) assert.ok(plain.equals(await shareCard(design(family), page)), family.join());
+  assert.ok(!plain.equals(await shareCard(design([]), { ...page, title: '\u200b' })), 'the words are there'); assert.ok(icon(design(['serif']), 'Harbour', 192).equals(icon(design([]), 'Harbour', 192)));
+});
+test('a computer that cannot draw pictures still gets a finished build, a plain sentence and a failed audit', () => {
+  copy(saved, project); const folder = at('node_modules/@napi-rs'), binary = fs.readdirSync(folder).filter(name => name.startsWith('canvas-')); assert.ok(binary.length);
+  for (const name of binary) fs.renameSync(path.join(folder, name), path.join(root, name));
+  try {
+    fs.rmSync(at('dist'), { recursive: true }); const result = run('npm', ['run', 'build']), said = result.stdout + result.stderr;
+    assert.equal(result.status, 0, said); assert.match(said, /couldn't be drawn/); assert.doesNotMatch(said, /native binding|package-lock/); assert.ok(fs.existsSync(at('dist/llms.txt'))); assert.ok(fs.existsSync(at('dist/_redirects')));
+    const checked = audit(); assert.equal(checked.status, 1); assert.match(checked.stdout, /asset_not_in_export/);
+  } finally { for (const name of binary) fs.renameSync(path.join(root, name), path.join(folder, name)); }
 });
 test('the site is clean again once the last fault is taken out', () => {
   copy(saved, project); build();

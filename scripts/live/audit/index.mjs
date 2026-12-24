@@ -19,11 +19,13 @@ function excuse(project, found, now) {
     const words = item && WORDS[item.check], page = item?.page === 'site' ? null : item?.page, where = typeof page === 'string' ? page : null;
     const end = /^\d{4}-\d{2}-\d{2}$/.test(item?.expires || '') ? Date.parse(`${item.expires}T23:59:59Z`) : NaN;
     if (!words || (page !== null && !/^\/\S*$/.test(page || '')) || typeof item.reason !== 'string' || item.reason.trim().split(/\s+/).length < 3 || Number.isNaN(end) || end > now + YEAR) extra.push({ code: 'exception_invalid', page: where, detail: words?.wrong || String(item?.check || 'no finding named') });
+    else if (words.each && !String(item.about || '').trim()) extra.push({ code: 'exception_invalid', page: where, detail: `it has to say which one it covers, in "about": ${words.wrong}` });
     else if (words.never) extra.push({ code: 'exception_refused', page: where, detail: words.wrong });
     else if (end < now) extra.push({ code: 'exception_expired', page: where, detail: `${words.wrong} The reason was: ${item.reason.trim()} It ran out on ${item.expires}.` });
     else good.push({ ...item, page });
   }
-  const covers = finding => good.find(item => item.check === finding.code && (item.page === null ? finding.page === null : finding.page !== null && samePage(item.page) === samePage(finding.page)));
+  const same = (a, b) => a === undefined || (/\d{6}/.test(a.replace(/\D/g, '')) ? a.replace(/\D/g, '').slice(-8) === String(b).replace(/\D/g, '').slice(-8) : a.trim().toLowerCase() === String(b).trim().toLowerCase());
+  const covers = finding => good.find(item => item.check === finding.code && same(finding.about, item.about) && (item.page === null ? finding.page === null : finding.page !== null && samePage(item.page) === samePage(finding.page)));
   const excused = found.filter(covers).map(finding => ({ ...finding, reason: covers(finding).reason.trim(), expires: covers(finding).expires }));
   return { left: [...found.filter(finding => !covers(finding)), ...extra], excused };
 }
@@ -39,7 +41,7 @@ export async function audit(project, { preview = false, now = Date.now(), detail
   }
   const { left, excused } = excuse(project, result.found, now);
   const ok = left.length === 0 && result.pages > 0;
-  return { ok, scope: 'audit', pages: result.pages, findings: left, excused, notes: result.notes, output: say({ ...result, left, excused, ok, preview, details }) };
+  return { ok, scope: 'audit', origin: result.origin, pages: result.pages, findings: left, excused, notes: result.notes, output: say({ ...result, left, excused, ok, preview, details }) };
 }
 
 function say({ left, excused, notes, pages, ok, preview, details }) {
@@ -52,9 +54,9 @@ function say({ left, excused, notes, pages, ok, preview, details }) {
     lines.push('', `${index + 1}. ${words.wrong}`, `   Why it matters: ${words.why}`, `   What happens next: ${words.fix}`);
     const shown = items.slice(0, details ? items.length : 6).map(item => [item.page === '/' ? 'the home page' : item.page, item.detail].filter(Boolean).join(': ')).filter(Boolean);
     if (shown.length) lines.push(`   Where: ${shown.join('\n          ')}${items.length > shown.length && !details ? `\n          and ${items.length - shown.length} more` : ''}`);
-    if (details) lines.push(`   Name for an exception: ${code}`);
+    if (details) lines.push(`   Name for an exception: ${code}${words.each ? ' (say which one in "about")' : ''}`);
   });
-  for (const item of excused) lines.push('', `Left as it is until ${item.expires}: ${WORDS[item.code].wrong}${item.page ? ` (${item.page === '/' ? 'the home page' : item.page})` : ''} Reason: ${item.reason}`);
+  for (const item of excused) lines.push('', `Left as it is until ${item.expires}: ${WORDS[item.code].wrong}${item.page || item.about ? ` (${[item.about, item.page === '/' ? 'the home page' : item.page].filter(Boolean).join(', ')})` : ''} Reason: ${item.reason}`);
   for (const note of notes) lines.push('', note);
   return lines.join('\n');
 }

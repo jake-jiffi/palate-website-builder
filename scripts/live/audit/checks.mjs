@@ -4,11 +4,14 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { all, walk, words, inside } from './html.mjs';
 import { samePage, isLocal, sha } from './site.mjs';
-import { allowed, readSitemap, everyPageHeaders, policyAllows } from './rules.mjs';
+import { allowed, readSitemap, everyPageHeaders, policyAllows, forwards } from './rules.mjs';
 
 const TAGS = [/googletagmanager\.com\/gt(?:ag|m)/i, /\bgtag\s*\(/, /google-analytics\.com/i, /connect\.facebook\.net|\bfbq\s*\(/i, /clarity\.ms\/tag/i, /snap\.licdn\.com/i, /bat\.bing\.com/i, /analytics\.tiktok\.com/i, /static\.hotjar\.com/i, /plausible\.io\/js/i, /cdn\.segment\.com/i];
 const SECRETS = /\bsk_live_\w{8,}|\brk_live_\w{8,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\bghp_\w{30,}|\bxox[bp]-[\w-]{20,}|\bsk-ant-[\w-]{20,}|\bre_[A-Za-z0-9]{8,}_[A-Za-z0-9]{12,}/;
-const PLACEHOLDER = /[Ll]orem ipsum|\{\{|\}\}|\bWebsite project\b|The project is ready for design|\[(?:[Ii]nsert|[Yy]our|[Aa]dd)\b[^\]]*\]|\[object Object\]|\bTODO\b|\bTBC\b|\bTBD\b/;
+const PLACEHOLDER = /[Ll]orem ipsum|\{\{|\}\}|\bWebsite project\b|The project is ready for design|\[(?:[Ii]nsert|[Yy]our|[Aa]dd)\b[^\]]*\]|\[object Object\]|\b[Yy]our text here\b/;
+/** Fine inside a sentence ("date TBC"), unfinished as a heading or on its own. */
+const UNFINISHED = /\b(?:TBC|TBD|TODO)\b|^(?:coming soon|untitled|your text here)$/i;
+const CALLED = /(?:\+\d{1,3}[\s-]?)?(?:\(0\d\)|\b0\d)[\s-]?\d{4}[\s-]?\d{4}\b|(?:\+61[\s-]?4|\b04)\d\d[\s-]?\d{3}[\s-]?\d{3}\b|\+61[\s-]?[2378][\s-]?\d{4}[\s-]?\d{4}\b|\b1[38]00[\s-]?\d{3}[\s-]?\d{3}\b/g;
 const ARTICLE = ['Article', 'BlogPosting', 'NewsArticle', 'TechArticle'], PRODUCT = ['Product', 'ProductGroup'], APP = ['SoftwareApplication', 'WebApplication', 'MobileApplication', 'VideoGame'];
 const NOT_BUSINESS = new Set(['WebSite', 'WebPage', 'BreadcrumbList', 'FAQPage', 'Service', 'ItemList', 'ImageObject', 'VideoObject', 'Person', 'Event', 'Offer', 'Review', 'AboutPage', 'ContactPage', 'CollectionPage', 'HowTo', 'Recipe', 'Question', 'JobPosting', 'Course', 'CreativeWork', 'Place', 'Brand', 'OfferCatalog', 'ItemPage', 'Blog', ...ARTICLE, ...PRODUCT, ...APP]);
 const plain = text => String(text ?? '').toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
@@ -31,7 +34,7 @@ const noindex = text => { const words = text.toLowerCase().replace(/max-image-pr
 
 export function check(site, { preview = false } = {}) {
   const found = [], notes = [];
-  const add = (code, page = null, detail = '') => found.push({ code, page: page?.address ?? page, detail: String(detail) });
+  const add = (code, page = null, detail = '', about) => found.push({ code, page: page?.address ?? page, detail: String(detail), ...(about ? { about } : {}) });
   const { facts, pages, keys, has } = site;
   const business = facts.business || {}, home = keys.get('/');
   const live = pages.filter(page => !page.lost);
@@ -115,8 +118,9 @@ export function check(site, { preview = false } = {}) {
 
   // ---------------------------------------------------------------- each page
   const groups = { title: new Map(), description: new Map(), canonical: new Map() }, incoming = new Set(), languages = new Map(), shareImages = new Map();
+  const numbers_ = [business.telephone, ...list(business.otherPhones)].filter(Boolean).map(phone);
   const businesses = new Map(), siteTypes = new Set(), everyWord = live.map(page => page.text).join(' ');
-  const exists = (href, page) => { if (/^(?:data|blob|mailto|tel|sms|javascript|about):/i.test(href.trim())) return null; const url = local(href, page); return url ? (reachable(url) ? null : safeDecode(url.pathname)) : null; };
+  const exists = (href, page) => { if (/^(?:file:|[a-z]:[\\/]|\\\\)/i.test(href.trim())) return href.trim(); if (/^(?:data|blob|mailto|tel|sms|javascript|about):/i.test(href.trim())) return null; const url = local(href, page); return url ? (reachable(url) ? null : safeDecode(url.pathname)) : null; };
   for (const page of pages) {
     const { meta } = page, own = page.rel('canonical').map(item => item.attrs.href || '');
     for (const [name, values] of [['title', page.title], ['description', meta('description')]]) {
@@ -193,7 +197,8 @@ export function check(site, { preview = false } = {}) {
     if (/\bnosnippet\b|max-snippet\s*:\s*0\b/i.test(mark)) add('snippet_restricted', page);
     if (/\bnofollow\b/i.test(mark)) add('nofollow_review', page);
     for (const [name, value] of [['title', page.title[0]], ['description', meta('description')[0]], ['canonical', own[0]]]) { const key = plain(name === 'canonical' && value ? samePage(value) : value); if (key && !page.hidden) groups[name].set(key, [...(groups[name].get(key) || []), page]); }
-    const everything = [page.title[0], meta('description')[0], page.text].join(' \n '), filler = PLACEHOLDER.exec(everything)?.[0] || page.elements.map(item => (item.children?.length === 1 && item.children[0].text !== undefined && !['script', 'style', 'code', 'pre'].includes(item.tag) ? item.children[0].text.trim() : '')).find(text => /^\$?(?:undefined|null|NaN)$/.test(text));
+    const everything = [page.title[0], meta('description')[0], page.text].join(' \n '), filler = PLACEHOLDER.exec(everything)?.[0] || page.elements.map(item => (item.children?.length === 1 && item.children[0].text !== undefined && !['script', 'style', 'code', 'pre'].includes(item.tag) ? item.children[0].text.trim() : '')).find(text => /^\$?(?:undefined|null|NaN)$/.test(text) || /^(?:TBC|TBD|TODO)$/.test(text))
+      || [page.title[0], ...page.of('h1', 'h2', 'h3', 'h4').map(item => page.name(item))].find(text => UNFINISHED.test((text || '').trim()));
     if (filler) add('placeholder_left', page, filler);
 
     const alternates = page.rel('alternate').filter(item => item.attrs.hreflang).map(item => item.attrs.href || '');
@@ -257,7 +262,7 @@ export function check(site, { preview = false } = {}) {
       const onPage = value => said.includes(plain(value)), inFacts = (...values) => value => onPage(value) || plain(everyWord).includes(plain(value)) || values.flat().some(fact => plain(fact) === plain(value));
       const number = value => numbers.includes(Number(String(value).replace(/,/g, ''))) || (Number(value) === 0 && /\bfree\b/.test(said));
       for (const field of ['price', 'minPrice', 'maxPrice', 'lowPrice', 'highPrice', 'ratingValue', 'reviewCount', 'ratingCount']) claim(field, value => (/price/i.test(field) && !/\d/.test(String(value)) ? onPage(value) : number(value)));
-      claim('telephone', value => phone(value) === phone(business.telephone) || digits(everyWord).includes(phone(value)));
+      claim('telephone', value => numbers_.includes(phone(value)) || digits(everyWord).includes(phone(value)));
       claim('email', inFacts(business.email || '')); const place = business.address || {};
       claim('streetAddress', inFacts(place.street || '')); claim('postalCode', inFacts(place.postcode || '')); claim('addressLocality', inFacts(place.suburb || ''));
       claim('areaServed', inFacts(business.areas || [])); claim('openingHours', value => list(business.hours).some(hours => plain(hours) === plain(value)));
@@ -293,11 +298,14 @@ export function check(site, { preview = false } = {}) {
       if (gaps.length) add('answer_incomplete', home, gaps.join(', '));
     }
     const site_ = plain(everyWord), every = digits(everyWord);
-    const unused = [[business.telephone && !every.includes(phone(business.telephone)), 'phone number'], [business.email && !site_.includes(plain(business.email)) && !live.some(page => page.html.toLowerCase().includes(`mailto:${business.email.toLowerCase()}`)), 'email address'], [place.street && !site_.includes(plain(place.street)), 'street address'], ...list(business.areas).map(area => [!site_.includes(plain(area)), area]), ...prices.map(price => [amounts(price).some(one => !amounts(everyWord).includes(one)), price])].filter(([gap]) => gap).map(([, what]) => what);
+    const unused = [...[business.telephone, ...list(business.otherPhones)].filter(Boolean).map(one => [!every.includes(phone(one)), one]), [business.email && !site_.includes(plain(business.email)) && !live.some(page => page.html.toLowerCase().includes(`mailto:${business.email.toLowerCase()}`)), 'email address'], [place.street && !site_.includes(plain(place.street)), 'street address'], ...list(business.areas).map(area => [!site_.includes(plain(area)), area]), ...prices.map(price => [amounts(price).some(one => !amounts(everyWord).includes(one)), price])].filter(([gap]) => gap).map(([, what]) => what);
     if (unused.length) add('fact_not_shown', null, unused.join(', '));
-    const hrefs = live.flatMap(page => page.of('a').map(item => item.attrs.href || '')), dialled = hrefs.filter(href => /^tel:/i.test(href) && digits(href).length > 6).map(phone), written = hrefs.filter(href => /^mailto:/i.test(href)).map(href => href.slice(7).split('?')[0]);
-    if (dialled.some(number => number !== phone(business.telephone))) add('fact_not_recorded', null, business.telephone ? 'a phone number on the pages is different from the recorded one' : 'phone number');
-    if (written.length && !business.email) add('fact_not_recorded', null, 'email address');
+    const hrefs = live.flatMap(page => page.of('a').map(item => item.attrs.href || '')), dialled = hrefs.filter(href => /^tel:/i.test(href) && digits(href).length > 6);
+    // Every number on the pages has to be one the client gave, whether it can be tapped or not. Each
+    // is its own finding, so an excuse for one says nothing about the next.
+    const seen = new Map(live.flatMap(page => page.of('a').filter(item => dialled.includes(item.attrs.href || '')).map(item => [phone(item.attrs.href), (page.name(item).match(CALLED) || []).find(said => phone(said) === phone(item.attrs.href))?.trim() || item.attrs.href.slice(4)]).concat([...page.text.matchAll(CALLED)].map(match => [phone(match[0]), match[0].trim()]))));
+    for (const [number, shown] of seen) if (!numbers_.includes(number)) add('fact_not_recorded', null, shown, shown);
+    if (!business.email) for (const written of new Set(hrefs.filter(href => /^mailto:/i.test(href)).map(href => href.slice(7).split('?')[0].toLowerCase()))) add('fact_not_recorded', null, written, written);
     if (business.telephone && !dialled.length) add('phone_not_tappable');
     const blank = [[!business.telephone, 'phone number'], [!business.email, 'email address'], [!places.length, 'the areas you serve'], [!prices.length, 'prices'], [!list(business.hours).length, 'opening hours']].filter(([gap]) => gap).map(([, what]) => what);
     if (blank.length) notes.push(`Left out because you haven't given them: ${blank.join(', ')}. Nothing was made up to fill the gap.`);
@@ -330,6 +338,11 @@ export function check(site, { preview = false } = {}) {
     const wired = (site.text('/_redirects') || '').split('\n').some(line => samePage(line.trim().split(/\s+/)[0] || '') === from && line.trim()), onVercel = !site.vercel || list(site.vercel.redirects).some(rule => samePage(rule.source || '') === from);
     if (!keys.has(from) && !site.sources.has(from) && (!wired || !onVercel)) add('redirect_not_wired', null, from);
   }
+  const everyForward = forwards({ redirectsFile: site.text('/_redirects'), vercel: site.vercel });
+  for (const page of live) {
+    const addresses = page.key === '/' ? ['/'] : [page.key, `${page.key}/`], away = everyForward.find(rule => addresses.some(address => rule.test.test(address)) && samePage((rule.to.startsWith(origin) ? rule.to.slice(origin.length) : rule.to) || '/') !== page.key);
+    if (away) add('page_forwarded', page, `forwards to ${away.to}`);
+  }
   const platform = String(site.state?.profile?.platform || '');
   if (platform && !/^(?:unknown|none|new|n\/?a|no website|nothing|greenfield)\b/i.test(platform)) for (const route of site.state.profile.routes || []) {
     if (route && typeof route === 'object' && /proposed/i.test(route.status || '')) continue;
@@ -360,7 +373,8 @@ export function check(site, { preview = false } = {}) {
     const heading = page.of('h2')[0]?.at ?? Infinity, first = all(main, 'img').find(item => item.at < heading && !(Number(item.attrs.width) < 300));
     if (first && /^lazy$/i.test(first.attrs.loading || '')) add('hero_lazy', page);
     const heavy = page.images.filter(item => { const set = (item.attrs.srcset || '').split(/,\s+/).map(part => part.trim().split(/\s+/)).filter(([, w]) => w && parseInt(w) <= 1280).map(([href]) => href); return Math.max(0, ...(set.length ? set : [item.attrs.src]).map(size)) > 400_000; });
-    if (heavy.length) add('image_heavy', page, heavy.map(item => path.basename(item.attrs.src || '').split('?')[0]).slice(0, 5).join(', '));
+    const behind = [...new Set(page.assets)].filter(href => /\.(?:jpe?g|png|webp|avif|gif)(?:$|[?#])/i.test(href) && !page.images.some(item => item.attrs.src === href || (item.attrs.srcset || '').includes(href)) && !page.meta('og:image').includes(href) && size(href) > 400_000);
+    if (heavy.length || behind.length) add('image_heavy', page, heavy.map(item => item.attrs.src || '').concat(behind).map(href => path.basename(href).split('?')[0]).slice(0, 5).join(', '));
     const video = page.of('video').filter(item => 'autoplay' in item.attrs), weight = item => Math.max(size(item.attrs.src), ...all(item, 'source').map(one => size(one.attrs.src)), 0);
     if (video.some(item => weight(item) > 5_000_000 || !item.attrs.poster)) add('video_heavy', page);
     const script = scriptsOf(page).reduce((sum, name) => sum + gzipSync(site.bytes(name)).length, 0) + page.of('script').filter(item => !item.attrs.src && !/json/.test(item.attrs.type || '')).reduce((sum, item) => sum + gzipSync(item.raw).length, 0);
@@ -388,12 +402,13 @@ export function questions(page) {
   for (const item of order) {
     if (!/^(?:h[1-6]|summary|dt)$/.test(item.tag) || !asks(words(item)) || (/^h[1-6]$/.test(item.tag) && inside(item, one => one.tag === 'summary'))) continue;
     let first = '', text = '';
-    if (item.tag === 'summary') { const rest = item.parent.children.filter(child => child !== item && child.tag); text = rest.map(child => words({ children: [child] })).join(' ').trim(); first = rest.flatMap(child => [child, ...walk(child)]).find(child => ['p', 'li'].includes(child.tag)); first = first ? words(first) : text; }
+    if (item.tag === 'summary') { const rest = item.parent.children.filter(child => child !== item); text = words({ children: rest }); first = rest.filter(child => child.tag).flatMap(child => [child, ...walk(child)]).find(child => ['p', 'li'].includes(child.tag)); first = first ? words(first) : text; }
     else {
       // Everything up to the next heading or question, wherever it sits in the page.
       const end = [...walk(item)].at(-1) || item, from = order.indexOf(end) + 1;
       for (const next of order.slice(from)) { if (/^(?:h[1-6]|summary|dt)$/.test(next.tag)) break; if (!['p', 'li', 'dd', 'td', 'blockquote'].includes(next.tag) || inside(next, one => 'hidden' in one.attrs) || 'hidden' in next.attrs || inside(next, one => ['p', 'li', 'dd'].includes(one.tag) && order.indexOf(one) >= from)) continue; const said = words(next); if (!said) continue; first ||= said; text += ` ${said}`; }
       if (!text) { const next = item.parent.children.slice(item.parent.children.indexOf(item) + 1).find(child => child.tag); if (next && !/^(?:h[1-6]|dt|a|button|form|nav|details)$/.test(next.tag)) { text = words({ children: [next] }); first = text; } }
+      if (!text) { const after = item.parent.children.slice(item.parent.children.indexOf(item) + 1), stop = after.findIndex(child => child.tag); text = words({ children: stop < 0 ? after : after.slice(0, stop) }); first = text; }
     }
     out.push({ question: words(item), answer: count(text) >= 2 ? text.trim() : '', first });
   }

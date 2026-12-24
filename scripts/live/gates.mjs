@@ -106,6 +106,9 @@ export function tasteEvidence(project, review) {
   return { rung: ladder.rung };
 }
 
+/** Addresses a host hands out before a domain is connected. */
+const HOST_ADDRESS = /\.(?:vercel\.app|netlify\.app|pages\.dev|workers\.dev|github\.io|onrender\.com|web\.app|firebaseapp\.com|surge\.sh|azurestaticapps\.net|amplifyapp\.com|cloudfront\.net)$/i;
+
 /**
  * A release receipt: the site answers at its address, and the live copy itself invites search
  * engines and names that address. The host builds its own copy, so the one checked here says
@@ -118,39 +121,54 @@ export async function probeRelease(input, project, get = fetch) {
   if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password) fail('Release url must be the public https URL, without credentials.');
   if (typeof input.host !== 'string' || !input.host.trim()) fail('Release needs the "host" it was deployed to.');
   if (production && isLocal(url.hostname)) fail('That address only opens on this computer, so the site is not live. Release needs its public address. To record a preview, set "production" to false.', 'NOT_LIVE');
+  const ready = production ? await audit(project) : null;
   if (production) {
-    const ready = await audit(project);
     if (!ready.ok) fail(`The site isn't ready to go live.\n${ready.output}`, 'NOT_READY');
   }
+  const receipt = { url: url.href, host: input.host.trim(), production };
   const open = async address => { try { return await get(address, { redirect: 'follow', signal: AbortSignal.timeout(20000) }); } catch (error) { fail(`The deployed site did not answer at ${address}: ${error.message}`, 'NOT_LIVE'); } };
-  const response = await open(url.href);
+  let response = await open(url.href);
+  // A preview behind the host's own sign-in is as hidden as it gets. Vercel does this to new projects.
+  if (!production && (response.status === 401 || /(?:^|\.)vercel\.com$/.test(new URL(response.url || url.href).hostname))) return { ...receipt, status: response.status, behindSignIn: true, note: 'This preview sits behind a sign-in on the host, so nobody else can open it and search engines cannot either. To show it to the client, share it from the host.' };
   if (!response.ok) fail(`The deployed site answered ${response.status} at ${url.href}.`, 'NOT_LIVE');
-  if (!local) {
-    const at = new URL(response.url || url.href).origin, robotsAnswer = await open(`${at}/robots.txt`);
-    if (!robotsAnswer.ok) fail('The live site has no instructions for search engines, so nobody can say whether it can be found. Deploy it again and check.', 'NOT_LIVE');
-    const robots = await robotsAnswer.text(), closed = ['Googlebot', 'Bingbot'].some(agent => !allowed(robots, agent, '/'));
-    const quiet = (answer, page) => /\b(?:noindex|none)\b/i.test((answer.headers?.get('x-robots-tag') || '').replace(/max-image-preview\s*:\s*none/gi, '')) || ['robots', 'googlebot', 'bingbot'].some(name => /\b(?:noindex|none)\b/i.test(page.meta(name).join(',').replace(/max-image-preview\s*:\s*none/gi, '')));
-    const home = readPage(await response.text(), '/');
-    if (!production && !closed && !quiet(response, home)) fail('This preview invites search engines in, so an unfinished copy could turn up in Google. Deploy it as a preview, then record it again.', 'PREVIEW_IS_PUBLIC');
-    if (production) {
-      const hidden = "The live site is telling Google to stay away, so it isn't released. The host built it as a preview. Set SITE_ENV to production on the host, or put the address in src/site.ts, then deploy again.";
-      if (closed || quiet(response, home)) fail(hidden, 'HIDDEN_FROM_SEARCH');
-      const named = home.rel('canonical')[0]?.attrs.href || '', origin = (() => { try { return new URL(named).origin; } catch { return null; } })();
-      if (origin !== at) fail(`The live site is at ${at}, but its pages say the site is at ${origin || 'no address at all'}. Google would follow the pages. Put the right address in src/site.ts and deploy again.`, 'WRONG_ADDRESS');
-      // The home page can be fine while a rule on the host hides the rest, so open some others too.
-      let maps = [...robots.matchAll(/^sitemap:\s*(\S+)/gim)].map(match => match[1]), pages = [];
-      if (!maps.length) fail("The live site doesn't tell search engines where its list of pages is. Deploy it again and check.", 'NOT_LIVE');
-      for (let turn = 0; maps.length && turn < 4; turn++) {
-        const answer = await open(maps.shift()), map = answer.ok ? readSitemap(await answer.text()) : { broken: true };
-        if (map.broken) fail("The live site's list of pages for search engines can't be read. Deploy it again and check.", 'NOT_LIVE');
-        if (map.kind === 'index') maps.push(...map.addresses); else pages.push(...map.addresses);
-      }
-      if (pages.some(address => new URL(address).origin !== at)) fail(`The live list of pages names another address than ${at}. Put the right address in src/site.ts and deploy again.`, 'WRONG_ADDRESS');
-      for (const address of pages.filter(address => new URL(address).pathname !== '/').slice(0, 3)) {
-        const answer = await open(address); if (!answer.ok) fail(`A page on the live site's own list answered ${answer.status}: ${address}`, 'NOT_LIVE');
-        if (quiet(answer, readPage(await answer.text(), new URL(address).pathname))) fail(hidden, 'HIDDEN_FROM_SEARCH');
-      }
-    }
+  if (local) return { ...receipt, status: response.status };
+
+  const originOf = value => { try { return new URL(value).origin; } catch { return null; } }, bare = origin => (origin || '').replace('://www.', '://');
+  let at = new URL(response.url || url.href).origin, home = readPage(await response.text(), '/'), named = originOf(home.rel('canonical')[0]?.attrs.href), waitingFor;
+  // The bare address and www can both answer. The pages say which one is the site's.
+  if (production && named && named !== at && bare(named) === bare(at)) {
+    response = await open(`${named}/`); if (!response.ok) fail(`The pages say the site is at ${named}, which answered ${response.status}. Connect that address on the host, then record it again.`, 'NOT_LIVE');
+    at = new URL(response.url || named).origin; home = readPage(await response.text(), '/'); named = originOf(home.rel('canonical')[0]?.attrs.href); receipt.url = `${at}/`;
   }
-  return { url: url.href, host: input.host.trim(), production, status: response.status };
+  const robotsAnswer = await open(`${at}/robots.txt`);
+  if (!robotsAnswer.ok) fail('The live site has no instructions for search engines, so nobody can say whether it can be found. Deploy it again and check.', 'NOT_LIVE');
+  const robots = await robotsAnswer.text(), closed = ['Googlebot', 'Bingbot'].some(agent => !allowed(robots, agent, '/'));
+  const quiet = (answer, page) => /\b(?:noindex|none)\b/i.test((answer.headers?.get('x-robots-tag') || '').replace(/max-image-preview\s*:\s*none/gi, '')) || ['robots', 'googlebot', 'bingbot'].some(name => /\b(?:noindex|none)\b/i.test(page.meta(name).join(',').replace(/max-image-preview\s*:\s*none/gi, '')));
+  if (!production) {
+    if (!closed && !quiet(response, home)) fail('This preview invites search engines in, so an unfinished copy could turn up in Google. Deploy it as a preview, then record it again.', 'PREVIEW_IS_PUBLIC');
+    return { ...receipt, status: response.status };
+  }
+  if (closed || quiet(response, home)) fail("The live site is telling Google to stay away, so it isn't released. The host built it as a preview. Set SITE_ENV to production on the host, or put the address in src/site.ts, then deploy again.", 'HIDDEN_FROM_SEARCH');
+  if (named !== at) {
+    // The right pages at the host's own address: the client's domain isn't pointing here yet.
+    if (named && named === ready.origin && HOST_ADDRESS.test(new URL(at).hostname)) waitingFor = named;
+    else fail(`The live site is at ${at}, but its pages say the site is at ${named || 'no address at all'}. Google would follow the pages. ${named && named === ready.origin ? `If ${named} is right, connect it on the host and record that address instead.` : 'Put the right address in src/site.ts and deploy again.'}`, 'WRONG_ADDRESS');
+  }
+  // The home page can be fine while a rule on the host hides the rest, so open some others too.
+  // Until the domain points here, its pages are read at the host's address.
+  const here = address => (waitingFor && address.startsWith(waitingFor) ? at + address.slice(waitingFor.length) : address), unreadable = () => fail("The live site's list of pages for search engines can't be read. Deploy it again and check.", 'NOT_LIVE');
+  const maps = [...robots.matchAll(/^sitemap:\s*(\S+)/gim)].map(match => match[1]), pages = [];
+  if (!maps.length) fail("The live site doesn't tell search engines where its list of pages is. Deploy it again and check.", 'NOT_LIVE');
+  for (let turn = 0; maps.length && turn < 4; turn++) {
+    const next = maps.shift(); if (!originOf(next)) unreadable();
+    const answer = await open(here(next)), map = answer.ok ? readSitemap(await answer.text()) : { broken: true };
+    if (map.broken || map.addresses.some(address => !originOf(address))) unreadable();
+    if (map.kind === 'index') maps.push(...map.addresses); else pages.push(...map.addresses);
+  }
+  if (pages.some(address => originOf(address) !== (waitingFor || at))) fail(`The live list of pages names another address than ${waitingFor || at}. Put the right address in src/site.ts and deploy again.`, 'WRONG_ADDRESS');
+  for (const address of pages.filter(address => new URL(address).pathname !== '/').slice(0, 3)) {
+    const answer = await open(here(address)); if (!answer.ok) fail(`A page on the live site's own list answered ${answer.status}: ${address}`, 'NOT_LIVE');
+    if (quiet(answer, readPage(await answer.text(), new URL(address).pathname))) fail(`The live page ${new URL(address).pathname} asks not to be listed in search, though the site's own list of pages includes it. Look for a rule on the host that covers that page.`, 'HIDDEN_FROM_SEARCH');
+  }
+  return { ...receipt, status: response.status, ...(waitingFor ? { waitingFor, note: `The site is up and ready at ${at}, but ${waitingFor} isn't connected to it yet, so it isn't released. Connect that address on the host, then record it with that address.` } : {}) };
 }

@@ -79,6 +79,33 @@ test('a site from before its facts held an address is judged by the address its 
   assert.equal((await audit(project)).ok, true);
   edit(project, 'dist/index.html', html => html.replaceAll('https://www.harbourdrainco.example', 'http://localhost:4321')); assert.ok(codes(await audit(project)).includes('local_address'));
 });
+test('a business can have more than one phone number, and an excuse covers one number only', async t => {
+  const project = finished(t), now = Date.parse('2026-12-25T00:00:00Z'), add = more => edit(project, 'dist/index.html', html => html.replace('</main>', `${more}</main>`));
+  add('<p>For tanks ring Sam on <a href="tel:0255500177">02 5550 0177</a>.</p>');
+  const wrong = await audit(project, { now }); assert.deepEqual(codes(wrong), ['fact_not_recorded']); assert.match(wrong.output, /02 5550 0177/);
+  edit(project, 'src/site.ts', text => text.replace("email: ''", "otherPhones: ['Tanks (Sam) 02 5550 0177'], email: ''")); const both = await audit(project, { now }); assert.equal(both.ok, true, both.output);
+  // A link that shows the right number and dials another is named by what it dials.
+  add('<a href="tel:0255500188">02 5550 0142</a>'); assert.deepEqual((await audit(project, { now })).findings.map(item => item.about), ['0255500188']); edit(project, 'dist/index.html', html => html.replace('<a href="tel:0255500188">02 5550 0142</a>', ''));
+  // A wrong number typed as plain text is still a wrong number.
+  add('<p>Or call (02) 5550 0199 after hours.</p>'); assert.deepEqual((await audit(project, { now })).findings.map(item => item.about), ['(02) 5550 0199']);
+  const save = item => { fs.mkdirSync(path.join(project, '.palate'), { recursive: true }); fs.writeFileSync(path.join(project, EXCEPTIONS), JSON.stringify({ exceptions: [{ check: 'fact_not_recorded', page: 'site', reason: 'The council runs that line.', expires: '2027-01-31', ...item }] })); };
+  save({}); assert.ok(codes(await audit(project, { now })).includes('exception_invalid'), 'an excuse has to name the number');
+  save({ about: '02 5550 0199' }); assert.equal((await audit(project, { now })).ok, true);
+  add('<footer><a href="tel:0255500111">02 5550 0111</a></footer>'); const left = await audit(project, { now }); assert.deepEqual(left.findings.map(item => item.about), ['02 5550 0111'], 'the excuse does not stretch to another number');
+});
+test('a forward that hides a real page is caught wherever the host would read it', async t => {
+  const rule = (source, destination, more = {}) => project => edit(project, 'vercel.json', text => JSON.stringify({ ...JSON.parse(text), redirects: [{ source, destination, permanent: true, ...more }] }));
+  const about = project => { fs.mkdirSync(path.join(project, 'dist/about')); fs.writeFileSync(path.join(project, 'dist/about/index.html'), fs.readFileSync(path.join(project, 'dist/index.html'), 'utf8')); };
+  for (const seed of [rule('/about', '/'), rule('/about/', '/'), rule('/:page', '/'), rule('/:path*', 'https://old.example/:path*'), rule('/(about|team)', '/'), project => fs.writeFileSync(path.join(project, 'dist/_redirects'), '/about / 301\n'), project => fs.writeFileSync(path.join(project, 'dist/_redirects'), '/ab* / 301!\n')]) { const project = finished(t); about(project); seed(project); const result = await audit(project); assert.ok(result.findings.some(item => item.code === 'page_forwarded' && item.page === '/about/'), result.output); }
+  for (const seed of [rule('/about', '/about/'), rule('/team', '/'), rule('/(.*)', 'https://www.harbourdrainco.example/$1', { has: [{ type: 'host', value: 'harbourdrainco.example' }] }), project => fs.writeFileSync(path.join(project, 'dist/_redirects'), '# note\nhttps://harbourdrainco.example/* https://www.harbourdrainco.example/:splat 301!\n/team / 301\n')]) { const project = finished(t); about(project); seed(project); assert.ok(!codes(await audit(project)).includes('page_forwarded')); }
+  assert.equal(WORDS.page_forwarded.never, true);
+});
+test('stand-in words are caught and an honest "date TBC" is not', async t => {
+  const says = async more => { const project = finished(t); edit(project, 'dist/index.html', html => html.replace('</main>', `${more}</main>`)); return codes(await audit(project)); };
+  for (const fine of ['<p>Our next repair class is in February, date TBC.</p>', '<p>New pipes coming soon to the shop.</p>']) assert.deepEqual(await says(fine), [], fine);
+  for (const bad of ['<h2>Prices TBC</h2><p>Soon.</p>', '<p>TBD</p>', '<h2>Coming soon</h2><p>More.</p>', '<p>Your text here</p>']) assert.ok((await says(bad)).includes('placeholder_left'), bad);
+  assert.ok((await says('<a href="C:/Users/sam/prices.pdf">Prices</a>')).includes('link_not_in_export')); assert.ok((await says('<a href="file:///tmp/prices.pdf">Prices</a>')).includes('link_not_in_export'));
+});
 test('robots.txt is read as Google reads it', () => {
   const closed = 'User-agent: *\nDisallow: /\n';
   assert.equal(allowed(closed, 'Googlebot', '/'), false); assert.equal(allowed('User-agent: GPTBot\nDisallow: /', 'Googlebot', '/'), true); assert.equal(allowed(`${closed}\nUser-agent: Googlebot\nAllow: /`, 'Googlebot', '/x'), true);
@@ -102,6 +129,7 @@ test('only real questions need an answer', () => {
   assert.deepEqual(of('<h2>Ready to start?</h2><a href="/">Go</a>'), []); assert.deepEqual(of('<h2>Where do you work?</h2><p>In Newcastle only.</p>'), [['Where do you work?', true]]);
   assert.deepEqual(of('<h3><button>Do you quote?</button></h3><div><div><p>Yes, every time.</p></div></div>'), [['Do you quote?', true]]);
   assert.deepEqual(of('<dl><dt>How much is it?</dt><dd>From $180 a visit.</dd><dt>When can you come?</dt></dl>'), [['How much is it?', true], ['When can you come?', false]]);
+  assert.deepEqual(of('<details><summary>Can you pick it up?</summary>Yes, within 5 km of town.</details>'), [['Can you pick it up?', true]]); assert.deepEqual(of('<div><h2>Can you pick it up?</h2>Yes, within 5 km of town.</div>'), [['Can you pick it up?', true]]); assert.deepEqual(of('<details><summary>Can you pick it up?</summary></details>'), [['Can you pick it up?', false]]);
   assert.deepEqual(of('<h2>What is it?</h2><a href="/">Find out more here</a>'), [['What is it?', false]]);
 });
 test('an exception covers one finding on one page, needs a reason, and ends', async t => {
@@ -142,10 +170,25 @@ test('a release is refused when the live copy hides, names another address, or t
   await assert.rejects(release({ 'index.html': { url: 'https://drains.host.example/' } }), /live site is at https:\/\/drains\.host\.example/);
   await assert.rejects(release({ 'robots.txt': { status: 404 } }), /no instructions for search engines/); await assert.rejects(release({ 'sitemap-0.xml': { body: '<html>' } }), /can't be read/);
   const more = { 'sitemap-0.xml': { body: dist('sitemap-0.xml').replace('</urlset>', `<url><loc>${at}/prices</loc></url></urlset>`) } };
-  await assert.rejects(release({ ...more, prices: { body: dist('index.html'), headers: { 'X-Robots-Tag': 'none' } } }), /telling Google to stay away/); await release({ ...more, prices: { body: dist('index.html') } });
+  await assert.rejects(release({ ...more, prices: { body: dist('index.html'), headers: { 'X-Robots-Tag': 'none' } } }), /\/prices asks not to be listed/); await release({ ...more, prices: { body: dist('index.html') } });
   await assert.rejects(release({}, { url: 'https://localhost/' }), /only opens on this computer/); await assert.rejects(release({}, { url: 'http://www.harbourdrainco.example/' }), /https/);
   await assert.rejects(release({}, { production: false }), /preview invites search engines in/); assert.equal((await release({ 'robots.txt': { body: 'User-agent: *\nDisallow: /\n' } }, { production: false })).production, false);
   edit(project, 'dist/robots.txt', () => 'User-agent: *\nDisallow: /\n'); await assert.rejects(release({ 'robots.txt': { body: 'User-agent: *\nAllow: /\n' } }), /isn't ready to go live[\s\S]*stay away/);
+});
+test('a site waiting for its domain, a sign-in preview and a bare address are each recorded for what they are', async t => {
+  const project = finished(t), at = 'https://www.harbourdrainco.example', files = name => fs.readFileSync(path.join(project, 'dist', name), 'utf8');
+  const answer = (body, url, init) => Object.defineProperty(new Response(body, init), 'url', { value: url });
+  const serve = (hosts, change = {}) => async address => { const url = new URL(address); if (!hosts.includes(url.host)) throw new Error('getaddrinfo ENOTFOUND'); const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1); return answer(change[name] ?? files(name), url.href); };
+  const release = (url, get, more = {}) => probeRelease({ url, host: 'vercel', ...more }, project, get);
+  const waiting = await release('https://drains.vercel.app/', serve(['drains.vercel.app'])); assert.equal(waiting.waitingFor, at); assert.match(waiting.note, /isn't connected/);
+  await assert.rejects(release('https://drains.vercel.app/', serve(['drains.vercel.app'], { 'robots.txt': 'User-agent: *\nDisallow: /\n' })), /stay away/, 'waiting does not excuse hiding');
+  await assert.rejects(release('https://drains.vercel.app/', serve(['drains.vercel.app'], { 'index.html': files('index.html').replaceAll(at, 'https://other.example') })), /its pages say the site is at https:\/\/other\.example/);
+  const both = await release('https://harbourdrainco.example/', serve(['harbourdrainco.example', 'www.harbourdrainco.example'])); assert.equal(both.waitingFor, undefined); assert.equal(both.url, `${at}/`);
+  await assert.rejects(release('https://harbourdrainco.example/', serve(['harbourdrainco.example'])), /www\.harbourdrainco\.example/);
+  const signIn = async address => answer('Sign in', address, { status: 401 }); assert.equal((await release('https://drains-git-new.vercel.app/', signIn, { production: false })).behindSignIn, true); await assert.rejects(release(`${at}/`, signIn), /answered 401/);
+  const more = files('sitemap-0.xml').replace('</urlset>', `<url><loc>${at}/prices/</loc></url></urlset>`), hiddenPage = files('index.html').replace('<head>', '<head><meta name="robots" content="noindex">');
+  await assert.rejects(release(`${at}/`, serve(['www.harbourdrainco.example'], { 'sitemap-0.xml': more, 'prices/': hiddenPage })), error => /\/prices\//.test(error.message) && !/as a preview/.test(error.message));
+  await assert.rejects(release(`${at}/`, serve(['www.harbourdrainco.example'], { 'sitemap-0.xml': files('sitemap-0.xml').replace(`${at}/`, '/') })), /can't be read/);
 });
 test('"nothing to check" is refused on a site that states figures', async t => {
   const project = finished(t); fs.writeFileSync(path.join(project, 'package.json'), '{}'); fs.mkdirSync(path.join(project, '.palate/evidence'), { recursive: true });
@@ -192,6 +235,6 @@ test('nothing is sent before a yes or after a no, and nothing private ever', () 
 test('the starter pins clean versions and ships what every site needs', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(template, 'package.json'))), lock = JSON.parse(fs.readFileSync(path.join(template, 'package-lock.json')));
   for (const [name, version] of Object.entries({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.overrides })) { assert.match(version, /^\d+\.\d+\.\d+$/, `${name} is pinned`); assert.equal(lock.packages[`node_modules/${name}`]?.version, version, `${name} in the lockfile`); }
-  for (const name of ['src/pages/404.astro', 'public/_headers', 'vercel.json', 'src/redirects.json', 'src/launch/Measurement.astro']) assert.ok(fs.existsSync(path.join(template, name)), name);
+  for (const name of ['src/launch/fallback.woff2', 'src/launch/fallback-licence.txt', 'src/pages/404.astro', 'public/_headers', 'vercel.json', 'src/redirects.json', 'src/launch/Measurement.astro']) assert.ok(fs.existsSync(path.join(template, name)), name);
   assert.match(pkg.scripts.deploy, /palate\.mjs audit && vercel deploy --prod/);
 });

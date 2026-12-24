@@ -5,7 +5,7 @@
  */
 export const site = {
   name: 'Website project',
-  /** The site's real address, for example https://www.harbourdrains.com.au. Search engines are told this one. */
+  /** The site's real address, for example https://www.harbourdrains.example. Search engines are told this one. */
   url: '',
   description: 'The project is ready for design.',
   /**
@@ -17,6 +17,8 @@ export const site = {
     /** The closest schema.org type: Plumber, Store, Dentist, SoftwareApplication's maker is an Organization. */
     type: 'Organization',
     telephone: '',
+    /** Any other numbers people can ring, each with who it reaches, like 'Tanks (Sam) 02 5550 0177'. */
+    otherPhones: [] as string[],
     email: '',
     address: { street: '', suburb: '', state: '', postcode: '', country: '' },
     /** Towns, suburbs or regions served. */

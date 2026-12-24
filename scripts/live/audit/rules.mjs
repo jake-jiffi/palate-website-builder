@@ -75,3 +75,12 @@ export function policyAllows(policy, directive, address, origin) {
     return host.startsWith('*.') ? url.hostname.endsWith(host.slice(1)) : url.hostname === host;
   });
 }
+
+/** Every address a host file forwards, as { test, source, to }. Rules for one visitor or host only are left out. */
+export function forwards({ redirectsFile, vercel }) {
+  const out = [], literal = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const compile = (source, shape) => { try { out.push({ ...shape, source, test: new RegExp(`^${source.split(/(:\w+(?:\([^)]*\))?[*+?]?|\([^)]*\)[*+?]?|\*)/).map((part, index) => { if (!(index % 2)) return literal(part); const [, own, many] = /^(?::\w+)?(?:\(([^)]*)\))?([*+?]?)$/.exec(part) || []; return part === '*' ? '.*' : own ? `(?:${own})${many}` : /[*+]/.test(many) ? '.*' : `[^/]+${many}`; }).join('')}$`) }); } catch { /* a pattern this can't read forwards nothing it can name */ } };
+  for (const rule of vercel && !vercel.unreadable && Array.isArray(vercel.redirects) ? vercel.redirects : []) if (typeof rule?.source === 'string' && !rule.has && !rule.missing) compile(rule.source, { to: String(rule.destination ?? '') });
+  for (const line of (redirectsFile || '').split(/\r?\n/)) { const [from, to, status = '301', ...more] = line.trim().split(/\s+/); if (from?.startsWith('/') && to && /^30[12378]!?$/.test(status) && !more.length) compile(from, { to }); }
+  return out;
+}
