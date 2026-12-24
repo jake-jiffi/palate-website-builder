@@ -50,6 +50,33 @@ test("before the keep command ships, the hook is silent and stops nothing", () =
   assert.equal(stop(root, cwd).out, "");
   assert.equal(publish(root, cwd, "vercel --prod").out, "");
   assert.match(start(root, cwd).out, /Live design project/);
+  assert.equal(publish(root, above(2).top, "vercel --prod").out, "");
+});
+// Claude makes a site in a folder of its own and often stays one above it.
+function above(count) { const top = path.join(scratch, `above-${++n}/top`); fs.mkdirSync(path.join(top, "shop"), { recursive: true }); return { top, sites: Array.from({ length: count }, (_, i) => { const at = path.join(top, `site-${i}`); fs.renameSync(site(), at); return at; }) }; }
+test("one folder above the site, everything still happens", () => {
+  const { top, sites: [one] } = above(1), named = new RegExp(`--project ${one}\n`);
+  assert.match(stop(pack(bad), top).asked, named);
+  assert.equal(stop(pack(bad), top).json.decision, "block");
+  for (const command of ["vercel --prod", "cd site-0 && vercel --prod", "vercel deploy site-0 --prod", "vercel --prod --cwd site-0", "vercel --cwd=./site-0 --prod", 'cd "site-0" && npm run build && cd .. && vercel --prod', `(cd ${one}; npm run deploy)`]) {
+    const r = publish(pack(bad), top, command); assert.match(r.asked, named, command); assert.equal(r.json.hookSpecificOutput.permissionDecision, "deny", command);
+  }
+  assert.match(start(pack(good), top).asked, named);
+  assert.match(start(pack({ ...good, active: false }), top).out, /Live design project.*site-0/s);
+});
+test("above two sites it never picks one", () => {
+  const { top, sites } = above(2);
+  assert.equal(stop(pack(bad), top).asked, "");
+  const r = publish(pack(good), top, "vercel --prod"); assert.equal(r.asked, ""); assert.equal(r.json.hookSpecificOutput.permissionDecision, "deny");
+  assert.match(r.json.hookSpecificOutput.permissionDecisionReason, /site-0.*site-1/);
+  const said = start(pack(good), top); assert.equal(said.asked, ""); assert.match(said.out, /site-0.*site-1/);
+  assert.match(publish(pack(good), top, "cd site-1 && vercel --prod").asked, new RegExp(`${sites[1]}\n$`));
+  assert.equal(publish(pack(good), top, "cd site-0 && vercel --prod; cd ../site-1 && vercel --prod").asked.trim().split("\n").length, 2, "both go live, so both are checked");
+  assert.match(publish(pack(good), sites[0], "cd ../site-1 && vercel --prod").asked, new RegExp(`${sites[1]}\n$`), "the one that goes live, not the one Claude is in");
+});
+test("something else beside the site goes live without being held up", () => {
+  const { top } = above(1);
+  for (const [cwd, command] of [[path.join(top, "shop"), "vercel --prod"], [top, "cd shop && vercel --prod"], [top, "vercel --prod --cwd shop"], [path.dirname(top), "vercel --prod"]]) assert.equal(publish(pack(bad), cwd, command).asked, "", command);
 });
 test("outside a live site it never runs the command", () => {
   const root = pack(bad), cwd = site(false);

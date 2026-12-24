@@ -109,7 +109,8 @@ const FREE = new Set(`
   ads_studio_get_product ads_studio_get_run ads_studio_list_avatars ads_studio_list_brands ads_studio_list_products
   ads_studio_list_runs ads_studio_quote ads_studio_story_presets ads_studio_story_recipe ads_studio_story_stage
   ai_influencer_get_options ai_influencer_get_settings ai_influencer_list_presets
-  ai_influencer_prepare animation_actions apps_describe apps_search attach_project_assets balance canvas_add canvas_create
+  ai_influencer_prepare animation_actions apps_describe apps_search attach_project_assets balance cancel_project_publication_review
+  cancel_trial_auto_renewal canvas_add canvas_create
   canvas_read canvas_remove canvas_update copy_project_assets create_folder create_project editing_room_get_prices
   editing_room_get_project editing_room_get_results editing_room_get_timeline editing_room_list_presets
   editing_room_list_projects elements_assign elements_create elements_delete elements_get elements_organize elements_search
@@ -140,8 +141,9 @@ const FREE_WHEN = {
   canvas_run: (input) => input.confirm === undefined || input.confirm === false, // answers with the price
   show_characters: (input) => input.action === "list" || input.action === "status" || (input.action === undefined && !["name", "images", "medias"].some((k) => k in input)), // or it trains one
 };
-/** Nothing is made, so nothing is charged, whether or not anybody has listed it. */
-const UNDOES = /^(?:delete|archive|unarchive|cancel|rename|unpublish)_(?!.*(?:generate|create|render|train))/;
+/** Nothing is made, so nothing is charged, listed or not. Only for things that are kept: "delete_background" is an edit. */
+const KEPT = "(?:generation|job|run|project|folder|element|asset|voice|image|video|audio|media|comment|website|character|style|moodboard|canvas|brand|product|preset|upload|file|draft|workspace|memory|scene|app)s?";
+const UNDOES = new RegExp(`^(?:delete|archive|unarchive|cancel|rename|unpublish)_${KEPT}(?:_${KEPT})*(?:_by_ids?)?$`);
 
 /**
  * One of Higgsfield's own answers: true. The same tool answering as something else: false. null when the
@@ -161,26 +163,24 @@ export function provesHiggsfield(payload) {
   return all.length && all.every(unlike) ? false : null;
 }
 
-/** The id this connection has in its tools' names. */
+/** The id this connection has in its tools' names, and what Claude Code calls it, if it says. */
 export const serverOf = (payload) => parts(payload?.tool_name)?.server || null;
+export const serverName = (payload) => { const name = String(payload?.mcp_server?.name || "").replace(/^claude\.ai /i, ""); return UUID.test(name) ? "" : name; };
 
 /**
  * What a call to Higgsfield is: "free", "paid", or "unknown" when the server is Higgsfield's and nobody
- * knows what the call costs. null when it is somebody else's. In order: the server is called Higgsfield,
- * or it has `answered` as Higgsfield in this site; then the name Claude Code gives it, if that is somebody
- * else's; and only when there is no name at all, a guess from the call, good for that call and no other.
+ * knows what the call costs. "unidentified" when nothing says whose the connector is and the call is a paid
+ * one Higgsfield has: a renamed Higgsfield, or somebody's own photo service. null when it is neither.
+ * A server is Higgsfield's when it is called that, or has `answered` as Higgsfield in this site.
  */
 export function higgsfieldCall(payload, answered = false) {
   const p = parts(payload?.tool_name);
   if (!p) return null;
-  const input = inputOf(payload), name = String(payload.mcp_server?.name || "").replace(/^claude\.ai /i, "");
-  const listed = PAID_OWN.test(p.tool) || PAID_SHARED.test(p.tool);
-  if (!answered && !/higgsfield/i.test(p.server) && !/higgsfield/i.test(name)) {
-    if (!nameless(p.server) || (name && !UUID.test(name))) return null;
-    const shaped = "params" in input || "requests" in input;
-    if (!PAID_OWN.test(p.tool) && !(shaped && /^generate_/.test(p.tool)) && !(shaped && PAID_SHARED.test(p.tool))) return null;
-  }
-  if (FREE.has(p.tool) || (Object.hasOwn(FREE_WHEN, p.tool) && FREE_WHEN[p.tool](input))) return "free";
-  if (listed) return "paid";
-  return UNDOES.test(p.tool) ? "free" : "unknown";
+  const input = inputOf(payload), listed = PAID_OWN.test(p.tool) || PAID_SHARED.test(p.tool);
+  const free = FREE.has(p.tool) || UNDOES.test(p.tool) || (Object.hasOwn(FREE_WHEN, p.tool) && FREE_WHEN[p.tool](input));
+  if (answered || /higgsfield/i.test(p.server) || /higgsfield/i.test(serverName(payload))) return free ? "free" : listed ? "paid" : "unknown";
+  if (free || !nameless(p.server)) return null;
+  const shaped = "params" in input || "requests" in input;
+  return PAID_OWN.test(p.tool) || (shaped && PAID_SHARED.test(p.tool)) || (p.tool === "apps_invoke" && "manifest_revision" in input)
+    || (shaped && /^generate_/.test(p.tool) && !serverName(payload)) ? "unidentified" : null;
 }

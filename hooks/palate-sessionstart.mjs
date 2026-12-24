@@ -214,7 +214,7 @@ function main() {
   const live = liveSessionLine(payload || {});
   if (live) {
     // A finished site says what it is and what is worth doing next. Anything else keeps the one line.
-    const answer = payload?.source === "compact" ? null : keep("start", live.root, 2_000);
+    const answer = payload?.source === "compact" || !live.root ? null : keep("start", live.root, 2_000);
     const say = answer?.active && Array.isArray(answer.say) ? answer.say.filter((l) => typeof l === "string" && l) : [];
     if (say.length) owner = [owner, ...say].filter(Boolean).join("\n");
     lines.push(say.length ? [...say, answer.do].filter(Boolean).join("\n") : live.line);
