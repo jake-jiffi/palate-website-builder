@@ -22,7 +22,7 @@ claude plugin install palate-website-builder --marketplace jake-jiffi/palate-mar
 
 [INSTALL.md](INSTALL.md) has the same steps with what to do when something looks different, plus ChatGPT, Codex, Cursor and other tools.
 
-Palate's tools run on [Node](https://nodejs.org) 22.12 or later, a free download. macOS and Linux run everything. On Windows, some checks need Git Bash and say so when they can't run.
+Palate's tools run on [Node](https://nodejs.org) 22.23.4 or later, a free download. macOS and Linux run everything. On Windows, some checks need Git Bash and say so when they can't run.
 
 ## What it sends, and where
 
