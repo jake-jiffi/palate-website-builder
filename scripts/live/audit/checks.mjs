@@ -8,7 +8,7 @@ import { allowed, readSitemap, everyPageHeaders, policyAllows } from './rules.mj
 
 const TAGS = [/googletagmanager\.com\/gt(?:ag|m)/i, /\bgtag\s*\(/, /google-analytics\.com/i, /connect\.facebook\.net|\bfbq\s*\(/i, /clarity\.ms\/tag/i, /snap\.licdn\.com/i, /bat\.bing\.com/i, /analytics\.tiktok\.com/i, /static\.hotjar\.com/i, /plausible\.io\/js/i, /cdn\.segment\.com/i];
 const SECRETS = /\bsk_live_\w{8,}|\brk_live_\w{8,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\bghp_\w{30,}|\bxox[bp]-[\w-]{20,}|\bsk-ant-[\w-]{20,}|\bre_[A-Za-z0-9]{8,}_[A-Za-z0-9]{12,}/;
-const PLACEHOLDER = /lorem ipsum|\{\{|\}\}|\bWebsite project\b|The project is ready for design|\[(?:insert|your|add)\b[^\]]*\]|\byour (?:business|company) name\b|\[object Object\]|\bTODO\b|\bTBC\b|\bTBD\b/i;
+const PLACEHOLDER = /[Ll]orem ipsum|\{\{|\}\}|\bWebsite project\b|The project is ready for design|\[(?:[Ii]nsert|[Yy]our|[Aa]dd)\b[^\]]*\]|\[object Object\]|\bTODO\b|\bTBC\b|\bTBD\b/;
 const ARTICLE = ['Article', 'BlogPosting', 'NewsArticle', 'TechArticle'], PRODUCT = ['Product', 'ProductGroup'], APP = ['SoftwareApplication', 'WebApplication', 'MobileApplication', 'VideoGame'];
 const NOT_BUSINESS = new Set(['WebSite', 'WebPage', 'BreadcrumbList', 'FAQPage', 'Service', 'ItemList', 'ImageObject', 'VideoObject', 'Person', 'Event', 'Offer', 'Review', 'AboutPage', 'ContactPage', 'CollectionPage', 'HowTo', 'Recipe', 'Question', 'JobPosting', 'Course', 'CreativeWork', 'Place', 'Brand', 'OfferCatalog', 'ItemPage', 'Blog', ...ARTICLE, ...PRODUCT, ...APP]);
 const plain = text => String(text ?? '').toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
@@ -64,12 +64,15 @@ export function check(site, { preview = false } = {}) {
   if (preview) { for (const page of pages) if (!noindex(page.meta('robots').join(','))) add('preview_index_review', page); return { found, notes, pages: live.length, origin }; }
   if (!recorded && !site.factsProblem) add('address_unknown');
   else if (recorded && (!facts.url.startsWith('https://') || isLocal(new URL(facts.url).hostname))) add('local_address', null, facts.url);
-  if (/^(?:www\.)?example\.(?:com|org|net)$/.test(originOf(facts.url) ? new URL(facts.url).hostname : '')) add('placeholder_left', null, facts.url);
+  if (/^(?:www\.)?example\.(?:com|org|net)$/.test(originOf(facts.url) ? new URL(facts.url).hostname : '')) add('address_unknown', null, `${facts.url} is only a stand-in`);
   if (closed) add('hidden_from_search', null, 'the instructions to search engines say to stay out');
   if (home && hides(home)) add('hidden_from_search', home, 'the home page asks not to be listed');
   const secret = live.filter(hides);
   if (home && live.length > 2 && secret.length * 2 > live.length && !hides(home)) add('hidden_from_search', null, `${secret.length} of ${live.length} pages ask not to be listed`);
-  for (const [name, text] of [['vercel.json', JSON.stringify(site.vercel ?? {})], ['_headers', site.text('/_headers') || '']]) if (/x-robots-tag/i.test(text) && /noindex|\bnone\b/i.test(text.slice(text.search(/x-robots-tag/i)))) add('hidden_from_search', null, `the host settings (${name}) add a "don't list this" instruction`);
+  // A host rule for one page hides that page. One for a preview address ("has": host) hides nothing real.
+  const sets = everyPageHeaders({ headersFile: site.text('/_headers'), vercel: site.vercel });
+  if (sets.some(set => noindex(set['x-robots-tag'] || ''))) add('hidden_from_search', null, "a hosting setting adds a \"don't list this\" instruction to every page");
+  for (const rule of list(site.vercel?.headers)) if (rule && !rule.has && !rule.missing && list(rule.headers).some(header => /^x-robots-tag$/i.test(header?.key) && noindex(String(header.value)))) { const page = keys.get(samePage(String(rule.source))); if (page) add(page === home ? 'hidden_from_search' : 'index_exclusion_review', page, 'a hosting setting'); }
 
   // Any address only this computer can open.
   const hostIn = text => { for (const [, host] of text.matchAll(/https?:\/\/(\[[\da-f:]+\]|[\w.-]+)/gi)) if (isLocal(host)) return host; return null; };
@@ -147,7 +150,7 @@ export function check(site, { preview = false } = {}) {
     const links = page.of('a').filter(item => 'href' in item.attrs), missing = new Set(), anchors = new Set();
     const empty = links.filter(item => /^(?:#|javascript:.*)?$/i.test(item.attrs.href.trim())); if (empty.length) add('link_empty', page, empty.map(item => page.name(item) || 'unnamed').slice(0, 5).join(', '));
     for (const { attrs: { href } } of links) {
-      if (/^tel:/i.test(href) && digits(href).length < 6) add('contact_link_broken', page, href);
+      if (/^tel:/i.test(href) && digits(href).length < 3) add('contact_link_broken', page, href);
       if (/^mailto:/i.test(href) && !/^mailto:[^\s@?]+@[^\s@?]+\.[a-z]{2,}/i.test(href)) add('contact_link_broken', page, href);
       if (/^(?:#|javascript:.*)?$/i.test(href.trim())) continue;
       const lost = exists(href, page); if (lost) { missing.add(lost); continue; }
@@ -291,7 +294,7 @@ export function check(site, { preview = false } = {}) {
     const site_ = plain(everyWord), every = digits(everyWord);
     const unused = [[business.telephone && !every.includes(phone(business.telephone)), 'phone number'], [business.email && !site_.includes(plain(business.email)) && !live.some(page => page.html.toLowerCase().includes(`mailto:${business.email.toLowerCase()}`)), 'email address'], [place.street && !site_.includes(plain(place.street)), 'street address'], ...list(business.areas).map(area => [!site_.includes(plain(area)), area]), ...prices.map(price => [amounts(price).some(one => !amounts(everyWord).includes(one)), price])].filter(([gap]) => gap).map(([, what]) => what);
     if (unused.length) add('fact_not_shown', null, unused.join(', '));
-    const hrefs = live.flatMap(page => page.of('a').map(item => item.attrs.href || '')), dialled = hrefs.filter(href => /^tel:/i.test(href)).map(phone), written = hrefs.filter(href => /^mailto:/i.test(href)).map(href => href.slice(7).split('?')[0]);
+    const hrefs = live.flatMap(page => page.of('a').map(item => item.attrs.href || '')), dialled = hrefs.filter(href => /^tel:/i.test(href) && digits(href).length > 6).map(phone), written = hrefs.filter(href => /^mailto:/i.test(href)).map(href => href.slice(7).split('?')[0]);
     if (dialled.some(number => number !== phone(business.telephone))) add('fact_not_recorded', null, business.telephone ? 'a phone number on the pages is different from the recorded one' : 'phone number');
     if (written.length && !business.email) add('fact_not_recorded', null, 'email address');
     if (business.telephone && !dialled.length) add('phone_not_tappable');
@@ -302,7 +305,6 @@ export function check(site, { preview = false } = {}) {
   // ---------------------------------------------------------------- things every site ships with
   const lost = pages.find(page => page.key === '/404');
   if (!lost) add('not_found_missing'); else if (!lost.of('a').some(item => local(item.attrs.href || '', lost)?.pathname === '/')) add('not_found_stranded', lost);
-  const sets = everyPageHeaders({ headersFile: site.text('/_headers'), vercel: site.vercel });
   if (site.vercel?.unreadable) add('host_settings_unread');
   const wanted = [['x-content-type-options', value => /nosniff/i.test(value)], ['referrer-policy', value => value && !/^unsafe-url$/i.test(value)], ['strict-transport-security', value => /max-age=[1-9]\d{5,}/.test(value)], ['content-security-policy', value => /default-src/.test(value) && /object-src 'none'/.test(value)], ['permissions-policy', Boolean], ['x-frame-options', value => /^(?:deny|sameorigin)$/i.test(value)]];
   if (!sets.length) add('headers_missing', null, 'none at all'); else if (site.onVercel && !site.vercel) add('headers_missing', null, 'nothing for Vercel, which is where this site is published');

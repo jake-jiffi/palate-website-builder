@@ -67,6 +67,13 @@ test('slash-only differences pass both ways round; a real mismatch never does', 
   }
   fs.writeFileSync(path.join(inner, 'dist/about.html'), html); assert.ok(codes(await audit(inner)).includes('canonical_differs'));
 });
+test('ordinary words and settings are not mistaken for faults', async t => {
+  const project = finished(t);
+  edit(project, 'dist/index.html', html => html.replace('</main>', '<p>Todo cambia. In an emergency call <a href="tel:000">000</a>.</p><form action="/api/enquiry"><label>Your business name <input name="company"></label></form></main>'));
+  // Many Vercel sites keep the spare vercel.app address out of search. That hides nothing real.
+  edit(project, 'vercel.json', text => JSON.stringify({ ...JSON.parse(text), headers: [...JSON.parse(text).headers, { source: '/(.*)', has: [{ type: 'host', value: 'drains.vercel.app' }], headers: [{ key: 'X-Robots-Tag', value: 'noindex' }] }] }));
+  const result = await audit(project); assert.equal(result.ok, true, result.output);
+});
 test('robots.txt is read as Google reads it', () => {
   const closed = 'User-agent: *\nDisallow: /\n';
   assert.equal(allowed(closed, 'Googlebot', '/'), false); assert.equal(allowed('User-agent: GPTBot\nDisallow: /', 'Googlebot', '/'), true); assert.equal(allowed(`${closed}\nUser-agent: Googlebot\nAllow: /`, 'Googlebot', '/x'), true);

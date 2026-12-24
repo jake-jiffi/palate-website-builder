@@ -68,7 +68,7 @@ export const WORDS = {
   h1_empty_review: w("A page's main heading has no words in it.", 'Search engines and screen readers find nothing there.', "I'll give it words."),
   main_missing: w("A page doesn't mark where its main content starts.", "People using a screen reader can't skip the menu.", "I'll mark it."),
   main_empty_review: w("A page's main area has no words.", 'Search engines see an empty page.', "I'll put the content where it can be read."),
-  placeholder_left: w('Some stand-in text is still on the site.', 'Visitors would see it.', "I'll replace it with the real words, or take it out.", true),
+  placeholder_left: w('Some stand-in text is still on the site.', 'Visitors would see it.', "I'll replace it with the real words, or take it out."),
   hreflang_self_review: w("A page lists its other languages but not itself.", 'Search engines may ignore the whole list.', "I'll add the page to its own list."),
   hreflang_absolute_review: w("A page's list of languages uses short addresses.", 'Search engines need full ones.', "I'll write them in full."),
   hreflang_return_review: w("Two language versions of a page don't point at each other.", 'Search engines ignore one-way links between languages.', "I'll link both ways."),
