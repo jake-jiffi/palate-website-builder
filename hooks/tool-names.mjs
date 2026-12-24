@@ -105,10 +105,10 @@ const PAID_OWN = /^(?:generate_(?:image|video|audio)_batch|execute_preset|ads_st
 const PAID_SHARED = /^(?:generate_(?:image|video|audio|3d)|upscale_(?:image|video)|remove_background|outpaint_image|reframe|motion_control|voice_change|separate_stems)$/;
 // Free is a list of whole names (get_balance is an older one), never a pattern: "run_job" and "clone_voice" look like jobs and voices.
 const FREE = new Set(`
-  add_project_asset_comment ads_studio_add_product ads_studio_cancel_run ads_studio_create_brand ads_studio_get_brand
+  add_project_asset_comment ads_studio_cancel_run ads_studio_get_brand
   ads_studio_get_product ads_studio_get_run ads_studio_list_avatars ads_studio_list_brands ads_studio_list_products
   ads_studio_list_runs ads_studio_quote ads_studio_story_presets ads_studio_story_recipe ads_studio_story_stage
-  ads_studio_update_product ai_influencer_get_options ai_influencer_get_settings ai_influencer_list_presets
+  ai_influencer_get_options ai_influencer_get_settings ai_influencer_list_presets
   ai_influencer_prepare animation_actions apps_describe apps_search attach_project_assets balance canvas_add canvas_create
   canvas_read canvas_remove canvas_update copy_project_assets create_folder create_project editing_room_get_prices
   editing_room_get_project editing_room_get_results editing_room_get_timeline editing_room_list_presets
@@ -122,7 +122,7 @@ const FREE = new Set(`
   list_project_asset_comments list_project_assets list_project_comments list_projects list_voices list_website_categories
   list_websites list_workspaces media_confirm media_import_url media_upload media_upload_widget meta_ads_read meta_ads_tools
   models_explore models_get models_list moodboard_status move_folder move_project_assets open_canvas open_editing_room
-  preview_sound_effect remove_project_assets resolve_project_assets save_memory scene_builder_3d_get_artifact
+  remove_project_assets resolve_project_assets save_memory scene_builder_3d_get_artifact
   scene_builder_3d_get_blend scene_builder_3d_get_generation scene_builder_3d_get_glb scene_builder_3d_get_operation
   scene_builder_3d_get_project scene_builder_3d_list_generations scene_builder_3d_list_projects
   scene_builder_3d_search_assets scene_builder_3d_show_scene search_folders search_sound_effects season_pass
@@ -157,7 +157,7 @@ export function provesHiggsfield(payload) {
   if (!proof) return provesPalate(payload) ? false : null;
   const all = answers(payload.tool_response);
   if (all.some(proof)) return true;
-  const unlike = (v) => !Array.isArray(v) && !("error" in v) && !["free_gens", "unlim", "subscription_plan_type", "quote_ref", "cost"].some((k) => k in v);
+  const unlike = (v) => !Array.isArray(v) && Object.keys(v).length && !["error", "errors", "message", "detail", "free_gens", "unlim", "subscription_plan_type", "quote_ref", "cost"].some((k) => k in v);
   return all.length && all.every(unlike) ? false : null;
 }
 

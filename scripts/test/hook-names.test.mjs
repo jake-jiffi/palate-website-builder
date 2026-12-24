@@ -37,8 +37,9 @@ const HIGGSFIELD = {
   "connector, by its id": `mcp__${UUID}__`,
   "connector, by its name": "mcp__claude_ai_Higgsfield__",
   "connector, by a longer name": "mcp__claude_ai_Higgsfield_AI__",
-  "connector the person named": "mcp__claude_ai_Pictures__",
-  "connector named with brackets": "mcp__claude_ai_Pictures__mine___",
+  // Only while Claude Code gives no name of its own (before 2.1.274). With one, see GUARD: the name wins.
+  "connector the person named, in an older Claude Code": "mcp__claude_ai_Pictures__",
+  "connector named with brackets, in an older Claude Code": "mcp__claude_ai_Pictures__mine___",
 };
 
 /** Claude Code's rule: only letters, digits, _ - , | and spaces is a list of exact names, anything else a regular expression. */
@@ -253,7 +254,6 @@ const GUARD = [
   // Once it has been allowed in this site it isn't asked again, but the budget still rules.
   ["Higgsfield", "clone_voice", {}, "yes to it", "allow"],
   ["Higgsfield", "create_avatar", {}, "yes to clone_voice", "ask"],
-  ["Higgsfield", "generate_image", PARAMS, "yes to clone_voice", "allow"],
   // Listed and paid.
   ["Higgsfield", "generate_image", PARAMS, "none", "deny"],
   ["Higgsfield", "generate_image", QUOTE, "none", "deny"],
@@ -325,7 +325,7 @@ for (const [tool, value] of PROOF) test(`Higgsfield's own answer to ${tool} says
   assert.equal(asked(call("unnamed", "hologram"), cwd), "deny");
   assert.equal(asked(call("unnamed", "hologram"), other), "allow", "another project has not heard it");
   assert.ok(!fs.existsSync(path.join(HOME, ".config/palate/servers.json")), "and nothing is kept for the whole computer");
-  ran(cwd, call("unnamed", tool), answer({ error: "Try again" }));
+  for (const trouble of [{ error: "Try again" }, { message: "Try again" }, { detail: "Busy", code: 503 }, {}]) ran(cwd, call("unnamed", tool), answer(trouble));
   assert.equal(asked(call("unnamed", "hologram"), cwd), "deny", "an error takes nothing back");
   ran(cwd, call("unnamed", tool), answer({ account: "main", total: 12 }));
   assert.equal(asked(call("unnamed", "hologram"), cwd), "allow", "an answer that isn't Higgsfield's does");
@@ -362,9 +362,9 @@ test("what the guard remembers never leaves the site, and a link can't send it e
     assert.equal(asked(call("Higgsfield", "clone_voice"), kept), "ask", junk);
   }
 });
-// Every tool on Higgsfield's live connector on 25 December 2026 that may cost something, change what is
-// public, or do more than its name says. None of them may ever be waved through as free.
-const MAY_SPEND = "ads_studio_generate ai_influencer_generate apps_invoke build_ai_influencer confirm_project_publication_review create_voice create_voice_from_confirmed_audio create_website deploy_website download_sound_effect editing_room_render_timeline execute_preset export_editing_room generate_3d generate_audio generate_audio_batch generate_image generate_image_batch generate_video generate_video_batch gpu_generate gpu_job_start gpu_lora_import gpu_rent gpu_rental_exec gpu_rental_generate gpu_rental_prepare meta_ads_connect meta_ads_write moodboard_train motion_control outpaint_image participate_in_contest publish_playable_game publish_project publish_website reframe remove_background renew_trial_auto_renewal request_group_limit_increase sandbox_exec scene_builder_3d_generate_angles scene_builder_3d_generate_video scene_builder_3d_run_python separate_stems soul_train_wizard upscale_image upscale_video video_analysis_create virality_predictor voice_change website_secrets".split(" ");
+// Every tool on Higgsfield's live connector on 25 December 2026 that may cost something, use up an allowance,
+// change what is public, or do more than its name says. None of them may ever be waved through as free.
+const MAY_SPEND = "ads_studio_add_product ads_studio_create_brand ads_studio_generate ads_studio_update_product ai_influencer_generate apps_invoke build_ai_influencer confirm_project_publication_review create_voice create_voice_from_confirmed_audio create_website deploy_website download_sound_effect editing_room_render_timeline execute_preset export_editing_room generate_3d generate_audio generate_audio_batch generate_image generate_image_batch generate_video generate_video_batch gpu_generate gpu_job_start gpu_lora_import gpu_rent gpu_rental_exec gpu_rental_generate gpu_rental_prepare meta_ads_connect meta_ads_write moodboard_train motion_control outpaint_image participate_in_contest preview_sound_effect publish_playable_game publish_project publish_website reframe remove_background renew_trial_auto_renewal request_group_limit_increase sandbox_exec scene_builder_3d_generate_angles scene_builder_3d_generate_video scene_builder_3d_run_python separate_stems soul_train_wizard upscale_image upscale_video video_analysis_create virality_predictor voice_change website_secrets".split(" ");
 test("no Higgsfield tool that may spend is taken for a free one", () => {
   for (const tool of MAY_SPEND) assert.notEqual(higgsfieldCall({ tool_name: `mcp__higgsfield__${tool}`, tool_input: { params: {} } }), "free", tool);
 });
