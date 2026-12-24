@@ -5,7 +5,11 @@ argument-hint: "[files...] (defaults to the working tree diff)"
 
 For a project with `palate.project.json` (including a parent directory), use the live-design route below. If the marker is corrupt or unsupported, report it and leave state unchanged.
 
-Use the live-build verification contract and the project runtime. `node scripts/palate.mjs verify --check --project <site>` only checks whether current accepted evidence exists; it does not run missing browser checks. Execute the missing checks before recording verification. Read `../references/live-build.md` for the exact commands, then finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
+In the project, run `npm run build`, then `node scripts/palate.mjs audit details`. Fix every finding at its cause, then build and run it again until it passes. `node scripts/palate.mjs system check` covers type and colour. Tell the person what was wrong, why it mattered and what you changed, in the audit's own words and without the names it lists for exceptions.
+
+An exception is only for something the person has agreed to. Add it to `.palate/audit-exceptions.json` as `{"exceptions":[{"check":"<name>","page":"/thanks/","reason":"<their reason>","expires":"YYYY-MM-DD"}]}`. It lasts a year at most, and nothing that hides the site can be excused.
+
+`verify --check` only says whether a full verification is on record. Then finish this command without the instructions below, which are for projects without the marker.
 
 
 Run the contract over the changed routes and return a verdict. This is the gate that runs on
@@ -191,7 +195,7 @@ Exit 3 is UNGROUNDED. It is a label, not a block, and it is orthogonal to the ve
 ungrounded merge is a real state. Say it once and never repeat it:
 
 > The Palate MCP was not used for this change, so it carries no taste layer.
-> `claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp`
+> To connect it, in the Claude app: Plugins, open Palate, Connect. In a terminal: type /mcp, choose palate, then Authenticate.
 
 ## 6. Report
 

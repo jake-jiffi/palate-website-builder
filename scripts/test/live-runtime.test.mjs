@@ -32,12 +32,13 @@ const liveDist = fileURLToPath(new URL('./fixtures/live-dist', import.meta.url))
 /** A project whose stub astro builds .stub-dist (an SEO-clean site) into dist, with passing evidence for every scope. */
 async function verifiable(t) {
   const fixture = await initial(t); const { project } = fixture;
+  for (const [from, to] of [['site.ts', 'src/site.ts'], ['index.astro', 'src/pages/index.astro']]) fs.copyFileSync(fileURLToPath(new URL(`./fixtures/live-site/${from}`, import.meta.url)), path.join(project, to));
   await source(project); await ready(project); await mutate(project, 'select', { optionId: 'a' });
   // A stub astro keeps the real "astro check" / "astro build" scripts without installing Astro.
   const astro = write(project, 'node_modules/.bin/astro', '#!/bin/sh\ncase "$1" in check) exit 0;; build) rm -rf dist && cp -R .stub-dist dist;; *) exit 1;; esac\n');
   fs.chmodSync(astro, 0o755); fs.cpSync(liveDist, path.join(project, '.stub-dist'), { recursive: true });
   write(project, '.palate/evidence/browser.json', { cases: [{ name: 'enquiry journey', result: 'passed' }] });
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'The project is ready for design.', source: 'profile', verdict: 'supported' }] });
+  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
   write(project, '.palate/grade/local-grade.json', { ladder: { applicable: true, rung: 'comparable' }, flattery: { risk: false } });
   write(project, 'src/styles/system.css', 'h1{font-size:var(--h1)}h2{font-size:var(--h2)}h3{font-size:var(--h3)}h4{font-size:var(--h4)}h5{font-size:var(--h5)}h6{font-size:var(--h6)}.padding-global{}.container-large{}.padding-section-large{}.heading-style-h1{}.heading-style-h2{}.heading-style-h3{}.heading-style-h4{}.heading-style-h5{}.heading-style-h6{}.text-size-regular{}'); await ready(project);
   return fixture;
@@ -197,7 +198,7 @@ test('checkpoint restore preserves the original, excludes private data and carri
   const into = path.join(root, 'restored'), args = { command: 'checkpoint', action: 'restore', project, id: checkpoint.checkpoint.id, into, expect: String(readState(project).revision), op: 'restore-one' };
   const restored = await execute(args); assert.deepEqual(await execute(args), restored); assert.deepEqual(fs.readFileSync(path.join(project, 'palate.project.json')), before);
   assert.deepEqual(listFiles(project).filter(name => !name.startsWith('.palate/locks/')).map(name => [name, sha256(fs.readFileSync(path.join(project, name)))]), files);
-  assert.equal(fs.existsSync(path.join(into, '.env.local')), false); assert.equal(fs.existsSync(path.join(into, '.palate/submissions/one.json')), false); assert.equal(fs.existsSync(path.join(into, 'src/pages/cart/index.astro')), true);
+  assert.equal(fs.existsSync(path.join(into, '.env.local')), false); assert.equal(fs.existsSync(path.join(into, '.palate/submissions/one.json')), false); assert.equal(fs.existsSync(path.join(into, 'src/pages/cart/index.astro')), true); assert.equal(fs.existsSync(path.join(into, 'vercel.json')), true, 'host settings and old addresses come back too');
   assert.notEqual(readState(into).projectId, readState(project).projectId); assert.equal(readState(into).selection.decisionId, readState(project).selection.decisionId); assert.deepEqual(readState(into).verification, []);
   const wrapper = spawnSync(process.execPath, [path.join(into, 'scripts/palate.mjs'), 'status'], { cwd: root, env: { PATH: process.env.PATH }, encoding: 'utf8' }); assert.equal(wrapper.status, 0, wrapper.stderr); assert.equal(JSON.parse(wrapper.stdout).validity.verificationCurrent, false);
   const archive = path.join(project, checkpoint.checkpoint.path), value = JSON.parse(fs.readFileSync(archive)); value.files[0].path = '../outside'; fs.writeFileSync(archive, JSON.stringify(value));
@@ -271,22 +272,22 @@ test('seo, facts and taste bind verification, and release needs a verified build
   write(project, '.stub-dist/index.html', clean.replace(/<link rel="canonical"[^>]*>/, '')); await failed('seo');
   write(project, '.stub-dist/index.html', clean);
   // Facts: an unsupported claim, a quote the page does not carry, and an unexplained disagreement each fail.
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'The project is ready for design.', source: 'nothing says so', verdict: 'unsupported' }] }); await failed('facts', /unsupported/);
+  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'nothing says so', verdict: 'unsupported' }] }); await failed('facts', /unsupported/);
   write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Family owned since 1990', source: 'profile', verdict: 'supported' }] }); await failed('facts', /does not appear/);
   write(project, '.palate/evidence/facts.json', { claims: [] }); await failed('facts', /noClaims/);
   fs.rmSync(path.join(project, '.palate/evidence/facts.json')); await failed('facts', /facts\.json/);
   write(project, '.stub-dist/about/index.html', clean.replace('<body>', '<body><p>We are rated 4.9 stars across 42 reviews.</p>'));
   write(project, '.stub-dist/contact/index.html', clean.replace('<body>', '<body><p>We are rated 4.8 stars across 41 reviews.</p>'));
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'The project is ready for design.', source: 'profile', verdict: 'supported' }] });
+  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
   assert.equal(spawnSync('npm', ['run', 'build'], { cwd: project }).status, 0);
   const factsCheck = () => spawnSync(process.execPath, [path.join(project, 'scripts/palate.mjs'), 'facts', 'check'], { cwd: project, encoding: 'utf8' });
   const disagree = factsCheck(); assert.equal(disagree.status, 1); assert.match(disagree.stdout, /two values for \\"rating\\"/); assert.match(disagree.stdout, /two values for \\"reviews\\"/);
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'The project is ready for design.', source: 'profile', verdict: 'supported' }], disagreements: [{ label: 'rating', reason: 'Two branches, rated separately.' }] });
+  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }], disagreements: [{ label: 'rating', reason: 'Two branches, rated separately.' }] });
   assert.equal(factsCheck().status, 1, 'one explained disagreement does not excuse the other');
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'The project is ready for design.', source: 'profile', verdict: 'supported' }], disagreements: [{ label: 'rating', reason: 'Two branches, rated separately.' }, { label: 'reviews', reason: 'Two branches, rated separately.' }] });
+  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }], disagreements: [{ label: 'rating', reason: 'Two branches, rated separately.' }, { label: 'reviews', reason: 'Two branches, rated separately.' }] });
   assert.equal(factsCheck().status, 0, factsCheck().stdout);
   fs.rmSync(path.join(project, '.stub-dist/about'), { recursive: true }); fs.rmSync(path.join(project, '.stub-dist/contact'), { recursive: true });
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'The project is ready for design.', source: 'profile', verdict: 'supported' }] });
+  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
   // Taste: a worse rung or flattery risk cannot be marked passed; a ladder that did not run must say why.
   assert.equal((await mutate(project, 'verify', { ...verifyInput, reviews: [verifyInput.reviews[0]] })).verification.result, 'failed', 'taste is required');
   assert.equal((await mutate(project, 'verify', { ...verifyInput, commands: verifyInput.commands.slice(0, 4) })).verification.result, 'failed', 'facts is required');
@@ -304,10 +305,14 @@ test('seo, facts and taste bind verification, and release needs a verified build
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => server.close());
   const origin = `http://127.0.0.1:${server.address().port}`;
   write(project, 'src/new.astro', '<p>new</p>');
-  await assert.rejects(mutate(project, 'release', { url: `${origin}/`, host: 'vercel' }), /current passing verification/);
+  await assert.rejects(mutate(project, 'release', { url: `${origin}/`, host: 'vercel', production: false }), /current passing verification/);
   await ready(project); assert.equal((await mutate(project, 'verify', unjudged)).verification.result, 'passed');
-  await assert.rejects(mutate(project, 'release', { url: `${origin}/missing`, host: 'vercel' }), /answered 404/);
+  await assert.rejects(mutate(project, 'release', { url: `${origin}/missing`, host: 'vercel', production: false }), /answered 404/);
   await assert.rejects(mutate(project, 'release', { url: 'http://example.com/', host: 'vercel' }), /https/);
-  const released = await mutate(project, 'release', { url: `${origin}/`, host: 'vercel', production: true });
-  assert.equal(released.stage, 'released'); assert.equal(readState(project).release.url, `${origin}/`); assert.equal(readState(project).release.buildFingerprint, readStatus(project).validity.buildFingerprint);
+  // An address only this computer can open is never a release, whether or not production is spelt out.
+  await assert.rejects(mutate(project, 'release', { url: `${origin}/`, host: 'vercel', production: true }), /only opens on this computer/);
+  await assert.rejects(mutate(project, 'release', { url: `${origin}/`, host: 'vercel' }), /only opens on this computer/);
+  const preview = await mutate(project, 'release', { url: `${origin}/`, host: 'vercel', production: false });
+  assert.equal(preview.stage, 'verified', 'a preview is not a released site'); assert.equal(readState(project).release.production, false);
+  assert.equal(readState(project).release.url, `${origin}/`); assert.equal(readState(project).release.buildFingerprint, readStatus(project).validity.buildFingerprint);
 });

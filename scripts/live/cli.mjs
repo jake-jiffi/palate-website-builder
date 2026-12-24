@@ -8,12 +8,14 @@ import { allowedArtefact, emptyTarget, stagingDirectory, activate, createCheckpo
 import { detect, readBudget, summary, consent, quote, generate, record } from './media.mjs';
 import { checkSystem } from './system.mjs';
 import { seoCheck, factsCheck, tasteEvidence, probeRelease } from './gates.mjs';
+import { audit } from './audit/index.mjs';
 
 const runtimeRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 function options(args) {
   const parsed = { command: args.shift() || 'status' };
   if (parsed.command === '--help') return { command: 'help' };
   if (['checkpoint', 'media', 'system', 'seo', 'facts'].includes(parsed.command)) parsed.action = args.shift();
+  if (parsed.command === 'audit' && args[0] && !args[0].startsWith('--')) parsed.action = args.shift();
   while (args.length) {
     const flag = args.shift();
     if (!['--project', '--input', '--expect', '--op', '--id', '--into', '--check', '--help'].includes(flag)) fail(`Unknown argument: ${flag}`);
@@ -260,6 +262,7 @@ export async function execute(args) {
   if (args.command === 'media') return media(args, input);
   if (args.command === 'system') { if (args.action !== 'check') fail('Use system check.'); return checkSystem(resolveProject(args.project)); }
   if (args.command === 'seo') { if (args.action !== 'check') fail('Use seo check.'); return seoCheck(resolveProject(args.project)); }
+  if (args.command === 'audit') { if (args.action && !['preview', 'details'].includes(args.action)) fail('Use audit, audit details or audit preview.'); return audit(resolveProject(args.project), { preview: args.action === 'preview', details: args.action === 'details' }); }
   if (args.command === 'facts') { if (args.action !== 'check') fail('Use facts check.'); return factsCheck(resolveProject(args.project)); }
   if (args.command === 'status') return { ok: true, ...readStatus(resolveProject(args.project)) };
   if (args.command === 'verify' && args.check) {
@@ -272,7 +275,7 @@ export async function execute(args) {
   if (args.command === 'init') return initialise(args, input, digest);
   const project = resolveProject(args.project);
   readState(project); // Unknown schemas never create even a lock artefact.
-  const receipt = args.command === 'release' ? await probeRelease(input) : null;
+  const receipt = args.command === 'release' ? await probeRelease(input, resolveProject(args.project)) : null;
   const release = await acquireLock(project);
   try {
     const state = readState(project);
@@ -311,7 +314,7 @@ export async function execute(args) {
       if (!status.validity.verificationCurrent) fail('Release needs a current passing verification of the selected source and build. Run verify, then deploy that build.', 'NOT_VERIFIED');
       const verification = [...state.verification].reverse().find(record => record.result === 'passed' && record.sourceFingerprint === status.validity.sourceFingerprint && record.buildFingerprint === status.validity.buildFingerprint);
       state.release = { ...receipt, at: new Date().toISOString(), decisionId: state.selection.decisionId, verificationId: verification.id, sourceFingerprint: status.validity.sourceFingerprint, buildFingerprint: status.validity.buildFingerprint };
-      state.stage = 'released'; details.release = state.release;
+      state.stage = receipt.production ? 'released' : 'verified'; details.release = state.release;
     } else if (args.action === 'create') details.checkpoint = createCheckpoint(project, state);
     else if (args.action === 'restore') {
       if (!args.into) fail('checkpoint restore needs --into <empty directory>.');
@@ -355,10 +358,11 @@ Facts evidence is .palate/evidence/facts.json: {"claims":[{"page":"/about/","quo
 Taste evidence is local-grade.json from grade-local.mjs: passed only when its ladder reads comparable or better with no flattery risk. A ladder that could not run is recorded with "unjudged":"<reason>".
 node scripts/palate.mjs system check    type and colour from src/styles/system.css only, after a direction is chosen (references/site-system.md)
 node scripts/palate.mjs seo check       gate-seo over dist: sitemap, robots, canonicals, structured data, llms.txt
+node scripts/palate.mjs audit           the whole finished site, in plain words; "audit details" lists every page and the name an exception needs. seo check runs it too
 node scripts/palate.mjs facts check     gate-facts over dist, plus the claims in .palate/evidence/facts.json
 node scripts/palate.mjs verify --check is read-only and refuses stale source/build evidence.
 release input, after deploying the verified build: {"url":"https://example.com/","host":"vercel","production":true}
-node scripts/palate.mjs release --input FILE --expect REV --op ID   needs current verification; checks the URL answers
+node scripts/palate.mjs release --input FILE --expect REV --op ID   needs current verification; opens the live site and refuses one that hides from search or names another address. "production":false records a preview
 
 node scripts/palate.mjs checkpoint create --expect REV --op ID
 node scripts/palate.mjs checkpoint restore --id HASH --into /absolute/empty-target --expect REV --op ID
@@ -376,7 +380,7 @@ node scripts/palate.mjs media generate --input FILE --op ID
 node scripts/palate.mjs media record --input FILE --op ID      {"model":"...","credits":15,"purpose":"...","file":"src/..."}
 node scripts/palate.mjs media status
 `); return; }
-    const result = await execute(args); process.stdout.write(`${JSON.stringify(result)}\n`);
+    const result = await execute(args); process.stdout.write(args.command === 'audit' ? `${result.output}\n` : `${JSON.stringify(result)}\n`);
     if (result.verification?.result === 'failed' || result.ok === false) process.exitCode = 1;
   } catch (error) { process.stderr.write(`${JSON.stringify({ ok: false, code: error.code || 'ERROR', message: error.message })}\n`); process.exitCode = 1; }
 }

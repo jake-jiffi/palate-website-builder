@@ -1,0 +1,176 @@
+// The parts of the site audit and the starter that need no install: how pages, robots.txt, sitemaps
+// and safety settings are read, what counts as the real site, what an exception can excuse, what a
+// release will accept, and what the visitor counter sends. audit-fixtures.test.mjs builds real sites.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { readPage, samePage, readSite } from '../live/audit/site.mjs';
+import { questions, check } from '../live/audit/checks.mjs';
+import { allowed, readSitemap, policyAllows, everyPageHeaders } from '../live/audit/rules.mjs';
+import { audit, EXCEPTIONS } from '../live/audit/index.mjs';
+import { WORDS } from '../live/audit/words.mjs';
+import { probeRelease, factsCheck } from '../live/gates.mjs';
+import { environment } from '../../templates/live-astro-project/src/launch/environment.mjs';
+import { createMeasurement } from '../../templates/live-astro-project/src/launch/measurement.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url)), template = path.join(here, '../../templates/live-astro-project');
+const base = fs.realpathSync(os.tmpdir());
+/** The one-page fixture as a project the audit can read, without an install. */
+function finished(t) {
+  const project = fs.mkdtempSync(path.join(base, 'palate-audit-')); t.after(() => fs.rmSync(project, { recursive: true, force: true }));
+  for (const name of ['src/pages', 'src/redirects.json', 'vercel.json']) fs.cpSync(path.join(template, name), path.join(project, name), { recursive: true });
+  fs.copyFileSync(path.join(here, 'fixtures/live-site/site.ts'), path.join(project, 'src/site.ts'));
+  fs.cpSync(path.join(here, 'fixtures/live-dist'), path.join(project, 'dist'), { recursive: true });
+  return project;
+}
+const edit = (project, name, change) => { const file = path.join(project, name); fs.writeFileSync(file, change(fs.readFileSync(file, 'utf8'))); };
+const codes = result => result.findings.map(item => item.code);
+
+test('the finished fixture passes, and every finding has all three sentences', async t => {
+  const result = await audit(finished(t)); assert.equal(result.ok, true, result.output);
+  for (const [code, words] of Object.entries(WORDS)) for (const part of ['wrong', 'why', 'fix']) assert.ok(words[part].length > 10, `${code} ${part}`);
+  // The person has never opened a terminal, so none of the words of the trade reach them.
+  const said = Object.values(WORDS).flatMap(words => [words.wrong, words.why, words.fix]).join(' ');
+  assert.doesNotMatch(said, /\b(?:canonical|robots\.txt|sitemap|noindex|schema|json|csp|token|gate|exit|dist|html|css|url|meta|h1|viewport|lazy)\b/i);
+  assert.doesNotMatch(said, /—/);
+});
+test('a check that breaks or finds nothing to read never passes', async t => {
+  const crash = finished(t); fs.chmodSync(path.join(crash, 'dist/index.html'), 0); const stopped = await audit(crash); fs.chmodSync(path.join(crash, 'dist/index.html'), 0o644);
+  assert.deepEqual(codes(stopped), ['check_stopped']); assert.equal(stopped.ok, false);
+  const none = finished(t); fs.rmSync(path.join(none, 'dist'), { recursive: true }); assert.deepEqual(codes(await audit(none)), ['no_build']);
+});
+test('a page is read the way a browser reads it', () => {
+  const page = readPage(`<!doctype html><html lang=en><head><title>A &amp; B</title><script type="application/ld+json">{"@type":"Thing","name":"</p><a href='/fake'>x < y"}</script>
+    <script>document.write('<a href="/made-up">no</a><h1>no</h1>')</script><style>a::after{content:"<h1>"}</style></head>
+    <body><!-- <a href="/old">gone</a> --><main><h1 title="a > b">One</h1><p>First<p>Second<ul><li>x<li>y</ul><a href='/real'>Go</a><a href=/bare>Bare</a><br/><img src="/a.jpg" alt=""><template><a href="/later">t</a></template><p hidden>secret</p><svg><title>Icon</title><path d="M0"/></svg></main></body></html>`, '/x/');
+  assert.deepEqual(page.title, ['A & B']); assert.equal(page.jsonLd[0].value.name, "</p><a href='/fake'>x < y"); assert.equal(page.of('h1').length, 1); assert.equal(page.of('p').length, 3); assert.equal(page.of('li').length, 2);
+  assert.deepEqual(page.of('a').filter(a => a.parent.tag !== 'template').map(a => a.attrs.href), ['/real', '/bare']);
+  assert.match(page.mainText, /^One First Second/); assert.doesNotMatch(page.mainText, /secret|Icon/);
+  for (const broken of ['', '<', '<div', '</div></div>', '<a href="', '<script>', '<p '.repeat(50)]) assert.doesNotThrow(() => readPage(broken, '/'));
+});
+test('an address is the same page with or without its last slash, and nothing looser than that', () => {
+  assert.deepEqual(['/page', '/page/', '/page/index.html', '/page.html', '/page/?a=1#b', '//page'].map(samePage), Array(6).fill('/page'));
+  assert.equal(samePage('/'), '/'); assert.equal(samePage('/index.html'), '/'); assert.notEqual(samePage('/pages'), samePage('/page')); assert.notEqual(samePage('/Page'), samePage('/page'));
+});
+test('slash-only differences pass both ways round; a real mismatch never does', async t => {
+  for (const [from, to] of [['example/"', 'example/index.html"']]) { const project = finished(t); edit(project, 'dist/index.html', html => html.replace(`rel="canonical" href="https://www.harbourdrainco.${from}`, `rel="canonical" href="https://www.harbourdrainco.${to}`)); assert.equal((await audit(project)).ok, true); }
+  const inner = finished(t), html = fs.readFileSync(path.join(inner, 'dist/index.html'), 'utf8');
+  const about = slash => html.replaceAll('href="https://www.harbourdrainco.example/"', `href="https://www.harbourdrainco.example/about${slash}"`).replaceAll('content="https://www.harbourdrainco.example/"', `content="https://www.harbourdrainco.example/about${slash}"`);
+  for (const [file, slash] of [['about/index.html', ''], ['about.html', '/'], ['about.html', '']]) {
+    fs.rmSync(path.join(inner, 'dist/about'), { recursive: true, force: true }); fs.rmSync(path.join(inner, 'dist/about.html'), { force: true }); fs.mkdirSync(path.join(inner, 'dist/about'), { recursive: true });
+    fs.writeFileSync(path.join(inner, 'dist', file), about(slash)); fs.writeFileSync(path.join(inner, 'dist/sitemap-0.xml'), `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://www.harbourdrainco.example/</loc></url><url><loc>https://www.harbourdrainco.example/about${slash ? '' : '/'}</loc></url></urlset>`);
+    const found = codes(await audit(inner)); for (const code of ['canonical_differs', 'not_in_sitemap', 'sitemap_not_in_export', 'sharing_url_mismatch']) assert.ok(!found.includes(code), `${file} ${slash}: ${code}`);
+  }
+  fs.writeFileSync(path.join(inner, 'dist/about.html'), html); assert.ok(codes(await audit(inner)).includes('canonical_differs'));
+});
+test('robots.txt is read as Google reads it', () => {
+  const closed = 'User-agent: *\nDisallow: /\n';
+  assert.equal(allowed(closed, 'Googlebot', '/'), false); assert.equal(allowed('User-agent: GPTBot\nDisallow: /', 'Googlebot', '/'), true); assert.equal(allowed(`${closed}\nUser-agent: Googlebot\nAllow: /`, 'Googlebot', '/x'), true);
+  assert.equal(allowed('User-agent: *\nDisallow: /a\nAllow: /a/b', 'Bingbot', '/a/b/c'), true); assert.equal(allowed('User-agent: *\nDisallow: /*.pdf$', 'Bingbot', '/x.pdf'), false); assert.equal(allowed('User-agent: *\nDisallow: /*.pdf$', 'Bingbot', '/x.pdf?a'), true);
+  assert.equal(allowed('User-agent: *\nDisallow:', 'Bingbot', '/'), true); assert.equal(allowed('\uFEFFuser-agent:*\ndisallow:/ # all', 'Bingbot', '/'), false); assert.equal(allowed('User-agent: A\nUser-agent: Googlebot\nDisallow: /', 'Googlebot', '/'), false);
+});
+test('a sitemap that is cut short, forged or empty is not read as a sitemap', () => {
+  const good = '<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://a.example/?a=1&amp;b=2</loc></url></urlset>';
+  assert.deepEqual(readSitemap(good).addresses, ['https://a.example/?a=1&b=2']);
+  for (const bad of [good.slice(0, 120), '<!DOCTYPE x [<!ENTITY a "b">]>' + good, '', '<html></html>', '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></urlset>']) assert.equal(readSitemap(bad).broken, true);
+});
+test('the shipped safety settings are the same on every host and allow what the starter uses', () => {
+  const [file, vercel] = everyPageHeaders({ headersFile: fs.readFileSync(path.join(template, 'public/_headers'), 'utf8'), vercel: JSON.parse(fs.readFileSync(path.join(template, 'vercel.json'), 'utf8')) });
+  assert.deepEqual(file, vercel); const policy = file['content-security-policy'], own = 'https://site.example';
+  assert.equal(policyAllows(policy, 'script-src', 'https://www.googletagmanager.com/gtag/js', own), true); assert.equal(policyAllows(policy, 'script-src', '/a.js', own), true);
+  assert.equal(policyAllows(policy, 'connect-src', 'https://region1.google-analytics.com/g/collect', own), true); assert.equal(policyAllows(policy, 'script-src', 'https://cdn.example/x.js', own), false); assert.equal(policyAllows(policy, 'form-action', 'https://forms.example', own), false);
+  assert.equal(policyAllows(policy, 'script-src', 'https://evil-www.googletagmanager.com.example/x', own), false);
+});
+test('only real questions need an answer', () => {
+  const of = body => questions(readPage(`<main>${body}</main>`, '/')).map(item => [item.question, Boolean(item.answer)]);
+  assert.deepEqual(of('<h2>Ready to start?</h2><a href="/">Go</a>'), []); assert.deepEqual(of('<h2>Where do you work?</h2><p>In Newcastle only.</p>'), [['Where do you work?', true]]);
+  assert.deepEqual(of('<h3><button>Do you quote?</button></h3><div><div><p>Yes, every time.</p></div></div>'), [['Do you quote?', true]]);
+  assert.deepEqual(of('<dl><dt>How much is it?</dt><dd>From $180 a visit.</dd><dt>When can you come?</dt></dl>'), [['How much is it?', true], ['When can you come?', false]]);
+  assert.deepEqual(of('<h2>What is it?</h2><a href="/">Find out more here</a>'), [['What is it?', false]]);
+});
+test('an exception covers one finding on one page, needs a reason, and ends', async t => {
+  const project = finished(t), now = Date.parse('2026-12-25T00:00:00Z'), save = items => { fs.mkdirSync(path.join(project, '.palate'), { recursive: true }); fs.writeFileSync(path.join(project, EXCEPTIONS), JSON.stringify({ exceptions: items })); };
+  edit(project, 'dist/index.html', html => html.replace('</main>', '<img src="/icon.png" alt="Our mark"></main>'));
+  const good = { check: 'dimensions_review', page: '/', reason: 'The mark is sized in the stylesheet.', expires: '2027-01-31' };
+  assert.deepEqual(codes(await audit(project, { now })), ['dimensions_review']);
+  save([good]); const excused = await audit(project, { now }); assert.equal(excused.ok, true, excused.output); assert.match(excused.output, /until 2027-01-31[\s\S]*sized in the stylesheet/);
+  assert.equal((await audit(project, { now: Date.parse('2027-01-31T20:00:00Z') })).ok, true, 'it lasts through its last day'); assert.deepEqual(codes(await audit(project, { now: Date.parse('2027-02-01T00:00:00Z') })), ['dimensions_review', 'exception_expired']);
+  for (const [change, code] of [[{ page: '/about/' }, null], [{ page: 'site' }, null], [{ page: undefined }, 'exception_invalid'], [{ check: 'nonsense' }, 'exception_invalid'], [{ reason: '' }, 'exception_invalid'], [{ expires: '2027-13-45' }, 'exception_invalid'], [{ expires: '2029-01-01' }, 'exception_invalid'], [{ check: 'hidden_from_search' }, 'exception_refused']]) {
+    save([{ ...good, ...change }]); const found = codes(await audit(project, { now })); assert.ok(found.includes('dimensions_review'), JSON.stringify(change)); if (code) assert.ok(found.includes(code), JSON.stringify(change));
+  }
+  save([null]); assert.ok(codes(await audit(project, { now })).includes('exception_invalid'));
+  for (const code of ['hidden_from_search', 'local_address', 'address_unknown', 'no_build', 'stale_build', 'secret_published', 'schema_not_on_page']) assert.equal(WORDS[code].never, true, code);
+});
+test('the build is the real site unless the host says otherwise, and never without an address', () => {
+  const url = 'https://www.harbourdrainco.example', name = (env, recorded = url) => environment(env, recorded).name;
+  assert.equal(name({}), 'production', 'an ordinary build on any server is the real site'); assert.equal(name({}, ''), 'unknown');
+  assert.equal(name({ VERCEL_ENV: 'preview' }), 'preview'); assert.equal(name({ VERCEL_ENV: 'preview', SITE_ENV: 'production' }), 'preview'); assert.equal(name({ VERCEL_ENV: 'production' }), 'production');
+  assert.equal(name({ NETLIFY: 'true', CONTEXT: 'branch-deploy' }), 'preview'); assert.equal(name({ NETLIFY: 'true', CONTEXT: 'production' }), 'production'); assert.equal(name({ CF_PAGES: '1', CF_PAGES_BRANCH: 'main' }), 'production'); assert.equal(name({ CF_PAGES: '1', CF_PAGES_BRANCH: 'x' }), 'preview'); assert.equal(name({ WORKERS_CI: '1', WORKERS_CI_BRANCH: 'main' }), 'production'); assert.equal(name({ CF_PAGES: '1', CF_PAGES_BRANCH: 'live', SITE_ENV: 'production' }), 'production');
+  assert.equal(environment({ VERCEL_PROJECT_PRODUCTION_URL: 'shop.vercel.app', VERCEL_ENV: 'production' }, '').url, 'https://shop.vercel.app'); assert.equal(environment({ NETLIFY: 'true', CONTEXT: 'production', URL: 'https://a.netlify.app' }, '').url, 'https://a.netlify.app'); assert.equal(environment({ SITE_URL: 'https://b.example/path' }, url).url, 'https://b.example');
+  for (const bad of ['http://localhost:4321', 'https://localhost', 'http://harbourdrainco.example', 'https://127.0.0.1', 'https://192.168.1.4', 'https://site.local', 'harbourdrainco.example', 'https://u:p@a.example', '{{DOMAIN}}']) { const here = environment({}, bad); assert.equal(here.url, null, bad); assert.equal(here.name, 'unknown', bad); assert.ok(here.problem, bad); }
+  for (const env of [{ SITE_ENV: 'production' }, { VERCEL_ENV: 'production' }, { NETLIFY: 'true', CONTEXT: 'production' }, { CF_PAGES: '1', CF_PAGES_BRANCH: 'main' }]) { const here = environment(env, ''); assert.equal(here.mustBeProduction, true); assert.ok(here.problem); }
+});
+test('a release is refused when the live copy hides, names another address, or the site is not ready', async t => {
+  const project = finished(t), at = 'https://www.harbourdrainco.example', dist = name => fs.readFileSync(path.join(project, 'dist', name), 'utf8');
+  const host = (changes = {}) => async address => {
+    const url = new URL(address), name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1), change = changes[name] || {}, file = path.join(project, 'dist', name);
+    const answer = new Response(change.body ?? (fs.existsSync(file) ? dist(name) : 'no'), { status: change.status ?? (change.body !== undefined || fs.existsSync(file) ? 200 : 404), headers: change.headers });
+    Object.defineProperty(answer, 'url', { value: change.url || url.href }); return answer;
+  };
+  const release = (changes, input = {}) => probeRelease({ url: `${at}/`, host: 'own server', ...input }, project, host(changes));
+  assert.equal((await release()).production, true); assert.equal((await release({}, { production: true })).status, 200);
+  await assert.rejects(release({ 'robots.txt': { body: 'User-agent: *\nDisallow: /\n' } }), /telling Google to stay away/);
+  await assert.rejects(release({ 'index.html': { body: dist('index.html').replace('<head>', '<head><meta name="robots" content="noindex">') } }), /telling Google to stay away/);
+  await assert.rejects(release({ 'index.html': { headers: { 'X-Robots-Tag': 'noindex' } } }), /telling Google to stay away/);
+  await assert.rejects(release({ 'index.html': { body: dist('index.html').replaceAll(at, 'http://localhost:4321') } }), /its pages say the site is at http:\/\/localhost:4321/);
+  await assert.rejects(release({ 'index.html': { url: 'https://drains.host.example/' } }), /live site is at https:\/\/drains\.host\.example/);
+  await assert.rejects(release({ 'robots.txt': { status: 404 } }), /no instructions for search engines/); await assert.rejects(release({ 'sitemap-0.xml': { body: '<html>' } }), /can't be read/);
+  const more = { 'sitemap-0.xml': { body: dist('sitemap-0.xml').replace('</urlset>', `<url><loc>${at}/prices</loc></url></urlset>`) } };
+  await assert.rejects(release({ ...more, prices: { body: dist('index.html'), headers: { 'X-Robots-Tag': 'none' } } }), /telling Google to stay away/); await release({ ...more, prices: { body: dist('index.html') } });
+  await assert.rejects(release({}, { url: 'https://localhost/' }), /only opens on this computer/); await assert.rejects(release({}, { url: 'http://www.harbourdrainco.example/' }), /https/);
+  await assert.rejects(release({}, { production: false }), /preview invites search engines in/); assert.equal((await release({ 'robots.txt': { body: 'User-agent: *\nDisallow: /\n' } }, { production: false })).production, false);
+  edit(project, 'dist/robots.txt', () => 'User-agent: *\nDisallow: /\n'); await assert.rejects(release({ 'robots.txt': { body: 'User-agent: *\nAllow: /\n' } }), /isn't ready to go live[\s\S]*stay away/);
+});
+test('"nothing to check" is refused on a site that states figures', async t => {
+  const project = finished(t); fs.writeFileSync(path.join(project, 'package.json'), '{}'); fs.mkdirSync(path.join(project, '.palate/evidence'), { recursive: true });
+  const claims = value => { fs.writeFileSync(path.join(project, '.palate/evidence/facts.json'), JSON.stringify(value)); return factsCheck(project); };
+  assert.equal(claims({ claims: [], noClaims: 'One page with no figures.' }).ok, true);
+  edit(project, 'dist/index.html', html => html.replace('</main>', '<p>Trusted since 1998 by 400+ customers, from $180.</p></main>'));
+  const result = claims({ claims: [], noClaims: 'Nothing to check.' }); assert.equal(result.ok, false); assert.match(result.problems.join(), /\$180/);
+});
+test('the search check says no to a build that hides or names localhost', t => {
+  const project = finished(t), run = () => spawnSync(process.execPath, [path.join(here, '../gate-seo.mjs'), project], { encoding: 'utf8' });
+  fs.copyFileSync(path.join(template, 'src/pages/robots.txt.ts'), path.join(project, 'src/pages/robots.txt.ts')); assert.equal(run().status, 0, run().stderr);
+  edit(project, 'dist/robots.txt', () => 'User-agent: *\nDisallow: /\n'); assert.match(run().stderr, /hides the whole site/); assert.equal(run().status, 1);
+  for (const name of ['index.html', 'sitemap-0.xml', 'sitemap-index.xml', 'robots.txt', 'llms.txt']) edit(project, `dist/${name}`, text => text.replaceAll('https://www.harbourdrainco.example', 'http://localhost:4321')); assert.match(run().stderr, /names localhost/); assert.equal(run().status, 1);
+});
+
+function visitor(origin = 'https://site.example') {
+  const loaded = []; const w = { location: { origin, protocol: new URL(origin).protocol, pathname: '/contact/', search: '?email=a@b.example' }, document: { title: 'Secret title', createElement: () => ({}), head: { append: item => loaded.push(item.src) } } };
+  return { w, loaded };
+}
+const sent = w => JSON.stringify([w.dataLayer?.map(item => [...(item.length === undefined ? [item] : item)]), w.fbq?.queue]);
+test('visitor counting does nothing with no ID, on another address, or with a wrong ID', () => {
+  for (const config of [{}, null, { ga4Id: '', metaPixelId: '', gtmId: '' }, { ga4Id: 'UA-1' }, { metaPixelId: 'abc' }, { gtmId: 'GTM-A', ga4Id: 'G-A' }]) { const { w, loaded } = visitor(); const m = createMeasurement(config && { ...config, origin: 'https://site.example' }, w); m.allow(); m.lead(); assert.equal(m.stop(), false); assert.deepEqual(loaded, []); assert.equal(w.dataLayer, undefined); assert.equal(w.fbq, undefined); }
+  for (const origin of ['https://preview.example', 'http://site.example']) { const { w, loaded } = visitor(origin); createMeasurement({ ga4Id: 'G-TEST1', origin: 'https://site.example' }, w).allow(); assert.deepEqual(loaded, []); }
+});
+test('nothing is sent before a yes or after a no, and nothing private ever', () => {
+  for (const config of [{ ga4Id: 'G-TEST1', metaPixelId: '123456' }, { gtmId: 'GTM-TEST1' }]) {
+    const { w, loaded } = visitor(), m = createMeasurement({ ...config, origin: 'https://site.example' }, w);
+    m.lead(); assert.equal(m.stop(), false); assert.deepEqual(loaded, []); assert.equal(w.dataLayer, undefined);
+    m.allow(); m.allow(); assert.equal(loaded.length, config.gtmId ? 1 : 2); const before = sent(w); assert.doesNotMatch(before, /email|Secret/); assert.equal(before.match(/"(?:site_)?page_view"/g).length, 1);
+    m.lead(); m.lead(); assert.equal(sent(w).split(/generate_lead/).length - 1, 1);
+    assert.equal(m.stop(), true); const after = sent(w); m.lead(); m.allow(); assert.equal(sent(w), after); assert.equal(m.stop(), false);
+  }
+  const { w, loaded } = visitor(); w.dataLayer = []; createMeasurement({ ga4Id: 'G-TEST1', origin: 'https://site.example' }, w).allow(); assert.deepEqual(loaded, [], 'a tag already on the page is left alone');
+});
+test('the starter pins clean versions and ships what every site needs', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(template, 'package.json'))), lock = JSON.parse(fs.readFileSync(path.join(template, 'package-lock.json')));
+  for (const [name, version] of Object.entries({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.overrides })) { assert.match(version, /^\d+\.\d+\.\d+$/, `${name} is pinned`); assert.equal(lock.packages[`node_modules/${name}`]?.version, version, `${name} in the lockfile`); }
+  for (const name of ['src/pages/404.astro', 'public/_headers', 'vercel.json', 'src/redirects.json', 'src/launch/Measurement.astro']) assert.ok(fs.existsSync(path.join(template, name)), name);
+  assert.match(pkg.scripts.deploy, /palate\.mjs audit && vercel deploy --prod/);
+});

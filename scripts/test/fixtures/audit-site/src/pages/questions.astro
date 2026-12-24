@@ -1,0 +1,13 @@
+---
+import Page from '../components/Page.astro';
+import { faq } from '../launch/schema';
+const items = [
+  { question: 'How much does a blocked drain cost?', answer: 'From $180. We tell you the price before we start.' },
+  { question: 'Where do you work?', answer: 'Newcastle and Lake Macquarie.' },
+  { question: 'When are you open?', answer: 'Every day from 6am to 8pm.' },
+];
+---
+<Page title="Questions about blocked drains | Harbour Drain Co" description="What it costs, where we work and when we are open." jsonLd={faq(items)}>
+  <h1>Questions people ask us</h1>
+  {items.map(item => <details><summary>{item.question}</summary><p>{item.answer}</p></details>)}
+</Page>

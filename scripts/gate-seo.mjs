@@ -571,7 +571,11 @@ function ldNodes(v, out = []) {
   return out;
 }
 const ldTypes = (n) => (Array.isArray(n["@type"]) ? n["@type"] : [n["@type"]]).map(String);
-const isOrgNode = (n) => ldTypes(n).some((t) => ORG_TYPES.has(t));
+// schema.org has some 150 kinds of LocalBusiness (Plumber, Dentist, Bakery) and the closest one is the
+// right one to use. A named node with its own phone or address, of a type that is never a business
+// itself, is one of them.
+const NEVER_ORG = new Set(["Person", "Place", "Event", "Product", "Service", "WebSite", "WebPage", "ContactPoint", "JobPosting", "Offer", "Review", ...ARTICLE_TYPES]);
+const isOrgNode = (n) => ldTypes(n).some((t) => ORG_TYPES.has(t) || (!NEVER_ORG.has(t) && n.name && (n.telephone || n.address)));
 
 /**
  * The structured data on one page. `kind` is "home", "post" or "page".
@@ -631,6 +635,8 @@ for (const f of htmlFiles) {
   const route = routeOfHtml(f);
   if (NEVER_INDEXED.has(route)) continue;
   const html = read(f) || "";
+  // A page that only forwards an old address names the new one, which is what it is for.
+  if (/<meta[^>]+http-equiv=["']refresh["']/i.test(html)) continue;
   readJsonLd(html, route);
   const m = html.match(/<link[^>]+rel=["']canonical["'][^>]*>/i);
   if (!m) {
@@ -697,6 +703,27 @@ if (!robotsSrc && !robotsBuiltFile && !robotsPublic) {
       "domain they do not own, which is duplicate content they cannot see and cannot take down.",
     );
   }
+}
+
+// WHAT WAS BUILT, not what the source could do. The test above asks whether the route is able to
+// block, so a finished site that did block, or that names an address only this computer can open,
+// used to read as clean. Both leave a live site out of search with nothing failing.
+if (robotsBuilt !== null && disallowsEverything(robotsBuilt)) {
+  add(
+    "built robots.txt hides the whole site",
+    `${relative(dir, robotsBuiltFile)} disallows / for every crawler. Publish this build and the site never appears ` +
+    "in search. Build it for production, with the site's real address set.",
+  );
+}
+const LOOPBACK = /^(?:localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])$/i;
+const isLoopback = (u) => { try { return LOOPBACK.test(new URL(u).hostname); } catch { return false; } };
+const localLocs = sitemapLocs.filter((l) => isLoopback(l.loc));
+if (localLocs.length || (siteOrigin && isLoopback(siteOrigin))) {
+  add(
+    "the site names localhost as its address",
+    `${localLocs.length} of ${sitemapLocs.length} sitemap URL(s) are on ${hostOf(localLocs[0]?.loc || siteOrigin)}, which only opens on ` +
+    "this computer. Set the site's real address and build again.",
+  );
 }
 
 // ------------------------------------------------------------------- 6. live pass

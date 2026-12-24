@@ -1,0 +1,4 @@
+{ "exceptions": [
+  { "check": "index_exclusion_review", "page": "/thanks/", "reason": "Shown only after the form is sent.", "expires": "@LATER" },
+  { "check": "no_inbound_in_export", "page": "/thanks/", "reason": "Shown only after the form is sent.", "expires": "@LATER" }
+] }

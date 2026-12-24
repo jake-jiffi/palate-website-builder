@@ -1,0 +1,60 @@
+// node scripts/palate.mjs audit: reads the finished site and says, in plain words, what is wrong
+// with it, why that matters and what happens next. It changes nothing and needs nothing installed.
+import fs from 'node:fs';
+import path from 'node:path';
+import { readSite, samePage } from './site.mjs';
+import { check } from './checks.mjs';
+import { WORDS } from './words.mjs';
+
+const YEAR = 366 * 86400000;
+export const EXCEPTIONS = '.palate/audit-exceptions.json';
+
+/** Recorded exceptions: one finding, on one page (or "site"), with a reason and an end date. */
+function excuse(project, found, now) {
+  let given = [];
+  try { given = JSON.parse(fs.readFileSync(path.join(project, EXCEPTIONS), 'utf8')).exceptions; } catch (error) { if (error.code !== 'ENOENT') return { left: [...found, { code: 'exception_invalid', page: null, detail: 'the list of exceptions could not be read' }], excused: [] }; }
+  if (!Array.isArray(given)) return { left: [...found, { code: 'exception_invalid', page: null, detail: 'the list of exceptions could not be read' }], excused: [] };
+  const extra = [], good = [];
+  for (const item of given) {
+    const words = item && WORDS[item.check], page = item?.page === 'site' ? null : item?.page, where = typeof page === 'string' ? page : null;
+    const end = /^\d{4}-\d{2}-\d{2}$/.test(item?.expires || '') ? Date.parse(`${item.expires}T23:59:59Z`) : NaN;
+    if (!words || (page !== null && !/^\/\S*$/.test(page || '')) || typeof item.reason !== 'string' || item.reason.trim().split(/\s+/).length < 3 || Number.isNaN(end) || end > now + YEAR) extra.push({ code: 'exception_invalid', page: where, detail: words?.wrong || String(item?.check || 'no finding named') });
+    else if (words.never) extra.push({ code: 'exception_refused', page: where, detail: words.wrong });
+    else if (end < now) extra.push({ code: 'exception_expired', page: where, detail: `${words.wrong} The reason was: ${item.reason.trim()} It ran out on ${item.expires}.` });
+    else good.push({ ...item, page });
+  }
+  const covers = finding => good.find(item => item.check === finding.code && (item.page === null ? finding.page === null : finding.page !== null && samePage(item.page) === samePage(finding.page)));
+  const excused = found.filter(covers).map(finding => ({ ...finding, reason: covers(finding).reason.trim(), expires: covers(finding).expires }));
+  return { left: [...found.filter(finding => !covers(finding)), ...extra], excused };
+}
+
+export async function audit(project, { preview = false, now = Date.now(), details = false } = {}) {
+  let result;
+  try {
+    const site = await readSite(project);
+    result = site.missing ? { found: [{ code: site.missing, page: null, detail: '' }], notes: [], pages: 0 } : check(site, { preview });
+  } catch (error) {
+    // A crash is a check that didn't run. It never reads as a pass.
+    result = { found: [{ code: 'check_stopped', page: null, detail: error.message }], notes: [], pages: 0 };
+  }
+  const { left, excused } = excuse(project, result.found, now);
+  const ok = left.length === 0 && result.pages > 0;
+  return { ok, scope: 'audit', pages: result.pages, findings: left, excused, notes: result.notes, output: say({ ...result, left, excused, ok, preview, details }) };
+}
+
+function say({ left, excused, notes, pages, ok, preview, details }) {
+  const lines = [], counted = `${pages} page${pages === 1 ? '' : 's'}`, groups = new Map();
+  for (const finding of left) groups.set(finding.code, [...(groups.get(finding.code) || []), finding]);
+  const order = [...groups].sort(([a], [b]) => Number(Boolean(WORDS[b]?.never)) - Number(Boolean(WORDS[a]?.never)));
+  lines.push(ok ? `Site audit passed. ${counted} checked and nothing to fix.${preview ? ' This preview keeps itself out of search.' : ''}` : `Site audit: ${order.length} thing${order.length === 1 ? '' : 's'} to fix before this site goes live.`);
+  order.forEach(([code, items], index) => {
+    const words = WORDS[code] || { wrong: code, why: '', fix: '' };
+    lines.push('', `${index + 1}. ${words.wrong}`, `   Why it matters: ${words.why}`, `   What happens next: ${words.fix}`);
+    const shown = items.slice(0, details ? items.length : 6).map(item => [item.page === '/' ? 'the home page' : item.page, item.detail].filter(Boolean).join(': ')).filter(Boolean);
+    if (shown.length) lines.push(`   Where: ${shown.join('\n          ')}${items.length > shown.length && !details ? `\n          and ${items.length - shown.length} more` : ''}`);
+    if (details) lines.push(`   Name for an exception: ${code}`);
+  });
+  for (const item of excused) lines.push('', `Left as it is until ${item.expires}: ${WORDS[item.code].wrong}${item.page ? ` (${item.page === '/' ? 'the home page' : item.page})` : ''} Reason: ${item.reason}`);
+  for (const note of notes) lines.push('', note);
+  return lines.join('\n');
+}

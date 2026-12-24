@@ -1,0 +1,407 @@
+// Every check the audit makes on a finished site. Each reports a code from words.mjs, the page it is
+// on (or none for the whole site) and what it saw. Nothing here changes a file.
+import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { all, walk, words, inside } from './html.mjs';
+import { samePage, isLocal, sha } from './site.mjs';
+import { allowed, readSitemap, everyPageHeaders, policyAllows } from './rules.mjs';
+
+const TAGS = [/googletagmanager\.com\/gt(?:ag|m)/i, /\bgtag\s*\(/, /google-analytics\.com/i, /connect\.facebook\.net|\bfbq\s*\(/i, /clarity\.ms\/tag/i, /snap\.licdn\.com/i, /bat\.bing\.com/i, /analytics\.tiktok\.com/i, /static\.hotjar\.com/i, /plausible\.io\/js/i, /cdn\.segment\.com/i];
+const SECRETS = /\bsk_live_\w{8,}|\brk_live_\w{8,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\bghp_\w{30,}|\bxox[bp]-[\w-]{20,}|\bsk-ant-[\w-]{20,}|\bre_[A-Za-z0-9]{8,}_[A-Za-z0-9]{12,}/;
+const PLACEHOLDER = /lorem ipsum|\{\{|\}\}|\bWebsite project\b|The project is ready for design|\[(?:insert|your|add)\b[^\]]*\]|\byour (?:business|company) name\b|\[object Object\]|\bTODO\b|\bTBC\b|\bTBD\b/i;
+const ARTICLE = ['Article', 'BlogPosting', 'NewsArticle', 'TechArticle'], PRODUCT = ['Product', 'ProductGroup'], APP = ['SoftwareApplication', 'WebApplication', 'MobileApplication', 'VideoGame'];
+const NOT_BUSINESS = new Set(['WebSite', 'WebPage', 'BreadcrumbList', 'FAQPage', 'Service', 'ItemList', 'ImageObject', 'VideoObject', 'Person', 'Event', 'Offer', 'Review', 'AboutPage', 'ContactPage', 'CollectionPage', 'HowTo', 'Recipe', 'Question', 'JobPosting', 'Course', 'CreativeWork', 'Place', 'Brand', 'OfferCatalog', 'ItemPage', 'Blog', ...ARTICLE, ...PRODUCT, ...APP]);
+const plain = text => String(text ?? '').toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
+const digits = text => String(text ?? '').replace(/\D/g, '');
+/** The last eight digits, so +61 2 5550 1234 and (02) 5550 1234 match. */
+const phone = text => digits(text).slice(-8);
+const amounts = text => [...String(text).matchAll(/\d[\d,]*(?:\.\d+)?/g)].map(match => Number(match[0].replace(/,/g, '')));
+const count = text => (text.match(/[\p{L}\p{N}][\p{L}\p{N}'’.,$%-]*/gu) || []).length;
+const list = value => [value ?? []].flat();
+const typesOf = node => list(node?.['@type']).filter(type => typeof type === 'string').map(type => type.replace(/^https?:\/\/schema\.org\//, ''));
+
+function* nodes(value) {
+  if (Array.isArray(value)) { for (const item of value) yield* nodes(item); return; }
+  if (!value || typeof value !== 'object') return;
+  if (value['@graph']) yield* nodes(value['@graph']);
+  if (value['@type'] || !value['@graph']) yield value;
+}
+function* deep(value) { if (Array.isArray(value)) for (const item of value) yield* deep(item); else if (value && typeof value === 'object') { yield value; for (const item of Object.values(value)) yield* deep(item); } }
+const noindex = text => { const words = text.toLowerCase().replace(/max-image-preview\s*:\s*none/g, ' ').split(/[\s,;:]+/); return words.includes('noindex') || words.includes('none'); };
+
+export function check(site, { preview = false } = {}) {
+  const found = [], notes = [];
+  const add = (code, page = null, detail = '') => found.push({ code, page: page?.address ?? page, detail: String(detail) });
+  const { facts, pages, keys, has } = site;
+  const business = facts.business || {}, home = keys.get('/');
+  const live = pages.filter(page => !page.lost);
+  const redirects = new Map(site.redirects.map(item => [item.from, item.to]));
+
+  // The site's one address: what the facts say, or what the home page says when they are blank.
+  const originOf = value => { try { const url = new URL(value); return url.origin === 'null' ? null : url.origin; } catch { return null; } };
+  const recorded = originOf(facts.url);
+  const origin = recorded || originOf(home?.rel('canonical')[0]?.attrs.href) || 'https://unknown.invalid';
+  /** A path on this site, or null for somewhere else. */
+  const local = (href, page) => { try { const url = new URL(href.trim(), new URL(page ? page.base || page.address : '/', `${origin}/`)); return url.origin === origin ? url : null; } catch { return null; } };
+  const served = address => site.server.find(route => route.test.test(address));
+  const reachable = url => keys.has(samePage(url.pathname)) || redirects.has(samePage(url.pathname)) || has.has(safeDecode(url.pathname)) || Boolean(served(url.pathname));
+
+  // ---------------------------------------------------------------- did the audit see the site?
+  if (site.stale) add('stale_build', null, site.stale);
+  for (const address of site.unread) add('page_unread', address);
+  if (site.factsProblem) add('facts_unread', null, site.factsProblem);
+  if (!home) add('home_missing');
+  const onDemand = site.server.filter(route => route.page);
+  if (onDemand.length) add('server_pages_unread', null, onDemand.map(route => route.pattern || '/').join(', '));
+
+  // ---------------------------------------------------------------- can search engines see it?
+  const robots = (site.text('/robots.txt') || '').replace(/^\uFEFF/, '');
+  if (!robots.trim()) add('robots_missing_or_unread');
+  else if (/<html/i.test(robots) || !/^(?:user-agent|sitemap)\s*:/im.test(robots)) add('robots_format_review');
+  const blocked = address => ['Googlebot', 'Bingbot'].filter(agent => !allowed(robots, agent, address));
+  const closed = blocked('/').length > 0;
+  const hides = page => ['robots', 'googlebot', 'bingbot'].some(name => noindex(page.meta(name).join(',')));
+  if (preview) { for (const page of pages) if (!noindex(page.meta('robots').join(','))) add('preview_index_review', page); return { found, notes, pages: live.length, origin }; }
+  if (!recorded && !site.factsProblem) add('address_unknown');
+  else if (recorded && (!facts.url.startsWith('https://') || isLocal(new URL(facts.url).hostname))) add('local_address', null, facts.url);
+  if (/^(?:www\.)?example\.(?:com|org|net)$/.test(originOf(facts.url) ? new URL(facts.url).hostname : '')) add('placeholder_left', null, facts.url);
+  if (closed) add('hidden_from_search', null, 'the instructions to search engines say to stay out');
+  if (home && hides(home)) add('hidden_from_search', home, 'the home page asks not to be listed');
+  const secret = live.filter(hides);
+  if (home && live.length > 2 && secret.length * 2 > live.length && !hides(home)) add('hidden_from_search', null, `${secret.length} of ${live.length} pages ask not to be listed`);
+  for (const [name, text] of [['vercel.json', JSON.stringify(site.vercel ?? {})], ['_headers', site.text('/_headers') || '']]) if (/x-robots-tag/i.test(text) && /noindex|\bnone\b/i.test(text.slice(text.search(/x-robots-tag/i)))) add('hidden_from_search', null, `the host settings (${name}) add a "don't list this" instruction`);
+
+  // Any address only this computer can open.
+  const hostIn = text => { for (const [, host] of text.matchAll(/https?:\/\/(\[[\da-f:]+\]|[\w.-]+)/gi)) if (isLocal(host)) return host; return null; };
+  for (const page of pages) {
+    const spots = page.elements.flatMap(item => ['href', 'src', 'action', 'content', 'poster', 'srcset'].map(name => item.attrs[name]).filter(Boolean)).concat(page.jsonLd.map(item => JSON.stringify(item.value ?? '')), page.of('script').filter(item => !item.attrs.src && !/json/.test(item.attrs.type || '')).map(item => item.raw));
+    const host = spots.map(hostIn).find(Boolean); if (host) add('local_address', page, host);
+  }
+  for (const name of site.names.filter(one => /^(?:robots\.txt|llms\.txt|sitemap[^/]*\.xml|[^/]+\.webmanifest)$/i.test(one))) { const host = hostIn(site.text(`/${name}`) || ''); if (host) add('local_address', null, host); }
+  for (const name of site.names.filter(one => /\.m?js$/.test(one))) { const text = site.text(`/${name}`) || ''; if (/https?:\/\/(?:localhost|127\.0\.0\.1):\d+/.test(text)) add('local_address', null, 'a script the pages load'); }
+
+  // ---------------------------------------------------------------- the sitemap
+  const mapped = new Set(), maps = site.names.filter(name => /^sitemap[^/]*\.xml$/i.test(name)).map(name => `/${name}`);
+  const declared = [...robots.matchAll(/^sitemap:\s*(\S+)/gim)].map(match => match[1]);
+  let roots = [];
+  for (const entry of declared) { const url = local(entry); if (url && has.has(url.pathname) && originOf(entry) === origin) roots.push(url.pathname); else add('sitemap_declaration_review', null, entry); }
+  if (!declared.length) { roots = maps.filter(name => ['/sitemap.xml', '/sitemap-index.xml', '/sitemap_index.xml'].includes(name)); if (!roots.length && maps.length) { roots = maps; add('sitemap_entrypoint_review'); } else if (roots.length && !closed && robots.trim()) add('sitemap_declaration_review', null, 'not mentioned'); }
+  if (!roots.length) add('sitemap_missing');
+  const visited = new Set(), pending = [...roots];
+  while (pending.length) {
+    const name = pending.pop(); if (visited.has(name)) continue; visited.add(name);
+    const raw = site.text(name), map = raw ? readSitemap(raw) : { broken: true };
+    if (map.broken) { add('sitemap_parse_review', null, name); continue; }
+    if (map.kind === 'index' && !roots.includes(name)) { add('sitemap_child_unchecked', null, name); continue; }
+    if (!map.namespace || map.addresses.length > 50000) add('sitemap_format_review', null, name);
+    if (map.badEntry) add('sitemap_entry_review', null, name);
+    for (const address of map.addresses) {
+      const url = originOf(address) === origin ? local(address) : null;
+      if (!url) add('sitemap_origin_review', null, address);
+      else if (url.search) add('sitemap_variant_unchecked', null, address);
+      else if (address.length >= 2048 || /[\s#]|%(?![\da-f]{2})/i.test(address)) add('sitemap_location_review', null, address);
+      else if (map.kind === 'urls') { if (redirects.has(samePage(url.pathname))) add('sitemap_redirect', null, url.pathname); else mapped.add(samePage(url.pathname)); }
+      else if (!has.has(url.pathname)) add('sitemap_child_unchecked', null, url.pathname);
+      else pending.push(url.pathname);
+    }
+  }
+  if (roots.length && !mapped.size) add('sitemap_no_usable_urls');
+  for (const name of maps) if (!visited.has(name)) add('sitemap_unreferenced_review', null, name);
+  for (const key of mapped) if (!keys.has(key) && !has.has(key) && !served(key)) add('sitemap_not_in_export', null, key);
+
+  // ---------------------------------------------------------------- each page
+  const groups = { title: new Map(), description: new Map(), canonical: new Map() }, incoming = new Set(), languages = new Map(), shareImages = new Map();
+  const businesses = new Map(), siteTypes = new Set(), everyWord = live.map(page => page.text).join(' ');
+  const exists = (href, page) => { if (/^(?:data|blob|mailto|tel|sms|javascript|about):/i.test(href.trim())) return null; const url = local(href, page); return url ? (reachable(url) ? null : safeDecode(url.pathname)) : null; };
+  for (const page of pages) {
+    const { meta } = page, own = page.rel('canonical').map(item => item.attrs.href || '');
+    for (const [name, values] of [['title', page.title], ['description', meta('description')]]) {
+      if (!values.some(value => value.trim())) add(`${name}_missing`, page);
+      if (values.length > 1) add(`${name}_multiple`, page);
+    }
+    if (!page.lang) add('language_missing', page);
+    if (!meta('viewport').some(Boolean)) add('viewport_missing', page);
+    else if (/user-scalable\s*=\s*(?:no|0)|maximum-scale\s*=\s*(?:0|1(?:\.0*)?)(?:\D|$)/i.test(meta('viewport').join(','))) add('zoom_blocked', page);
+    if (!page.main) add('main_missing', page); else if (!page.mainText) add('main_empty_review', page);
+    const h1 = page.of('h1');
+    if (h1.length !== 1) add('h1_review', page, `${h1.length} main headings`);
+    if (h1.some(item => !page.name(item))) add('h1_empty_review', page);
+    const images = page.of('img').filter(item => !('hidden' in item.attrs));
+    const silent = images.filter(item => !('alt' in item.attrs)); if (silent.length) add('alt_missing', page, `${silent.length} of ${images.length} pictures`);
+    const sizeless = images.filter(item => !(item.attrs.width && item.attrs.height)); if (sizeless.length) add('dimensions_review', page, `${sizeless.length} of ${images.length} pictures`);
+    page.images = images;
+
+    // Duplicate ids, unnamed links and buttons, unlabelled fields.
+    const seen = new Set(), twice = new Set(); for (const item of page.elements) if (item.attrs.id && !inside(item, one => one.tag === 'svg') && item.tag !== 'svg') { if (seen.has(item.attrs.id)) twice.add(item.attrs.id); seen.add(item.attrs.id); }
+    if (twice.size) add('duplicate_id', page, [...twice].slice(0, 5).join(', '));
+    const quiet = page.of('a', 'button').filter(item => (item.tag === 'button' || 'href' in item.attrs) && item.attrs['aria-hidden'] !== 'true' && !('hidden' in item.attrs) && !inside(item, one => one.attrs['aria-hidden'] === 'true' || 'hidden' in one.attrs) && !page.name(item));
+    if (quiet.length) add('link_unnamed', page, `${quiet.length} of them`);
+    const bare = page.of('input', 'select', 'textarea').filter(item => !['hidden', 'submit', 'button', 'reset', 'image'].includes((item.attrs.type || '').toLowerCase()) && !item.attrs['aria-label']?.trim() && !item.attrs['aria-labelledby'] && !item.attrs.title && item.attrs['aria-hidden'] !== 'true' && item.attrs.tabindex !== '-1' && !inside(item, one => one.tag === 'label') && !page.of('label').some(one => one.attrs.for && one.attrs.for === item.attrs.id));
+    if (bare.length) add('input_unlabelled', page, bare.map(item => item.attrs.name || item.attrs.type || item.tag).slice(0, 5).join(', '));
+    if (page.of('iframe').some(item => !item.attrs.title?.trim() && !item.attrs['aria-label'])) add('frame_unnamed', page);
+
+    // Links and files.
+    const links = page.of('a').filter(item => 'href' in item.attrs), missing = new Set(), anchors = new Set();
+    const empty = links.filter(item => /^(?:#|javascript:.*)?$/i.test(item.attrs.href.trim())); if (empty.length) add('link_empty', page, empty.map(item => page.name(item) || 'unnamed').slice(0, 5).join(', '));
+    for (const { attrs: { href } } of links) {
+      if (/^tel:/i.test(href) && digits(href).length < 6) add('contact_link_broken', page, href);
+      if (/^mailto:/i.test(href) && !/^mailto:[^\s@?]+@[^\s@?]+\.[a-z]{2,}/i.test(href)) add('contact_link_broken', page, href);
+      if (/^(?:#|javascript:.*)?$/i.test(href.trim())) continue;
+      const lost = exists(href, page); if (lost) { missing.add(lost); continue; }
+      const url = /^(?:mailto|tel|sms):/i.test(href) ? null : local(href, page); if (!url) continue;
+      const key = samePage(url.pathname); if (key !== page.key) incoming.add(key);
+      const target = keys.get(key), id = safeDecode(url.hash.slice(1)).replace(/:~:.*$/, '');
+      if (id && id !== 'top' && target && !target.byId.has(id) && !target.of('a').some(item => item.attrs.name === id)) anchors.add(`${key === page.key ? '' : key}#${id}`);
+    }
+    if (missing.size) add('link_not_in_export', page, [...missing].sort().slice(0, 8).join(', '));
+    if (anchors.size) add('anchor_missing', page, [...anchors].slice(0, 8).join(', '));
+    const candidates = text => (text || '').split(/,\s+/).map(item => item.trim().split(/\s+/)[0]).filter(Boolean);
+    const styles = page.of('style').map(item => item.raw).concat(page.rel('stylesheet').map(item => { const url = local(item.attrs.href || '', page); return url ? site.text(safeDecode(url.pathname)) || '' : ''; }));
+    const inCss = styles.flatMap(css => [...css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map(match => match[1])).filter(href => !/^(?:data:|#|%23)/.test(href));
+    const assets = page.elements.flatMap(item => [['img', 'script', 'video', 'iframe', 'source', 'audio', 'embed'].includes(item.tag) && item.attrs.src, item.attrs.poster, item.tag === 'link' && /stylesheet|icon|preload|manifest/i.test(item.attrs.rel || '') && item.attrs.href, ...(['img', 'source'].includes(item.tag) ? candidates(item.attrs.srcset) : [])]).filter(Boolean).concat(meta('og:image'), page.of('style').length || page.rel('stylesheet').length ? inCss.filter(href => href.startsWith('/')) : []);
+    const gone = new Set(assets.map(href => exists(href, page)).filter(Boolean)); if (gone.size) add('asset_not_in_export', page, [...gone].sort().slice(0, 8).join(', '));
+    if (assets.concat(inCss).some(href => /^http:\/\//i.test(href) && !isLocal(new URL(href).hostname))) add('mixed_content_review', page);
+    page.assets = assets; page.styles = styles;
+
+    // Sharing.
+    const unshared = ['og:title', 'og:url', 'og:image', 'og:type', 'twitter:card'].filter(name => !meta(name).some(Boolean)); if (unshared.length) add('sharing_missing', page, unshared.join(', '));
+    const icon = page.rel('icon').map(item => item.attrs.href).find(href => href && href !== 'data:,'); if (!icon && !has.has('/favicon.ico')) add('icon_missing', page);
+
+    // One address per page.
+    if (!own[0]?.trim()) add('canonical_missing', page);
+    if (own.length > 1) add('canonical_multiple', page);
+    if (own[0]?.trim() && !page.lost) {
+      const url = (() => { try { return new URL(own[0]); } catch { return null; } })();
+      if (!url || url.protocol !== 'https:' || url.hash || url.username) add('canonical_review', page, own[0]);
+      else if (url.origin !== origin) add('address_mismatch', page, `${url.origin} instead of ${origin}`);
+      else if (samePage(url.pathname) !== page.key || url.search) add('canonical_differs', page, own[0]);
+      if (meta('og:url').some(Boolean) && !meta('og:url').some(value => sameAddress(value, own[0]))) add('sharing_url_mismatch', page);
+    }
+    if (page.lost) continue;
+
+    const mark = ['robots', 'googlebot', 'bingbot'].flatMap(meta).join(',');
+    page.hidden = hides(page);
+    if (page.hidden && page !== home) add('index_exclusion_review', page);
+    if (!closed && blocked(page.address).length) add('crawler_exclusion_review', page, blocked(page.address).join(' and '));
+    if (/\bnosnippet\b|max-snippet\s*:\s*0\b/i.test(mark)) add('snippet_restricted', page);
+    if (/\bnofollow\b/i.test(mark)) add('nofollow_review', page);
+    for (const [name, value] of [['title', page.title[0]], ['description', meta('description')[0]], ['canonical', own[0]]]) { const key = plain(name === 'canonical' && value ? samePage(value) : value); if (key && !page.hidden) groups[name].set(key, [...(groups[name].get(key) || []), page]); }
+    const everything = [page.title[0], meta('description')[0], page.text].join(' \n '), filler = PLACEHOLDER.exec(everything)?.[0] || page.elements.map(item => (item.children?.length === 1 && item.children[0].text !== undefined && !['script', 'style', 'code', 'pre'].includes(item.tag) ? item.children[0].text.trim() : '')).find(text => /^\$?(?:undefined|null|NaN)$/.test(text));
+    if (filler) add('placeholder_left', page, filler);
+
+    const alternates = page.rel('alternate').filter(item => item.attrs.hreflang).map(item => item.attrs.href || '');
+    if (alternates.length) { const set = new Set(alternates.map(href => local(href, page)).filter(Boolean).map(url => samePage(url.pathname))); languages.set(page.key, set); if (!set.has(page.key)) add('hreflang_self_review', page); if (alternates.some(href => !/^https?:\/\//i.test(href))) add('hreflang_absolute_review', page); }
+
+    // The picture a shared link shows.
+    const share = meta('og:image')[0], shareUrl = share && local(share, page);
+    if (share && !/^https:\/\//i.test(share) && !hostIn(share)) add('share_image_relative', page, share);
+    if (shareUrl && has.has(safeDecode(shareUrl.pathname))) {
+      const name = safeDecode(shareUrl.pathname), bytes = site.bytes(name), size = pictureSize(bytes);
+      if (!size) add('share_image_format', page, path.extname(name)); else if (size.width < 1000 || size.height < 500) add('share_image_small', page, `${size.width} by ${size.height}`);
+      if (!page.hidden) { const key = sha(bytes); shareImages.set(key, [...(shareImages.get(key) || []), page]); }
+    }
+
+    schema(page);
+    answers(page);
+    speed(page);
+  }
+
+  for (const [name, map] of Object.entries(groups)) for (const same of map.values()) if (same.length > 1) for (const page of same) add(`duplicate_${name}`, page, same.filter(one => one !== page).map(one => one.address).slice(0, 5).join(', '));
+  for (const same of shareImages.values()) if (same.length > 1) for (const page of same) add('share_image_shared', page, `also on ${same.filter(one => one !== page).map(one => one.address).slice(0, 5).join(', ')}`);
+  for (const [key, others] of languages) { const back = [...others].filter(other => keys.has(other) && !languages.get(other)?.has(key)); if (back.length) add('hreflang_return_review', keys.get(key), back.join(', ')); }
+  for (const page of live) {
+    if (page !== home && !incoming.has(page.key)) add('no_inbound_in_export', page);
+    if (mapped.size && !mapped.has(page.key) && !page.hidden) add('not_in_sitemap', page);
+    if (mapped.has(page.key) && page.hidden) add('excluded_in_sitemap', page);
+  }
+
+  // ---------------------------------------------------------------- structured data
+  function schema(page) {
+    const found = [], broken = page.jsonLd.some(item => item.broken); if (broken) add('jsonld_invalid', page);
+    for (const { value } of page.jsonLd.filter(item => !item.broken)) { const some = [...nodes(value)]; if (!some.length) add('schema_shape_review', page); found.push(...some); }
+    if (!page.jsonLd.length) { if (!page.hidden) add('schema_missing', page); return; }
+    const types = new Set(), absent = new Set();
+    for (const node of found) {
+      const mine = typesOf(node); if (!mine.length) add('schema_shape_review', page);
+      for (const type of mine) { types.add(type); if (!page.hidden) siteTypes.add(type); }
+      for (const [type, fields] of [['Organization', ['name', 'url']], ['LocalBusiness', ['name']], ['Service', ['name', 'provider']], ['Product', ['name']], ['Article', ['headline']], ['SoftwareApplication', ['name']], ['BreadcrumbList', ['itemListElement']], ['FAQPage', ['mainEntity']], ['VideoObject', ['name', 'thumbnailUrl']]])
+        if (mine.includes(type)) for (const field of fields) if (node[field] === undefined || node[field] === '' || (Array.isArray(node[field]) && !node[field].length)) absent.add(`${type} ${field}`);
+      if (mine.includes('Product') && !['offers', 'review', 'aggregateRating'].some(field => node[field])) add('product_eligibility_review', page, node.name || '');
+      if (mine.some(type => !NOT_BUSINESS.has(type)) && node.name) { const name = plain(node.name); businesses.set(name, node.name); page.business = true; }
+      if (typeof node.url === 'string' && /^https?:/.test(node.url) && originOf(node.url) !== origin && !isLocal(new URL(node.url).hostname) && !mine.includes('Person')) add('schema_wrong_address', page, node.url);
+    }
+    if (absent.size) add('schema_fields_review', page, [...absent].join(', '));
+    page.types = types; if (page.hidden) return;
+
+    // The type fits the page.
+    const has = (...names) => names.some(name => types.has(name)), section = page.key.split('/')[1] || '', depth = page.key.split('/').filter(Boolean).length;
+    if (page === home && !page.business) add('schema_home_business', page);
+    if (page !== home && !types.has('BreadcrumbList')) add('schema_breadcrumb_missing', page);
+    if (depth > 1 && /^(?:services?|treatments?|repairs?|classes)$/.test(section) && !has('Service', ...PRODUCT, 'Course', 'Event')) add('schema_service_missing', page);
+    if (depth > 1 && /^(?:products?|shop|store)$/.test(section) && !has(...PRODUCT, 'CollectionPage', 'ItemList')) add('schema_product_missing', page);
+    if (depth > 1 && /^(?:blog|news|articles?|journal|guides?|stories|insights|posts?)$/.test(section) && !has(...ARTICLE, 'CollectionPage', 'HowTo')) add('schema_article_missing', page);
+    const asked = questions(page).filter(item => item.answer);
+    if ((asked.length >= 3 || (asked.length && /(?:^|[/-])(?:faqs?|questions)(?:$|[/-])/.test(page.key))) && !has('FAQPage', 'QAPage')) add('schema_faq_missing', page, `${asked.length} questions answered`);
+
+    // Everything it claims is on the page or in the client's own facts.
+    const said = plain(page.text), numbers = amounts(page.text), invented = new Set();
+    for (const { value } of page.jsonLd.filter(item => !item.broken)) for (const node of deep(value)) {
+      const mine = typesOf(node), claim = (field, ok) => { for (const value of list(node[field])) if (typeof value !== 'object' && String(value).trim() && !ok(value)) invented.add(`${field}: ${String(value).slice(0, 80)}`); };
+      const onPage = value => said.includes(plain(value)), inFacts = (...values) => value => onPage(value) || plain(everyWord).includes(plain(value)) || values.flat().some(fact => plain(fact) === plain(value));
+      const number = value => numbers.includes(Number(String(value).replace(/,/g, ''))) || (Number(value) === 0 && /\bfree\b/.test(said));
+      for (const field of ['price', 'minPrice', 'maxPrice', 'lowPrice', 'highPrice', 'ratingValue', 'reviewCount', 'ratingCount']) claim(field, value => (/price/i.test(field) && !/\d/.test(String(value)) ? onPage(value) : number(value)));
+      claim('telephone', value => phone(value) === phone(business.telephone) || digits(everyWord).includes(phone(value)));
+      claim('email', inFacts(business.email || '')); const place = business.address || {};
+      claim('streetAddress', inFacts(place.street || '')); claim('postalCode', inFacts(place.postcode || '')); claim('addressLocality', inFacts(place.suburb || ''));
+      claim('areaServed', inFacts(business.areas || [])); claim('openingHours', value => list(business.hours).some(hours => plain(hours) === plain(value)));
+      claim('reviewBody', onPage); claim('award', onPage); claim('foundingDate', value => said.includes(String(value).slice(0, 4)));
+      claim('datePublished', value => said.includes(String(value).slice(0, 4)));
+      if (mine.includes('Question')) { claim('name', onPage); for (const reply of list(node.acceptedAnswer)) if (reply?.text && !onPage(String(reply.text).replace(/<[^>]+>/g, ' '))) invented.add(`answer: ${String(reply.text).slice(0, 80)}`); }
+      if (mine.includes('Person')) claim('name', onPage);
+      if (mine.some(type => /^(?:City|State|AdministrativeArea)$/.test(type))) claim('name', inFacts(business.areas || [], place.suburb || '', place.state || ''));
+    }
+    if (invented.size) add('schema_not_on_page', page, [...invented].slice(0, 6).join('; '));
+  }
+  if (businesses.size > 1) add('schema_several_businesses', null, [...businesses.values()].join(', '));
+  const kind = site.state?.profile?.productKind;
+  if (kind === 'service' && !siteTypes.has('Service')) add('schema_service_missing');
+  if (kind === 'commerce' && !PRODUCT.some(type => siteTypes.has(type))) add('schema_product_missing');
+  if (kind === 'saas-marketing' && !APP.some(type => siteTypes.has(type))) add('schema_software_missing');
+
+  // ---------------------------------------------------------------- short answers in plain sight
+  function answers(page) {
+    const none = [], long = [];
+    for (const item of questions(page)) { if (!item.answer) none.push(item.question); else if (count(item.first) > 80) long.push(item.question); }
+    if (none.length) add('question_unanswered', page, none.slice(0, 5).join(' / '));
+    if (long.length) add('answer_too_long', page, long.slice(0, 5).join(' / '));
+  }
+  if (!site.factsProblem && home) {
+    const said = plain(home.text), summary = String(facts.summary || '').trim(), length = count(summary);
+    const place = business.address || {}, places = [...list(business.areas), place.suburb].filter(Boolean), prices = list(business.prices).filter(Boolean);
+    if (!summary) add('answer_missing', home);
+    else {
+      if (!said.includes(plain(summary))) add('answer_not_shown', home, summary);
+      if (length > 60 || length < 6) add('answer_length', home, `${length} words`);
+      const gaps = [[!plain(summary).includes(plain(facts.name)), 'who you are'], [places.length && !places.some(one => plain(summary).includes(plain(one))), 'where you work'], [prices.length && !prices.flatMap(amounts).some(one => amounts(summary).includes(one)), 'what it costs']].filter(([gap]) => gap).map(([, what]) => what);
+      if (gaps.length) add('answer_incomplete', home, gaps.join(', '));
+    }
+    const site_ = plain(everyWord), every = digits(everyWord);
+    const unused = [[business.telephone && !every.includes(phone(business.telephone)), 'phone number'], [business.email && !site_.includes(plain(business.email)) && !live.some(page => page.html.toLowerCase().includes(`mailto:${business.email.toLowerCase()}`)), 'email address'], [place.street && !site_.includes(plain(place.street)), 'street address'], ...list(business.areas).map(area => [!site_.includes(plain(area)), area]), ...prices.map(price => [amounts(price).some(one => !amounts(everyWord).includes(one)), price])].filter(([gap]) => gap).map(([, what]) => what);
+    if (unused.length) add('fact_not_shown', null, unused.join(', '));
+    const hrefs = live.flatMap(page => page.of('a').map(item => item.attrs.href || '')), dialled = hrefs.filter(href => /^tel:/i.test(href)).map(phone), written = hrefs.filter(href => /^mailto:/i.test(href)).map(href => href.slice(7).split('?')[0]);
+    if (dialled.some(number => number !== phone(business.telephone))) add('fact_not_recorded', null, business.telephone ? 'a phone number on the pages is different from the recorded one' : 'phone number');
+    if (written.length && !business.email) add('fact_not_recorded', null, 'email address');
+    if (business.telephone && !dialled.length) add('phone_not_tappable');
+    const blank = [[!business.telephone, 'phone number'], [!business.email, 'email address'], [!places.length, 'the areas you serve'], [!prices.length, 'prices'], [!list(business.hours).length, 'opening hours']].filter(([gap]) => gap).map(([, what]) => what);
+    if (blank.length) notes.push(`Left out because you haven't given them: ${blank.join(', ')}. Nothing was made up to fill the gap.`);
+  }
+
+  // ---------------------------------------------------------------- things every site ships with
+  const lost = pages.find(page => page.key === '/404');
+  if (!lost) add('not_found_missing'); else if (!lost.of('a').some(item => local(item.attrs.href || '', lost)?.pathname === '/')) add('not_found_stranded', lost);
+  const sets = everyPageHeaders({ headersFile: site.text('/_headers'), vercel: site.vercel });
+  if (site.vercel?.unreadable) add('host_settings_unread');
+  const wanted = [['x-content-type-options', value => /nosniff/i.test(value)], ['referrer-policy', value => value && !/^unsafe-url$/i.test(value)], ['strict-transport-security', value => /max-age=[1-9]\d{5,}/.test(value)], ['content-security-policy', value => /default-src/.test(value) && /object-src 'none'/.test(value)], ['permissions-policy', Boolean], ['x-frame-options', value => /^(?:deny|sameorigin)$/i.test(value)]];
+  if (!sets.length) add('headers_missing', null, 'none at all'); else if (site.onVercel && !site.vercel) add('headers_missing', null, 'nothing for Vercel, which is where this site is published');
+  const lacking = new Set(sets.flatMap(set => wanted.filter(([name, ok]) => !ok(set[name] || '')).map(([name]) => name))); if (lacking.size) add('headers_missing', null, [...lacking].join(', '));
+  for (const policy of new Set(sets.map(set => set['content-security-policy']).filter(Boolean))) for (const page of pages) {
+    const stopped = new Set(), test = (directive, href) => { if (href && /^(?:https?:)?\/\//i.test(href) && !policyAllows(policy, directive, href, origin)) stopped.add(new URL(href, origin).hostname); };
+    for (const item of page.elements) { const a = item.attrs; if (item.tag === 'script') test('script-src', a.src); if (item.tag === 'iframe') test('frame-src', a.src); if (item.tag === 'form') test('form-action', a.action); if (item.tag === 'link' && /stylesheet/i.test(a.rel || '')) test('style-src', a.href); if (item.tag === 'img') test('img-src', a.src); if (['video', 'audio'].includes(item.tag)) test('media-src', a.src); }
+    for (const css of page.styles || []) for (const [, href] of css.matchAll(/@import\s+(?:url\()?["']?([^"')\s;]+)/g)) test('style-src', href);
+    for (const text of page.of('script').filter(item => !item.attrs.src).map(item => item.raw).concat(scriptsOf(page).map(name => site.text(name) || ''))) for (const [, href] of text.matchAll(/\bfetch\(\s*["'`](https?:\/\/[^"'`]+)/g)) test('connect-src', href);
+    if (stopped.size) add('policy_blocks_content', page, [...stopped].join(', '));
+  }
+
+  // ---------------------------------------------------------------- old addresses
+  const map = site.map && !site.map.unreadable ? Object.entries(site.map) : [];
+  if (site.map?.unreadable) add('redirects_unread');
+  const moved = new Map(map.map(([from, to]) => [samePage(from), typeof to === 'string' ? to : to?.destination || '']));
+  for (const [from, to] of moved) {
+    const url = local(to);
+    if (keys.has(from) || site.sources.has(from)) add('redirect_shadowed', null, from);
+    if (url && !keys.has(samePage(url.pathname)) && !has.has(url.pathname) && !served(url.pathname)) add('redirect_broken', null, `${from} leads to ${to}`);
+    if (url && moved.has(samePage(url.pathname))) add('redirect_broken', null, `${from} leads to another old address`);
+    const wired = (site.text('/_redirects') || '').split('\n').some(line => samePage(line.trim().split(/\s+/)[0] || '') === from && line.trim()), onVercel = !site.vercel || list(site.vercel.redirects).some(rule => samePage(rule.source || '') === from);
+    if (!keys.has(from) && !site.sources.has(from) && (!wired || !onVercel)) add('redirect_not_wired', null, from);
+  }
+  const platform = String(site.state?.profile?.platform || '');
+  if (platform && !/^(?:unknown|none|new|n\/?a|no website|nothing|greenfield)\b/i.test(platform)) for (const route of site.state.profile.routes || []) {
+    if (route && typeof route === 'object' && /proposed/i.test(route.status || '')) continue;
+    const value = typeof route === 'string' ? route : route?.path || route?.url || route?.value; if (typeof value !== 'string' || !/^(?:https?:\/\/\S+|\/\S*)$/.test(value) || /[*[\]]/.test(value)) continue;
+    const key = samePage(new URL(value, 'https://old.invalid').pathname); if (!keys.has(key) && !moved.has(key) && !has.has(key) && !served(key)) add('old_address_lost', null, key);
+  }
+
+  // ---------------------------------------------------------------- the answer-engine summary
+  const llms = site.text('/llms.txt');
+  if (llms === null) add('llms_missing'); else { const dead = [...llms.matchAll(/\]\(([^)\s]+)\)/g)].map(match => match[1]).filter(href => exists(href, home)); if (dead.length) add('llms_broken', null, dead.slice(0, 5).join(', ')); }
+
+  // ---------------------------------------------------------------- what must never be published
+  const drafts = site.names.filter(name => /^(?:_palate|directions|style-guide|\.palate|src)\/|(?:^|\/)\.env|palate\.project\.json$|\.map$|(?:^|\/)\.git\//.test(name)); if (drafts.length) add('draft_published', null, drafts.slice(0, 5).join(', '));
+  for (const name of site.names.filter(one => /\.(?:html?|m?js|json|txt|css|xml)$/i.test(one))) if (SECRETS.test(site.text(`/${name}`) || '')) add('secret_published', null, name);
+  const ids = facts.measurement || {};
+  if ((ids.gtmId && (ids.ga4Id || ids.metaPixelId)) || (ids.ga4Id && !/^G-[A-Z0-9]+$/.test(ids.ga4Id)) || (ids.metaPixelId && !/^[1-9]\d+$/.test(ids.metaPixelId)) || (ids.gtmId && !/^GTM-[A-Z0-9]+$/.test(ids.gtmId))) add('measurement_id_wrong');
+  for (const page of pages) if (page.of('script', 'noscript', 'iframe', 'img').some(item => { const text = `${item.attrs.src || ''} ${item.raw || ''}`; return !/privacy-choice/.test(text) && !/json/.test(item.attrs.type || '') && TAGS.some(tag => tag.test(text)); })) add('tracking_without_consent', page);
+
+  // ---------------------------------------------------------------- speed
+  function scriptsOf(page) {
+    const seen = new Set(), queue = page.of('script').map(item => item.attrs.src).concat(page.rel('modulepreload').map(item => item.attrs.href)).filter(Boolean).map(href => local(href, page)?.pathname).filter(Boolean);
+    for (const item of page.of('script').filter(one => !one.attrs.src && one.attrs.type === 'module')) for (const [, href] of item.raw.matchAll(/(?:from|import)\s*["']([^"']+)["']/g)) { const url = local(href, page); if (url) queue.push(url.pathname); }
+    while (queue.length) { const name = queue.pop(); if (seen.has(name) || !has.has(name)) continue; seen.add(name); for (const [, href] of (site.text(name) || '').matchAll(/(?:from|import)\s*["'](\.{0,2}\/[^"']+)["']/g)) queue.push(new URL(href, `https://x${name}`).pathname); }
+    return [...seen];
+  }
+  function speed(page) {
+    const main = page.main || page.tree, size = href => { const url = href && local(href, page), name = url && safeDecode(url.pathname); return name && has.has(name) ? site.size(name) : 0; };
+    const heading = page.of('h2')[0]?.at ?? Infinity, first = all(main, 'img').find(item => item.at < heading && !(Number(item.attrs.width) < 300));
+    if (first && /^lazy$/i.test(first.attrs.loading || '')) add('hero_lazy', page);
+    const heavy = page.images.filter(item => { const set = (item.attrs.srcset || '').split(/,\s+/).map(part => part.trim().split(/\s+/)).filter(([, w]) => w && parseInt(w) <= 1280).map(([href]) => href); return Math.max(0, ...(set.length ? set : [item.attrs.src]).map(size)) > 400_000; });
+    if (heavy.length) add('image_heavy', page, heavy.map(item => path.basename(item.attrs.src || '').split('?')[0]).slice(0, 5).join(', '));
+    const video = page.of('video').filter(item => 'autoplay' in item.attrs), weight = item => Math.max(size(item.attrs.src), ...all(item, 'source').map(one => size(one.attrs.src)), 0);
+    if (video.some(item => weight(item) > 5_000_000 || !item.attrs.poster)) add('video_heavy', page);
+    const script = scriptsOf(page).reduce((sum, name) => sum + gzipSync(site.bytes(name)).length, 0) + page.of('script').filter(item => !item.attrs.src && !/json/.test(item.attrs.type || '')).reduce((sum, item) => sum + gzipSync(item.raw).length, 0);
+    if (script > 250_000) add('script_heavy', page, `${Math.round(script / 1000)} KB`);
+    if (gzipSync(page.html).length > 150_000) add('page_heavy', page, `${Math.round(gzipSync(page.html).length / 1000)} KB`);
+    const faces = page.styles.flatMap(css => [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map(match => match[1])), odd = new Set(), slow = new Set(); let fonts = 0; const counted = new Set();
+    for (const face of faces) {
+      const files = [...face.matchAll(/url\(\s*["']?([^"')]+)/g)].map(match => match[1]), name = /font-family\s*:\s*["']?([^"';]+)/.exec(face)?.[1] || 'a font';
+      if (files.length && !files.some(href => /\.woff2(?:$|[?#])|^data:[^,]*woff2/i.test(href)) && !/woff2/.test(face)) odd.add(name);
+      if (files.length && !/font-display\s*:\s*(?:swap|fallback|optional)/i.test(face)) slow.add(name);
+      if (!/unicode-range/.test(face)) for (const href of files) { const url = local(href, page); if (url && !counted.has(url.pathname)) { counted.add(url.pathname); fonts += size(href); } }
+    }
+    if (odd.size) add('font_format', page, [...odd].join(', ')); if (slow.size) add('font_display', page, [...slow].join(', ')); if (fonts > 300_000) add('fonts_heavy', page, `${Math.round(fonts / 1000)} KB`);
+    if (page.rel('stylesheet').some(item => /fonts\.(?:googleapis|gstatic)|use\.typekit|fonts\.bunny/i.test(item.attrs.href || '')) || page.styles.some(css => /@import[^;]*(?:fonts\.googleapis|typekit)/i.test(css))) add('font_outside', page);
+  }
+  return { found, notes, pages: live.length, origin };
+}
+
+const safeDecode = value => { try { return decodeURIComponent(value); } catch { return value; } };
+const sameAddress = (a, b) => { try { const [x, y] = [new URL(a), new URL(b)]; return x.origin === y.origin && samePage(x.pathname) === samePage(y.pathname) && x.search === y.search; } catch { return a === b; } };
+/** Real questions a visitor asks, with what follows each one. "Ready to start?" is an invitation, not a question. */
+export function questions(page) {
+  const out = [], body = page.main || page.tree, order = [...walk(body)];
+  const asks = text => /^(?:who|what|where|when|why|how|which|do|does|can|is|are|will|should|could)\b.*\?$/i.test(text.trim());
+  for (const item of order) {
+    if (!/^(?:h[1-6]|summary|dt)$/.test(item.tag) || !asks(words(item)) || (/^h[1-6]$/.test(item.tag) && inside(item, one => one.tag === 'summary'))) continue;
+    let first = '', text = '';
+    if (item.tag === 'summary') { const rest = item.parent.children.filter(child => child !== item && child.tag); text = rest.map(child => words({ children: [child] })).join(' ').trim(); first = rest.flatMap(child => [child, ...walk(child)]).find(child => ['p', 'li'].includes(child.tag)); first = first ? words(first) : text; }
+    else {
+      // Everything up to the next heading or question, wherever it sits in the page.
+      const end = [...walk(item)].at(-1) || item, from = order.indexOf(end) + 1;
+      for (const next of order.slice(from)) { if (/^(?:h[1-6]|summary|dt)$/.test(next.tag)) break; if (!['p', 'li', 'dd', 'td', 'blockquote'].includes(next.tag) || inside(next, one => 'hidden' in one.attrs) || 'hidden' in next.attrs || inside(next, one => ['p', 'li', 'dd'].includes(one.tag) && order.indexOf(one) >= from)) continue; const said = words(next); if (!said) continue; first ||= said; text += ` ${said}`; }
+      if (!text) { const next = item.parent.children.slice(item.parent.children.indexOf(item) + 1).find(child => child.tag); if (next && !/^(?:h[1-6]|dt|a|button|form|nav|details)$/.test(next.tag)) { text = words({ children: [next] }); first = text; } }
+    }
+    out.push({ question: words(item), answer: count(text) >= 2 ? text.trim() : '', first });
+  }
+  return out;
+}
+/** Width and height from the file itself. */
+function pictureSize(b) {
+  if (b.length > 24 && b.toString('latin1', 1, 4) === 'PNG') return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') {
+    const kind = b.toString('latin1', 12, 16);
+    if (kind === 'VP8X') return { width: 1 + b.readUIntLE(24, 3), height: 1 + b.readUIntLE(27, 3) };
+    if (kind === 'VP8 ') return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
+    if (kind === 'VP8L') { const bits = b.readUInt32LE(21); return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 }; }
+  }
+  if (b[0] === 0xff && b[1] === 0xd8) for (let i = 2; i < b.length - 9;) { if (b[i] !== 0xff) { i++; continue; } const marker = b[i + 1]; if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) }; i += 2 + b.readUInt16BE(i + 2); }
+  return null;
+}

@@ -1,0 +1,12 @@
+---
+import '../styles/system.css';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { site } from '../site';
+const { ...page } = Astro.props;
+const phone = site.business.telephone;
+---
+<BaseLayout {...page as any}>
+  <header><nav aria-label="Main"><a href="/">Home</a><a href="/services/">Services</a><a href="/guides/">Guides</a><a href="/questions/">Questions</a><a href="/about/">About</a><a href="/contact/">Contact</a></nav></header>
+  <main id="main"><slot /></main>
+  <footer><p>{site.name}. Call <a href={`tel:${phone.replaceAll(' ', '')}`}>{phone}</a> or email <a href={`mailto:${site.business.email}`}>{site.business.email}</a>.</p></footer>
+</BaseLayout>

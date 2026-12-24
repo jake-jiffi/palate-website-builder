@@ -43,7 +43,7 @@ export function discardStaging(staging) {
 }
 export function createCheckpoint(project, state = readState(project)) {
   const names = new Set([...sourceFiles(project), MARKER, ...listFiles(confined(project, '.palate/runtime'), '.palate/runtime')]);
-  for (const name of ['README.md', 'AGENTS.md', '.gitignore']) if (fs.existsSync(confined(project, name))) names.add(name);
+  for (const name of ['README.md', 'AGENTS.md', '.gitignore', 'vercel.json', '.palate/audit-exceptions.json']) if (fs.existsSync(confined(project, name))) names.add(name);
   for (const name of state.profile?.artefacts || []) names.add(allowedArtefact(name));
   for (const direction of state.directions) for (const proof of [direction.thumbnail, ...(direction.proofs || [])].filter(Boolean)) names.add(allowedArtefact(proof.path));
   for (const verification of state.verification) for (const check of verification.checks) if (check.path) names.add(allowedArtefact(check.path));
