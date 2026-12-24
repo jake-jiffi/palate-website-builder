@@ -19,7 +19,7 @@ export const OPTION_STILLS = 2; // per design option, before a direction is chos
 const DEFAULT_ESTIMATE = { image: 20, video: 80, model: 40 }; // used only when a quote carries no number
 // Which model serves which need lives in data, so a better model is a table edit, not a doctrine change.
 export const ROUTES = JSON.parse(fs.readFileSync(fileURLToPath(new URL('./media-models.json', import.meta.url)), 'utf8'));
-const VIDEO_MODEL = /seedance|kling|veo|hailuo|minimax|wan|sora|omni|video|runway|luma|pika|hunyuan/i;
+const VIDEO_MODEL = /seedance|kling(?!_image|_omni_image)|veo|hailuo|minimax(?!_h3_image)|wan\d|sora|omni_flash|video|runway|luma|pika/i;
 const BUDGET = '.palate/media/budget.json';
 const DESTINATIONS = ['src/', 'public/', '.palate/media/'];
 const EXTENSIONS = { image: /\.(?:png|jpe?g|webp)$/i, video: /\.(?:mp4|webm|mov)$/i, model: /\.(?:glb|gltf)$/i };
@@ -112,7 +112,9 @@ export async function consent(project, input, op) {
   const tier = TIERS[input.decision];
   if (!tier) fail(`Consent decision must be one of: ${Object.keys(TIERS).join(', ')}.`);
   // Half the live balance at most, so one site cannot empty the account the person uses elsewhere.
-  const balance = input.decision === 'declined' ? null : detect(project).cli.credits ?? null;
+  // Without the CLI, the balance is the one the connector gave.
+  const told = Number.isFinite(input.balance) && input.balance >= 0 ? input.balance : null;
+  const balance = input.decision === 'declined' ? null : detect(project).cli.credits ?? told;
   const cap = balance === null ? tier.cap : Math.min(tier.cap, Math.floor(balance / 2));
   const release = await acquireLock(project);
   try {
@@ -239,6 +241,30 @@ export function quote(project, input) {
   return { ok: true, model: routed.chosen.model, estimate: routed.chosen.estimate, skipped: routed.skipped, ...summary(readBudget(project)) };
 }
 
+// Holds the money for one job before it is sent, under the lock, so jobs priced side by side cannot pass the cap together.
+async function reserve(project, op, job) {
+  const { kind, stage, direction, dest, estimate } = job;
+  const release = await acquireLock(project);
+  try {
+    const budget = readBudget(project);
+    const previous = budget.entries.find(item => item.op === op);
+    if (previous) fail(`Operation ${op} was already ${previous.status}. Use a new --op; a reservation left by a crash is settled with \`media record\`.`, 'OPERATION_CONFLICT');
+    if (budget.entries.some(item => item.dest === dest && item.status !== 'failed')) fail(`${dest} is already claimed by another generation.`);
+    const agreed = budget.consent;
+    if (!agreed) fail('Nobody has agreed to Higgsfield spend on this site. Ask once, then record it with `media consent`.', 'MEDIA_NO_CONSENT');
+    if (!agreed.kinds.includes(kind)) fail(agreed.decision === 'declined' ? 'The person declined generated media for this site.' : `The agreed budget covers ${agreed.kinds.join(' and ') || 'nothing'}, not ${kind}.`, 'MEDIA_DECLINED');
+    if (stage === 'option' && budget.entries.filter(item => item.direction === direction && item.stage === 'option' && item.status !== 'failed').length >= OPTION_STILLS) fail(`Option ${direction} already has ${OPTION_STILLS} generated stills. Compose with those.`, 'MEDIA_STAGE');
+    // Re-checked under the lock: a job priced alongside this one may have reserved the room since.
+    const remaining = agreed.cap - spent(budget);
+    if (estimate > remaining) fail(`This costs about ${estimate} credits and ${Math.max(0, remaining)} of the agreed ${agreed.cap} remain. Use a cheaper model or tier, or ask whether to raise the cap.`, 'MEDIA_BUDGET');
+    const entry = { id: crypto.randomUUID(), op, status: 'reserved', ...job, need: job.need ?? null, purpose: job.purpose.trim(), credits: 0, at: new Date().toISOString() };
+    budget.entries.push(entry);
+    fs.mkdirSync(path.dirname(confined(project, BUDGET)), { recursive: true });
+    atomicJson(confined(project, BUDGET), budget);
+    return entry;
+  } finally { release(); }
+}
+
 export async function generate(project, input, op) {
   requireOp(op);
   // A retried operation returns its receipt, or recovers its submitted job, before anything is spent.
@@ -260,26 +286,7 @@ export async function generate(project, input, op) {
   const { need, kind, override, stage } = job;
   const { model, estimate } = chosen;
 
-  const release = await acquireLock(project);
-  let entry;
-  try {
-    const budget = readBudget(project);
-    const previous = budget.entries.find(item => item.op === op);
-    if (previous?.status === 'done') return { ok: true, replayed: true, entry: previous, ...summary(budget) };
-    if (previous) fail(`Operation ${op} was already ${previous.status}. Use a new --op; a reservation left by a crash is settled with \`media record\`.`, 'OPERATION_CONFLICT');
-    if (budget.entries.some(item => item.dest === dest && item.status !== 'failed')) fail(`${dest} is already claimed by another generation.`);
-    const agreed = budget.consent;
-    if (!agreed) fail('Nobody has agreed to Higgsfield spend on this site. Ask once, then record it with `media consent`.', 'MEDIA_NO_CONSENT');
-    if (!agreed.kinds.includes(kind)) fail(agreed.decision === 'declined' ? 'The person declined generated media for this site.' : `The agreed budget covers ${agreed.kinds.join(' and ') || 'nothing'}, not ${kind}.`, 'MEDIA_DECLINED');
-    if (stage === 'option' && budget.entries.filter(item => item.direction === direction && item.stage === 'option' && item.status !== 'failed').length >= OPTION_STILLS) fail(`Option ${direction} already has ${OPTION_STILLS} generated stills. Compose with those.`, 'MEDIA_STAGE');
-    // Re-checked under the lock: a job priced alongside this one may have reserved the room since.
-    const remaining = agreed.cap - spent(budget);
-    if (estimate > remaining) fail(`This costs about ${estimate} credits and ${Math.max(0, remaining)} of the agreed ${agreed.cap} remain. Use a cheaper model or tier, or ask whether to raise the cap.`, 'MEDIA_BUDGET');
-    entry = { id: crypto.randomUUID(), op, status: 'reserved', kind, need: need ?? null, override, model, args: chosen.args, skipped, purpose: purpose.trim(), stage, direction, dest, estimate, estimateSource: chosen.estimateSource, credits: 0, at: new Date().toISOString() };
-    budget.entries.push(entry);
-    fs.mkdirSync(path.dirname(confined(project, BUDGET)), { recursive: true });
-    atomicJson(confined(project, BUDGET), budget);
-  } finally { release(); }
+  const entry = await reserve(project, op, { need, kind, override, stage, purpose, direction, dest, skipped, model, args: chosen.args, estimate, estimateSource: chosen.estimateSource });
 
   // Submit without waiting and keep the job id: a dropped wait must never lose a job that is charged.
   // `create --json` prints an array of job ids. Output that cannot be read is reconciled against the
@@ -362,12 +369,75 @@ async function finish(project, bin, op, jobId, file, dest, estimate, kind) {
   }
 }
 
-// For work done outside the wrapper (the Higgsfield MCP) or a reservation left by a crash.
+// The Higgsfield connector: the same needs, table and cap for people without the CLI. This side works
+// out the job and holds the money; Claude calls the connector's tools; `record` settles the charge.
+// Anything not known to be free needs a held job, so a paid tool added tomorrow is refused, not missed.
+const CONNECTOR_FREE = /^(?:estimate_|get_|list_|show_(?!characters)|search_|find_|models_|jobs?_|media_(?:upload|confirm|import)|balance$|transactions$|workspace_(?:credits|usage)$|select_workspace$)/;
+const TOOLS = { image: ['estimate_image_cost', 'generate_image'], video: ['estimate_video_cost', 'generate_video'], model: ['generate_3d', 'generate_3d'] };
+const MEDIA_FLAGS = { '--start-image': 'start_image', '--end-image': 'end_image', '--image-references': 'image_references', '--image': 'image_references' };
+function connectorCall({ model, args }, kind) {
+  const params = { model }, medias = [];
+  for (let index = 0; index < args.length; index += 2) {
+    const flag = args[index], value = args[index + 1];
+    if (!flag?.startsWith('--') || value === undefined) fail('For the connector, give args as pairs: a flag, then its value.');
+    if (MEDIA_FLAGS[flag]) medias.push({ role: MEDIA_FLAGS[flag], value });
+    else params[flag.slice(2)] = value === 'true' ? true : value === 'false' ? false : /^\d+$/.test(value) ? Number(value) : value;
+  }
+  if (medias.length) params.medias = medias;
+  if (model === 'image_background_remover') return { tool: 'remove_background', price: null, params: { media_id: medias[0]?.value, media_type: 'image' }, medias };
+  return { tool: TOOLS[kind][1], price: TOOLS[kind][0], params, medias, asked: kind === 'model' ? { ...params, get_cost: true } : params };
+}
+/**
+ * Without `quoted`: the job to price, free. With `quoted` (what the connector said it costs): holds that
+ * much of the cap and hands back the one call to make. `skip` lists models the connector turned down.
+ */
+export async function connector(project, input, op) {
+  const job = resolve(project, input), skip = Array.isArray(input.skip) ? input.skip : [];
+  const agreed = readBudget(project).consent;
+  if (!agreed) fail('Nobody has agreed to Higgsfield spend on this site. Ask once, then record it with `media consent`.', 'MEDIA_NO_CONSENT');
+  const candidate = job.candidates.find(item => !skip.includes(item.model)) || fail('No listed model is left for this. Continue without it.', 'MEDIA_UNAVAILABLE');
+  const args = [...candidate.args, ...job.args], call = connectorCall({ model: candidate.model, args }, job.kind);
+  const uploads = call.medias.filter(item => !/^[0-9a-f-]{36}$/i.test(item.value)).map(item => item.value);
+  if (uploads.length) return { ok: true, model: candidate.model, uploads, next: 'Upload these first with media_upload and media_confirm, then run this again with each media id in place of its path.' };
+  if (input.quoted === undefined) return { ok: true, model: candidate.model, price: call.price && { tool: call.price, params: call.asked }, next: `${call.price ? 'Price it with that tool' : 'This one has no price tool and costs 1 credit'}, then run this again with "quoted": <credits>. If the connector doesn't have the model, add it to "skip".`, ...summary(readBudget(project)) };
+  const estimate = Number(input.quoted);
+  if (!Number.isFinite(estimate) || estimate < 0) fail('quoted is the number of credits the connector gave.');
+  requireOp(op);
+  const { purpose, direction = null, dest } = input;
+  if (typeof purpose !== 'string' || !purpose.trim() || purpose.length > 300) fail('Generation needs a short purpose saying where the media is used.');
+  destination(project, typeof dest === 'string' ? dest : '', job.stage, direction, job.kind);
+  await reserve(project, op, { need: job.need, kind: job.kind, override: job.override, stage: job.stage, purpose, direction, dest, skipped: skip.map(model => ({ model, reason: 'the connector turned it down' })), model: candidate.model, args, estimate, estimateSource: 'higgsfield', via: 'connector', tool: call.tool });
+  return { ok: true, call: { tool: call.tool, params: call.params }, next: 'Make that one call, wait for it, then run media record with this same --op and {"credits": <charged>, "url": "<result url>"}. If it was refused before it started, record 0 credits.', ...summary(readBudget(project)) };
+}
+/** For the spend guard: null lets a connector call through, a sentence stops it. One held job, one call. */
+export function connectorRefusal(project, toolName, toolInput) {
+  const action = String(toolName).split('__').pop(), asked = toolInput?.params;
+  // generate_3d is the one paid tool that can price itself. On the others get_cost means nothing.
+  if (CONNECTOR_FREE.test(action) || (action === 'generate_3d' && asked?.get_cost === true)) return null;
+  const agreed = readBudget(project).consent;
+  if (!agreed) return 'Nobody has agreed to spend Higgsfield credits on this site yet. Ask once, then record the answer with `media consent`.';
+  if (agreed.decision === 'declined') return 'The person said no to generated media for this site. Build without it.';
+  const how = 'Run `media connector` for this job first: it checks the agreed limit and gives you the exact call to make.';
+  if (toolInput?.requests || asked?.count > 1 || asked?.batch_size > 1) return `Make one at a time, so each one is counted. ${how}`;
+  const held = readBudget(project).entries.filter(item => item.via === 'connector' && item.status === 'reserved' && item.tool === action && (action === 'remove_background' || item.model === asked?.model));
+  if (!held.length) return how;
+  const calls = confined(project, '.palate/media/calls'); fs.mkdirSync(calls, { recursive: true });
+  for (const item of held) { try { fs.closeSync(fs.openSync(path.join(calls, item.id), 'wx')); return null; } catch (error) { if (error.code !== 'EEXIST') throw error; } }
+  return 'That job has already been sent once. Record its result with `media record`, or 0 credits if it never started, before making another.';
+}
+
+// Settles a connector job, work done outside the wrapper, or a reservation left by a crash.
 export async function record(project, input, op) {
   requireOp(op);
   const amount = Number(input?.credits);
   if (!Number.isFinite(amount) || amount < 0) fail('record needs the credits the generation actually cost.');
   if (input.file !== undefined) { normalPath(input.file); if (!fs.existsSync(confined(project, input.file))) fail(`${input.file} does not exist.`); }
+  if (input.url !== undefined) {
+    const held = readBudget(project).entries.find(item => item.op === op && item.status === 'reserved' && item.via === 'connector') || fail('A url is only for a job started with `media connector`, with the same --op.');
+    const file = confined(project, held.dest);
+    if (!fs.existsSync(file)) await download(input.url, file);
+    input = { ...input, file: held.dest };
+  }
   const release = await acquireLock(project);
   try {
     const budget = readBudget(project);
@@ -375,7 +445,9 @@ export async function record(project, input, op) {
     const file = input.file ? { file: input.file, sha256: sha256(fs.readFileSync(confined(project, input.file))) } : {};
     const pending = budget.entries.find(item => item.op === op);
     if (pending && pending.status !== 'reserved') fail(`Operation ${op} is already ${pending.status}.`, 'OPERATION_CONFLICT');
-    if (pending) Object.assign(pending, { status: 'recorded', credits: amount, ...file, settledAt: new Date().toISOString() });
+    // A connector call that was refused before it started costs nothing and frees its file name.
+    if (pending && pending.via === 'connector' && amount === 0 && !input.file) Object.assign(pending, { status: 'failed', submitted: false, error: 'Not started', settledAt: new Date().toISOString() });
+    else if (pending) Object.assign(pending, { status: 'recorded', credits: amount, ...file, settledAt: new Date().toISOString() });
     else {
       if (typeof input.purpose !== 'string' || !input.purpose.trim() || typeof input.model !== 'string') fail('record needs model and purpose.');
       budget.entries.push({ id: crypto.randomUUID(), op, status: 'recorded', kind: input.kind === 'video' ? 'video' : 'image', model: input.model, purpose: input.purpose.trim(), stage: readState(project).selection ? 'site' : 'option', direction: input.direction || null, credits: amount, estimate: amount, via: input.via || 'mcp', ...file, at: new Date().toISOString() });

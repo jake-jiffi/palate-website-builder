@@ -5,15 +5,17 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { SCHEMA, RUNTIME_VERSION, MARKER, sha256, stable, json, fail, noSymlinks, confined, listFiles, atomicJson, resolveProject, readState, validateState, fingerprint, buildFingerprint, readStatus, acquireLock } from './project.mjs';
 import { allowedArtefact, emptyTarget, stagingDirectory, activate, createCheckpoint, restoreCheckpoint, discardStaging } from './checkpoint.mjs';
-import { detect, readBudget, summary, consent, quote, generate, record } from './media.mjs';
+import { detect, readBudget, summary, consent, quote, generate, record, connector } from './media.mjs';
 import { checkSystem } from './system.mjs';
 import { seoCheck, factsCheck, tasteEvidence, probeRelease } from './gates.mjs';
+import { palette } from './palette/index.mjs';
+import { motionCheck } from './motion/check.mjs';
 
 const runtimeRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 function options(args) {
   const parsed = { command: args.shift() || 'status' };
   if (parsed.command === '--help') return { command: 'help' };
-  if (['checkpoint', 'media', 'system', 'seo', 'facts'].includes(parsed.command)) parsed.action = args.shift();
+  if (['checkpoint', 'media', 'system', 'seo', 'facts', 'motion'].includes(parsed.command)) parsed.action = args.shift();
   while (args.length) {
     const flag = args.shift();
     if (!['--project', '--input', '--expect', '--op', '--id', '--into', '--check', '--help'].includes(flag)) fail(`Unknown argument: ${flag}`);
@@ -252,8 +254,9 @@ async function media(args, input) {
   if (args.action === 'consent') return consent(project, input, args.op);
   if (args.action === 'quote') return quote(project, input);
   if (args.action === 'generate') return generate(project, input, args.op);
+  if (args.action === 'connector') return connector(project, input, args.op);
   if (args.action === 'record') return record(project, input, args.op);
-  fail('Use media detect, status, consent, quote, generate or record.');
+  fail('Use media detect, status, consent, quote, generate, connector or record.');
 }
 export async function execute(args) {
   const input = args.input ? json(noSymlinks(path.resolve(args.input))) : {};
@@ -261,6 +264,8 @@ export async function execute(args) {
   if (args.command === 'system') { if (args.action !== 'check') fail('Use system check.'); return checkSystem(resolveProject(args.project)); }
   if (args.command === 'seo') { if (args.action !== 'check') fail('Use seo check.'); return seoCheck(resolveProject(args.project)); }
   if (args.command === 'facts') { if (args.action !== 'check') fail('Use facts check.'); return factsCheck(resolveProject(args.project)); }
+  if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return motionCheck(resolveProject(args.project)); }
+  if (args.command === 'palette') return palette(resolveProject(args.project), input);
   if (args.command === 'status') return { ok: true, ...readStatus(resolveProject(args.project)) };
   if (args.command === 'verify' && args.check) {
     const status = readStatus(resolveProject(args.project));
@@ -356,6 +361,8 @@ Taste evidence is local-grade.json from grade-local.mjs: passed only when its la
 node scripts/palate.mjs system check    type and colour from src/styles/system.css only, after a direction is chosen (references/site-system.md)
 node scripts/palate.mjs seo check       gate-seo over dist: sitemap, robots, canonicals, structured data, llms.txt
 node scripts/palate.mjs facts check     gate-facts over dist, plus the claims in .palate/evidence/facts.json
+node scripts/palate.mjs palette --input FILE   colours to choose from, as pages: {"brand":["#00B2A9"]} or "photo":"src/shop.jpg" or "word":"waratah" or "subject":[{"name":"hammer felt","hex":"#C81E3A"}] or nothing; plus "name", "line", "action", "items", "object" (a cut-out), "count", "seed"
+node scripts/palate.mjs motion check           measures the built site in a real browser: the signature moment, touch, less movement, hidden words, half-finished stops, slow phones, jumps
 node scripts/palate.mjs verify --check is read-only and refuses stale source/build evidence.
 release input, after deploying the verified build: {"url":"https://example.com/","host":"vercel","production":true}
 node scripts/palate.mjs release --input FILE --expect REV --op ID   needs current verification; checks the URL answers
@@ -373,7 +380,8 @@ node scripts/palate.mjs media quote --input FILE              free: which model 
 node scripts/palate.mjs media generate --input FILE --op ID
   {"need":"still","args":["--prompt","...","--aspect_ratio","16:9"],"purpose":"Opening scene","direction":"a","dest":"src/directions/a/media/opening.png"}
   Needs and their models: scripts/live/media-models.json. Later film legs add "chain":"<first leg op>".
-node scripts/palate.mjs media record --input FILE --op ID      {"model":"...","credits":15,"purpose":"...","file":"src/..."}
+node scripts/palate.mjs media connector --input FILE --op ID   the same input for the Higgsfield connector: what to price, then ("quoted":N) the one call to make
+node scripts/palate.mjs media record --input FILE --op ID      {"credits":2,"url":"https://..."} for a connector job, or {"model":"...","credits":15,"purpose":"...","file":"src/..."}
 node scripts/palate.mjs media status
 `); return; }
     const result = await execute(args); process.stdout.write(`${JSON.stringify(result)}\n`);

@@ -1,82 +1,99 @@
 {
-  "schema": 1,
-  "reviewed": "2026-09-25",
-  "about": "Which Higgsfield model serves each need, best first. The runtime takes the first candidate whose schema accepts the need's required inputs, whose price quote accepts the actual job, and whose price fits the remaining cap. Reorder or add candidates here when a better model ships; the doctrine names needs, never models. Candidate args are the model-specific flags; the job supplies only the shared flags in jobFlags.",
+  "schema": 2,
+  "reviewed": "2026-12-25",
+  "about": "Which Higgsfield model serves each need, best first, chosen by eye from real renders of the same prompt; `why` says what was seen. The runtime takes the first candidate that is in the live catalogue, accepts the need's inputs, prices this exact job and fits the cap. Candidate args are the model's own flags; the job supplies only the shared flags in jobFlags. The same table drives the Higgsfield connector, whose model names and media roles match. scripts/check-media-models.mjs fails when this review is over 90 days old.",
   "jobFlags": ["--prompt", "--start-image", "--end-image", "--image", "--image-references", "--duration", "--aspect_ratio"],
   "needs": {
     "still": {
       "kind": "image",
-      "use": "An illustrative scene, world, texture or atmosphere image with no text.",
+      "use": "A photograph, scene, texture or atmosphere, with no text in it.",
+      "why": "GPT Image 2.6 gave the most ordinary skin and correct hands of seven models. Nano Banana 3 is close, a third of the price and a little smooth. Nano Banana Pro drew a third hand, FLUX 3.1 over-sharpens skin, and Seedream 5.5 pressed the number 2048 into a tile.",
       "requires": ["prompt"],
       "candidates": [
-        { "model": "gpt_image_2", "args": ["--quality", "high", "--resolution", "2k"] },
-        { "model": "gpt_image_2_5", "args": ["--quality", "high", "--resolution", "2k"] },
-        { "model": "nano_banana_pro", "args": ["--resolution", "2k"] }
+        { "model": "gpt_image_2_6", "args": ["--quality", "high", "--resolution", "2k"] },
+        { "model": "nano_banana_3", "args": ["--resolution", "2k"] },
+        { "model": "gpt_image_2_5", "args": ["--quality", "high", "--variant", "sunburst", "--resolution", "2k"] }
       ]
     },
     "still-matched": {
       "kind": "image",
-      "use": "A still that must match approved reference images, so a set reads as one world.",
+      "use": "A still that must match approved pictures, so a set reads as one place on one day.",
+      "why": "Given one picture, both kept the same person, apron, bench and window light in a new shot. GPT Image 2.6 also kept the tub at the edge of the frame.",
       "requires": ["prompt", "image_references"],
       "candidates": [
-        { "model": "nano_banana_pro", "args": ["--resolution", "2k"] },
-        { "model": "gpt_image_2_5", "args": ["--quality", "high", "--resolution", "2k"] },
-        { "model": "gpt_image_2", "args": ["--quality", "high", "--resolution", "2k"] }
+        { "model": "gpt_image_2_6", "args": ["--quality", "high", "--resolution", "2k"] },
+        { "model": "nano_banana_3", "args": ["--resolution", "2k"] }
       ]
     },
     "cutout": {
       "kind": "image",
-      "use": "An illustrative still with its background removed, to float over the page.",
-      "requires": ["image_references"],
+      "use": "An object on nothing, to float over the page or behind a word.",
+      "why": "GPT Image 2.6 and Nano Banana 3 both return clean transparency from the prompt, edges and all, so there is no second job to take a background out. Seedream 5.5 accepted the setting and returned a grey studio.",
+      "requires": ["prompt", "background"],
       "candidates": [
-        { "model": "image_background_remover", "args": [] }
+        { "model": "gpt_image_2_6", "args": ["--quality", "high", "--resolution", "2k", "--background", "transparent"] },
+        { "model": "nano_banana_3", "args": ["--resolution", "2k", "--background", "transparent"] }
+      ]
+    },
+    "cutout-photo": {
+      "kind": "image",
+      "use": "The client's own photograph with its background taken away, and nothing else changed.",
+      "why": "It only removes. An image model asked to do this redraws the product.",
+      "requires": ["image_references"],
+      "candidates": [{ "model": "image_background_remover", "args": [] }]
+    },
+    "loop": {
+      "kind": "video",
+      "use": "A short clip that ends where it starts. Pass the same picture as --start-image and --end-image.",
+      "why": "Every model closed the loop (last frame against first: 42 to 47 dB), so price decides, and Kling 4.5 was cleanest at 12.5 credits for 5 seconds. Say what moves and how far: a vague prompt gives a still.",
+      "requires": ["prompt", "start_image", "end_image"],
+      "candidates": [
+        { "model": "kling_4_5_preview", "args": ["--resolution", "1080p"] },
+        { "model": "kling4_0", "args": ["--mode", "image-to-video", "--resolution", "1080p"] },
+        { "model": "minimax_h3_max", "args": ["--resolution", "768p"] }
+      ]
+    },
+    "photo-move": {
+      "kind": "video",
+      "use": "A slow camera move on the client's own photograph.",
+      "why": "Kling 4.0 kept to the two metres it was asked for and changed nothing: same bricks, same door, same bench. Kling 4.5 is as faithful but pushes further than asked. Seedance 2.5 costs nearly twice as much at a lower resolution.",
+      "requires": ["prompt", "start_image"],
+      "candidates": [
+        { "model": "kling4_0", "args": ["--mode", "image-to-video", "--resolution", "1080p"] },
+        { "model": "kling_4_5_preview", "args": ["--resolution", "1080p"] },
+        { "model": "seedance_2_5", "args": ["--mode", "omni_reference", "--resolution", "720p", "--generate_audio", "false"] }
       ]
     },
     "film-leg": {
       "kind": "video",
-      "use": "A camera move that continues from a start frame: walkthrough legs and dives.",
+      "use": "A camera move that carries on from a start frame: walkthrough legs and dives.",
+      "why": "Kling 4.5 went where the prompt said, through the door and up to the shelf, in 5 seconds for 12.5 credits, with objects holding their shape. Seedance 2.5 stopped at the doorway for 80.",
       "requires": ["prompt", "start_image"],
       "candidates": [
-        { "model": "seedance_2_5", "args": ["--resolution", "1080p", "--generate_audio", "false"] },
-        { "model": "seedance_2_0", "args": ["--mode", "std", "--resolution", "1080p", "--generate_audio", "false"] },
-        { "model": "kling3_0", "args": ["--mode", "std", "--sound", "off"] }
+        { "model": "kling_4_5_preview", "args": ["--resolution", "1080p"] },
+        { "model": "kling4_0", "args": ["--mode", "image-to-video", "--resolution", "1080p"] },
+        { "model": "seedance_2_5", "args": ["--mode", "omni_reference", "--resolution", "1080p", "--generate_audio", "false"] }
       ]
     },
     "film-connector": {
       "kind": "video",
-      "use": "A camera move locked to both a start frame and an end frame: the seams between dives.",
+      "use": "A camera move locked to a start frame and an end frame: the joins between scenes.",
+      "why": "Kling 4.5 left on the exact start frame and landed on the exact end frame (38 dB at both), and invented a sensible path between a shelf and a bucket.",
       "requires": ["prompt", "start_image", "end_image"],
       "candidates": [
-        { "model": "seedance_2_5", "args": ["--resolution", "1080p", "--generate_audio", "false"] },
-        { "model": "seedance_2_0", "args": ["--mode", "std", "--resolution", "1080p", "--generate_audio", "false"] },
-        { "model": "kling3_0", "args": ["--mode", "std", "--sound", "off"] }
-      ]
-    },
-    "film-draft": {
-      "kind": "video",
-      "use": "A cheap previz of a leg or connector, to prove a journey before the final render.",
-      "requires": ["prompt", "start_image", "end_image"],
-      "candidates": [
-        { "model": "seedance_2_0_mini", "args": ["--generate_audio", "false"] },
-        { "model": "kling3_0", "args": ["--mode", "std", "--sound", "off"] }
-      ]
-    },
-    "motion-loop": {
-      "kind": "video",
-      "use": "A short atmospheric move from a still, such as a hero background.",
-      "requires": ["prompt", "start_image"],
-      "candidates": [
-        { "model": "seedance_2_5", "args": ["--resolution", "1080p", "--generate_audio", "false"] },
-        { "model": "kling3_0", "args": ["--mode", "std", "--sound", "off"] }
+        { "model": "kling_4_5_preview", "args": ["--resolution", "1080p"] },
+        { "model": "kling4_0", "args": ["--mode", "image-to-video", "--resolution", "1080p"] },
+        { "model": "seedance_2_5", "args": ["--mode", "omni_reference", "--resolution", "1080p", "--generate_audio", "false"] }
       ]
     },
     "object-3d": {
       "kind": "model",
       "use": "An illustrative 3D object (GLB) for a WebGL moment. Never a replica of the client's product.",
+      "why": "Tripo H3.5 gave real glaze and clay, a little wobbly up close. Without a face limit it was 2 million faces and 65 MB; at 40,000 it is 5 MB. Hunyuan 3.1 came back plain white. Tripo 3D is the cheaper spare and was priced, not rendered.",
       "requires": ["prompt"],
       "candidates": [
-        { "model": "hunyuan3d_v3_1_text_to_3d", "args": [] },
-        { "model": "tripo_3d", "args": [] }
+        { "model": "tripo_h3_5_text_to_3d", "args": ["--face_limit", "40000"] },
+        { "model": "tripo_3d", "args": ["--face_limit", "40000"] }
       ]
     }
   }
