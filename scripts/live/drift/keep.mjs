@@ -13,6 +13,9 @@ import { checkSite, fixSite, keyOf, olderSite, recordBefore, readBefore } from '
 import { scanSource, isPage, routeOf } from './source.mjs';
 import { scanBuilt, readBuilt, staleBuild } from './built.mjs';
 import { addToGuide, refreshGuideFiles } from './guide.mjs';
+import { holdUp } from './compare.mjs';
+import { checkFinish } from './finish.mjs';
+import { readSystem } from './tokens.mjs';
 
 const LAST = '.palate/keep/last.json';
 const live = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -20,7 +23,8 @@ const template = () => [path.join(live, '../template'), path.join(live, '../../t
 const command = action => `node "${path.join(live, '../palate.mjs')}" ${action}`;
 const built = project => ['dist/index.html', 'dist/client/index.html'].some(name => fs.existsSync(path.join(project, name)));
 const readLast = project => { try { return json(confined(project, LAST)); } catch { return { keys: [], at: 0 }; } };
-function saveLast(project, value) { fs.mkdirSync(confined(project, '.palate/keep'), { recursive: true }); atomicJson(confined(project, LAST), value); }
+function saveLast(project, value) { fs.mkdirSync(confined(project, '.palate/keep'), { recursive: true }); atomicJson(confined(project, LAST), { ...readLast(project), ...value }); }
+const routes = project => readBuilt(project, { heads: true }).pages.map(page => page.route);
 function newest(project) { let last = 0; const walk = at => { const stat = fs.lstatSync(at); last = Math.max(last, stat.mtimeMs); if (stat.isDirectory()) for (const name of fs.readdirSync(at)) walk(path.join(at, name)); }; for (const name of ['src', 'public', 'astro.config.mjs', 'package.json']) { const at = path.join(project, name); if (fs.existsSync(at)) walk(at); } return last; }
 
 const spoken = list => { const all = [...new Set(list)]; return all.length > 5 ? [...all.slice(0, 4), `And ${all.length - 4} more like these.`] : all; };
@@ -44,13 +48,13 @@ async function meet(project, chosen, { all }) {
   await recordBefore(project, old.map(keyOf));
 }
 
-export async function keep(project, event, { build = runBuild } = {}) {
+export async function keep(project, event, { build = runBuild, look = checkFinish } = {}) {
   if (!['start', 'edit', 'publish'].includes(event)) fail('Use keep --event start, edit or publish.');
   const state = readState(project), chosen = state.selection?.optionId;
   const idle = { ok: true, active: false, repeat: false, say: [], do: '', fixed: [], left: [], notRun: [] };
   if (event !== 'publish' && (!chosen || !built(project))) return idle; // still being designed or first built
   if (event === 'publish' && !chosen) return { ...idle, ok: false, active: true, say: ['This site has no chosen design yet, so it isn\'t ready to go live.'], do: 'Select a direction and build the site before publishing.', notRun: ['No direction is chosen yet.'] };
-  if (event === 'start') { await meet(project, chosen, { all: true }); return welcome(project, readState(project), chosen); }
+  if (event === 'start') { await meet(project, chosen, { all: true }); saveLast(project, { known: routes(project) }); return welcome(project, readState(project), chosen); }
 
   await meet(project, chosen, { all: false });
   const last = readLast(project), changedAt = newest(project);
@@ -76,7 +80,13 @@ export async function keep(project, event, { build = runBuild } = {}) {
     result.notRun = ['The site was just corrected and needs building once more.'];
   }
   if (staleBuild(project, chosen)) { const problem = await build(project); result = problem ? { ...result, ok: false, notRun: [problem] } : checkSite(project); }
-  return finish(result);
+  const done = finish(result); if (!done.ok || !last.known) return done;
+  // A page nobody has published before is held once against its siblings. Once: a small page can be what the owner wants.
+  const held = last.held || [], fresh = result.pages.filter(page => !last.known.includes(page.route) && !held.includes(page.route) && !page.noindex && !page.error).slice(0, 3), notes = [];
+  for (const page of fresh) { const made = await holdUp(project, readSystem(project), page.route, look); const found = [...made.short, ...made.finish].map(item => `- ${item.todo}`); if (found.length) notes.push(`${page.route} doesn't hold up beside its siblings yet:\n${found.join('\n')}`); if (made.notRun.length) notes.push(`${page.route}: ${made.notRun.join(' ')} Look at it yourself beside two others.`); }
+  if (!notes.length) { saveLast(project, { known: routes(project) }); return done; }
+  saveLast(project, { held: [...held, ...fresh.map(page => page.route)] });
+  return { ...done, ok: false, do: `${notes.join('\n\n')}\n\nFix what is right for this page, build and publish again. It won't be held for this twice.` };
 }
 function runBuild(project) {
   if (!fs.existsSync(path.join(project, 'node_modules'))) return 'The site\'s packages are not installed, so it could not be built. Run npm install, then try again.';

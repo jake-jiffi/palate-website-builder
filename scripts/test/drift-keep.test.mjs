@@ -131,7 +131,7 @@ test('the guide tells whoever adds a page what to match: colours, parts, movemen
   edit(project, 'src/pages/about/index.astro', "import Enquire", "import Bench from '../../components/Bench.astro';\nimport Enquire"); edit(project, 'src/pages/about/index.astro', '</section>', '<Bench /></section>'); write(project, 'src/components/Bench.astro', '<div class="bench rise">Bench</div>');
   const guide = await run(project, 'system', { action: 'guide' }), about = guide.pages.find(page => page.route === '/about/');
   assert.ok(guide.colours.includes('--color-brick: #b5452c')); assert.deepEqual(guide.motion.animations, ['rise (src/styles/system.css)']); assert.deepEqual([about.sections, about.own], [2, ['Bench']]);
-  assert.deepEqual(guide.voice.actions, ['Call Nell']); assert.match(guide.aNewPage, /about \d+ sections and \d+ words/); assert.equal(guide.parts.find(part => part.part === 'job card').props, 'name: string; price: string; featured?: boolean');
+  assert.deepEqual(guide.voice.actions, ['Call Nell']); assert.match(guide.aNewPage, /never invent one/); assert.match(guide.beforeYouFinish[0], /system compare --page/); assert.equal(guide.parts.find(part => part.part === 'job card').props, 'name: string; price: string; featured?: boolean');
 });
 
 test('the guide says what the pages share, measured from the pages', async t => {

@@ -20,7 +20,7 @@ function options(args) {
   if (parsed.command === 'audit' && args[0] && !args[0].startsWith('--')) parsed.action = args.shift();
   while (args.length) {
     const flag = args.shift();
-    if (!['--project', '--input', '--expect', '--op', '--id', '--into', '--event', '--check', '--help'].includes(flag)) fail(`Unknown argument: ${flag}`);
+    if (!['--project', '--input', '--expect', '--op', '--id', '--into', '--event', '--page', '--check', '--help'].includes(flag)) fail(`Unknown argument: ${flag}`);
     const key = flag.slice(2);
     if (['check', 'help'].includes(key)) parsed[key] = true;
     else { if (!args.length || args[0].startsWith('--')) fail(`Missing value for ${flag}`); parsed[key] = args.shift(); }
@@ -270,7 +270,7 @@ async function media(args, input) {
 export async function execute(args) {
   const input = args.input ? json(noSymlinks(path.resolve(args.input))) : {};
   if (args.command === 'media') return media(args, input);
-  if (args.command === 'system') return system(args.action, resolveProject(args.project), input);
+  if (args.command === 'system') return system(args.action, resolveProject(args.project), input, args.page);
   if (args.command === 'keep') return keep(resolveProject(args.project), args.event);
   if (args.command === 'fact') return changeFact(resolveProject(args.project), input);
   if (args.command === 'seo') { if (args.action !== 'check') fail('Use seo check.'); return seoCheck(resolveProject(args.project)); }
@@ -371,6 +371,7 @@ Taste evidence is local-grade.json from grade-local.mjs: passed only when its la
 node scripts/palate.mjs system check    after build: every page against the site's own style guide (references/site-system.md)
 node scripts/palate.mjs system fix      corrects what has one right answer, lists the rest
 node scripts/palate.mjs system guide    what the site is made of: read it before adding a page, section or part
+node scripts/palate.mjs system compare --page /weddings/    after build: a new page against its siblings, measured and looked at
 node scripts/palate.mjs system add --input FILE    {"name":"Red","colour":"#c8102e"} or {"name":"Poster","size":"8rem","once":"why"}
 node scripts/palate.mjs fact --input FILE          {"from":"02 5550 0100","to":"02 5550 0199"}: one fact, every place; no "to" only looks
 node scripts/palate.mjs keep --event start|edit|publish    a finished site: where it's up to, after an edit, before going live

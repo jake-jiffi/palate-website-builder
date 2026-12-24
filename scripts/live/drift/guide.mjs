@@ -7,6 +7,7 @@ import { attribute, inside } from './parse.mjs';
 import { declarations } from './css.mjs';
 import { words, isPage, routeOf } from './source.mjs';
 import { readBuilt } from './built.mjs';
+import { bandsOf, realPages, measurePages } from './compare.mjs';
 
 export const GUIDE = 'src/style-guide/index.astro';
 /** A selector for a part's outermost element, from its own markup. */
@@ -89,10 +90,10 @@ export function guideFindings(project, source) {
 /** What the pages have in common, measured from the built site and said in a sentence each. These are
  * the habits nobody writes down, and the ones a page added later breaks without noticing. */
 export function family(pages, system, plain) {
-  const real = pages.filter(page => !page.noindex && !page.error && !page.redirect && !/^\/(?:privacy|terms|legal|cookies?)/.test(page.route)); if (real.length < 3) return [];
+  const real = realPages(pages); if (real.length < 3) return [];
   const out = [], most = (count, share = 0.6) => count >= Math.max(2, Math.ceil(real.length * share)), classes = element => String(attribute(element, 'class') || '').split(/\s+/).filter(Boolean);
   const list = names => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-  const sections = page => { let top = page.main.filter(element => element.parent?.name === 'main' && !/^(?:script|style|template)$/.test(element.name)); while (top.length === 1) { const inner = page.main.filter(element => element.parent === top[0] && !/^(?:script|style|template|svg)$/.test(element.name)); if (inner.length < 2 || !inner.some(element => /^(?:section|div|article)$/.test(element.name))) break; top = inner; } return top; };
+  const sections = bandsOf;
   const text = page => plain(page.main.filter(element => element.name === 'main').map(element => page.html.slice(element.openEnd, element.end).replace(/<(script|style|svg|blockquote|form|table)\b[\s\S]*?<\/\1>/g, ' ')).join(' '));
 
   // The section pages open or close with. A page that ends another way looks like somebody else's.
@@ -133,26 +134,19 @@ export function summary(project, source, built) {
   // Older sites move by their own keyframes and scripts, not by the motion library's names.
   const site = [...texts].filter(([file]) => !/^src\/(?:motion|launch|style-guide)\//.test(file));
   const drawn = site.flatMap(([file, text]) => [...text.matchAll(/@keyframes\s+([\w-]+)/g)].map(match => `${match[1]} (${file})`)), scripted = site.filter(([file, text]) => !file.endsWith('.css') && /IntersectionObserver|\.animate\(|gsap|requestAnimationFrame/.test(text)).map(([file]) => file);
-  // How full each page is, and what only it has. A page added later is usually given away by being
-  // thinner than the rest and by having no idea of its own, long before a colour is wrong.
-  const shapeOf = route => {
-    const page = pages.find(item => item.route === route); if (!page) return {};
-    const words = plain(page.main.filter(element => element.name === 'main').map(element => page.html.slice(element.openEnd, element.end).replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/g, ' ')).join(' ')).split(' ').length;
-    return { sections: page.main.filter(element => element.parent?.name === 'main' && !/^(?:script|style|template)$/.test(element.name)).length, words, answersTouch: page.main.some(element => /^(?:button|input|select|textarea|details|dialog)$/.test(element.name)) };
-  };
-  const everywhere = new Map(source.inventory.map(item => [item.file, item.on]));
-  const real = pages.filter(page => !page.noindex && !/^\/(?:privacy|terms|legal|cookies?)/.test(page.route)).map(page => shapeOf(page.route)), middle = list => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+  const everywhere = new Map(source.inventory.map(item => [item.file, item.on])), measured = built ? measurePages(project, system) : { siblings: [], range: {} }, { range } = measured;
+  const has = route => { const item = measured.siblings.find(page => page.route === route); return item ? { sections: item.sections, grounds: item.grounds.length, drawnForIt: item.drawnHere > 3, toDo: item.toDo, words: item.words } : {}; };
   let voice = null; try { voice = fs.readFileSync(path.join(project, '.palate/brain/voice.md'), 'utf8').slice(0, 1500); } catch { /* the pages speak for themselves */ }
   return {
     ok: true,
-    use: 'Build from these. Keep to everyPage, whatever the request: a site somebody else likes changes what is said first and how much air there is, not these. Match the page closest to the one you are adding: its parts, its motion and the way it talks. Add anything new to the system and the style guide first.',
-    aNewPage: `${real.length ? `Make it as full as the others: about ${middle(real.map(item => item.sections))} sections and ${middle(real.map(item => item.words))} words here. ` : ''}Each page below has something only it has ("own"): a scene, a tool, a picture that tells its story. Give the new one its own too, drawn or built to the same finish, and not a row of parts borrowed from elsewhere. State each fact once. Fill it with what this business really does, from the site and the owner, never with invented facts or the same point again. It has always been here as far as a visitor knows, so nothing on it says "now" or "new" unless the owner did.`,
-    beforeYouFinish: ['Look at it one screen at a time in an ordinary window, on a computer and a phone, beside two of the others. A picture of the whole page at once can lie.', 'Look closely at every drawing and picture: no edge lost against a ground of the same colour, nothing cut off by the menu, nothing cutting across a face, nothing floating that should be standing on something. A thing repeated in a row varies the way it does elsewhere here. A character or thing from another page is drawn exactly as it is there. A section shared with other pages is used whole, with every line it has there.', 'Then get a second opinion, because the person who made a page is the last to see what is wrong with it. Give a fresh agent the pictures of this page and of three others, unnamed and in no order, and ask only: one of these was added later, which one, and what gives it away? If it names this page, fix what gives it away and ask a new agent, twice at most. Leave the other pages as they are. Skip this for a change of words or one colour.'],
+    use: 'Build from these, and keep to everyPage whatever the request. Anything new goes into the system and the style guide first.',
+    aNewPage: `${measured.siblings.length > 2 ? `Match the middle of its siblings, never the least of them: ${range.sections} sections on ${range.grounds} grounds${range.toDo ? ', something to press, choose or slide' : ''}. ` : ''}Draw at least one new scene for its own subject${range.pictures ? ', the way this site draws' : ''}; reused art only supports it. Few facts: show the ones you were given (steps, people, place, price) and never invent one. Long text: a few roomy scenes, not a dozen small ones. Say each fact once, in headings that say something. Nothing is "new" unless the owner said so. Shared sections and their forms are used exactly as they are.`,
+    beforeYouFinish: ['Build, then run system compare --page <route>. It measures the page against its siblings and looks at it in a browser. Fix everything it lists.', 'Look at it yourself, one screen at a time, on a computer and a phone: nothing lost against its ground, nothing across a face, recurring characters drawn as they are elsewhere.', 'Ask a fresh agent, showing only unnamed pictures of this page and three others: which was added later, and what gives it away? Fix that on this page only, twice at most. Not for a change of words or one colour.'],
     everyPage: family(pages, system, plain),
     colours: of('colour'), sizes: of('size'), otherType: ['line', 'tracking', 'weight', 'family'].flatMap(of), motion: { tokens: [...system.tokens.keys()].filter(name => name.startsWith('--motion-')), inUse: moving, animations: drawn.slice(0, 24), scripts: scripted.slice(0, 12) },
     classes: [...system.classes].filter(name => /^(?:padding|container|heading-style|text-|background-color|button)/.test(name)),
     parts: source.inventory.map(item => ({ part: words(item.name), file: item.file, props: props(docs.get(item.file) || {}, texts.get(item.file) || ''), on: item.on })),
-    pages: [...texts.keys()].filter(isPage).map(file => ({ file, route: routeOf(file), ...shapeOf(routeOf(file)), own: [...(source.graph.reach([file]))].filter(name => (everywhere.get(name) || []).length === 1).map(name => name.split('/').at(-1).replace(/\.\w+$/, '')), parts: [...(source.graph.edges.get(file) || [])].filter(name => /\.astro$/.test(name)).map(name => name.split('/').at(-1).replace('.astro', '')) })),
+    pages: [...texts.keys()].filter(isPage).map(file => ({ file, route: routeOf(file), ...has(routeOf(file)), own: [...(source.graph.reach([file]))].filter(name => (everywhere.get(name) || []).length === 1).map(name => name.split('/').at(-1).replace(/\.\w+$/, '')), parts: [...(source.graph.edges.get(file) || [])].filter(name => /\.astro$/.test(name)).map(name => name.split('/').at(-1).replace('.astro', '')) })),
     voice: { notes: voice, headings: pages.flatMap(page => sample(page, /^h[12]$/)).slice(0, 14), opening: pages.map(page => sample(page, /^p$/)[0]).filter(Boolean).slice(0, 4), actions: [...new Set(pages.flatMap(page => page.elements.filter(element => /button/.test(String(attribute(element, 'class') || '')) || element.name === 'button').map(element => plain(page.html.slice(element.openEnd, element.end)))))].filter(text => text && text.length < 40).slice(0, 10) },
   };
 }

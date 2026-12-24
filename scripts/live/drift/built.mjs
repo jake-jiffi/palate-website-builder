@@ -87,7 +87,7 @@ export function readBuilt(project, { heads = false } = {}) {
   return { root, files: new Set(files), pages };
 }
 
-function sourceOf(sources, route) {
+export function sourceOf(sources, route) {
   const exact = sources.find(file => routeOf(file) === route); if (exact) return exact;
   return sources.find(file => file.includes('[') && new RegExp(`^${routeOf(file).split('/').map(part => /^\[\.\.\./.test(part) ? '.*' : /\[/.test(part) ? '[^/]+' : part.replace(/[.*+?^${}()|\\]/g, '\\$&')).join('/')}$`).test(route)) || null;
 }
