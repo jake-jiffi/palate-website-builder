@@ -63,6 +63,7 @@
  *       2 bad arguments, 3 BLOCKED (auth wall, password gate, robots deny-all, homepage dead).
  */
 import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { visibleText } from './lib/page-text.mjs';
 import { dirname, resolve, extname } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { kindOf, assess } from './palate-assets.mjs';
@@ -796,6 +797,21 @@ async function main() {
       if (r.status === 0) page.error = r.error;
       pages.push(page);
       if (!isHtml || r.status >= 400) continue;
+      // Keep what the client's own page SAYS. It used to be read for its length and thrown away,
+      // which left no source to hold a build's claims against: invented years, specs and suburbs
+      // passed every gate because every gate only asked whether the build agreed with itself.
+      // gate-claims.mjs reads these.
+      try {
+        const text = visibleText(r.body);
+        if (text.length >= 40) {
+          const name = (page.path.replace(/^\/+|\/+$/g, '').replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'index').slice(0, 80) + '.txt';
+          const dir = resolve(dirname(outPath), 'crawl-text');
+          mkdirSync(dir, { recursive: true });
+          writeFileSync(resolve(dir, name), text + '\n');
+          page.text = `crawl-text/${name}`;
+          page.textChars = text.length;
+        }
+      } catch { /* the text store is an addition; a failure here must never cost the crawl */ }
       page.images = extractImages(r.body, r.finalUrl || u);
       // Only follow links when the sitemap did not already give us the architecture. Doing both
       // turns a 5,000-URL shop into an unbounded crawl for no extra information.
