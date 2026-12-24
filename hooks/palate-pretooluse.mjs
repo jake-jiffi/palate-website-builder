@@ -465,11 +465,11 @@ const tool = p.tool_name || "";
 // THE ORCHESTRATION GUARD. A Palate build must be DRIVEN BY THE SKILL, and this is the
 // difference between the two real builds we can compare directly.
 //
-//   The Wildlings: 0 Workflow calls, 20 subagents (a palate-surveyor, a palate-verifier and
+//   Build A: 0 Workflow calls, 20 subagents (a palate-surveyor, a palate-verifier and
 //   18 research agents), variants written IN the main session. Manifest: 28 Palate calls, 12
 //   references, 8 inner pages, all five craft layers. The client was delighted.
 //
-//   Pelvy: 10 Workflow calls including one named `pelvy-explore`, ZERO variant writes in the
+//   Build B: 10 Workflow calls including one named `site-explore`, ZERO variant writes in the
 //   main session, no surveyor. Manifest: 3 Palate calls. It cost its owner a day and every
 //   fault in the review traces back here.
 //
@@ -482,7 +482,7 @@ const tool = p.tool_name || "";
 //
 // THE SKILL ALREADY HAS DELEGATION that keeps the doctrine: `palate-surveyor` and
 // `palate-verifier` carry it by construction, and plain Agent spawns are fine for research and
-// harvest (Wildlings used eighteen). So nothing is lost by holding this line, and a day was
+// harvest (build A used eighteen). So nothing is lost by holding this line, and a day was
 // lost by not having it. Escape: PALATE_ALLOW_WORKFLOW=1.
 // ---------------------------------------------------------------------------------------
 if (tool === "Workflow") {
@@ -497,8 +497,8 @@ if (tool === "Workflow") {
   // A BLANKET DENY WOULD LEAVE NO WAY OUT, and that matters more than it looks. The env-var
   // escape is set on the Claude Code process, so an agent mid-build CANNOT set it: under an
   // orchestration-first mode the agent would be told no, be unable to comply with either
-  // instruction, and thrash. Mechanical fan-out is also genuinely fine. Pelvy's `pelvy-harvest`
-  // was harmless; `pelvy-explore` and `pelvy-ladder-judging` are what cost the day.
+  // instruction, and thrash. Mechanical fan-out is also genuinely fine. Build B's `site-harvest`
+  // was harmless; `site-explore` and `site-ladder-judging` are what cost the day.
   //
   // So the split is CREATIVE vs MECHANICAL, read off the script the caller is about to run.
   // It fails CLOSED, because a false allow costs a rebuilt site and a false deny costs one
@@ -546,9 +546,9 @@ if (tool === "Workflow") {
       "the one-distinct-donor-per-rung rule, or the restraint clause. Measured on two real builds\n" +
       "from the same prompt:\n" +
       "\n" +
-      "  The Wildlings   0 workflows, variants written in-session, surveyor ran.\n" +
+      "  Build A         0 workflows, variants written in-session, surveyor ran.\n" +
       "                  28 Palate calls, 12 references, 8 inner pages, 5 craft layers. Delighted.\n" +
-      "  Pelvy           10 workflows including one for Explore, zero variant writes in-session,\n" +
+      "  Build B         10 workflows including one for Explore, zero variant writes in-session,\n" +
       "                  no surveyor. 3 Palate calls. A day lost, and every fault traced here.\n" +
       "\n" +
       why +
@@ -557,7 +557,7 @@ if (tool === "Workflow") {
       "  - Gathering workflows still run. Crawling, harvesting, measuring, auditing, research and\n" +
       "    screenshots all pass this gate untouched.\n" +
       "  - Fan out with the Agent tool instead for anything else that is not a design decision.\n" +
-      "    Wildlings ran eighteen research agents alongside its build.\n" +
+      "    Build A ran eighteen research agents alongside its build.\n" +
       "  - palate-surveyor does the library survey and keeps the raw refs_* JSON out of your\n" +
       "    context, which is most of why you wanted a subagent.\n" +
       "  - palate-verifier runs the gates and the visual loop in a fresh context.\n" +

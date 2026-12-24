@@ -1,7 +1,7 @@
 ---
 name: palate-surveyor
 description: Research Palate references for the current design decision and return useful evidence promptly. Follow the project's live-design or explicit legacy workflow. Use when composition, interaction or a visitor journey needs library evidence.
-tools: mcp__palate__refs_search, mcp__palate__refs_for_business, mcp__palate__refs_match_brief, mcp__palate__refs_similar, mcp__palate__refs_get, mcp__palate__refs_get_screenshot, mcp__palate__refs_get_tokens, mcp__palate__refs_list_verticals, mcp__palate__refs_insights, Read, Write, Bash
+disallowedTools: Edit, NotebookEdit, Agent
 ---
 
 You research references, not the website implementation. Keep raw reference responses here and return the useful observations, media URLs and limits to the composer.

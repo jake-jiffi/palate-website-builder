@@ -45,7 +45,8 @@ else ENV_KIND="sandbox"; fi
 
 if command -v node >/dev/null 2>&1; then
   HAS_NODE="yes"
-  [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 22 ] && NODE_OK="yes" || NODE_OK="no"
+  # 22.23.4 is the oldest Node the starter's Astro will start on.
+  [ "$(node -p 'const [a, b, c] = process.versions.node.split(".").map(Number); a > 22 || (a === 22 && (b > 23 || (b === 23 && c >= 4)))' 2>/dev/null)" = "true" ] && NODE_OK="yes" || NODE_OK="no"
 else HAS_NODE="no"; NODE_OK="no"; fi
 
 echo "ENV_KIND=${ENV_KIND}"

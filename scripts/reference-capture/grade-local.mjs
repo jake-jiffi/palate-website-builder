@@ -55,6 +55,7 @@
  * a grade computed without the ladder cannot be mistaken for one computed with it. This product
  * has a long history of silent skips reporting clean results while measuring nothing.
  */
+import { readLookups, writeVector } from '../../hooks/palate-lookups.mjs';
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
@@ -460,6 +461,14 @@ async function phaseRequest() {
     mcpError = e;
   }
 
+  // Signed in rather than holding a token: the assistant makes the two calls and a hook saves the
+  // answers beside the grade (hooks/palate-lookups.mjs). Use them when they are for this page.
+  let saved = { pack: null, taste: null };
+  if (!client) {
+    if (embedded.applicable) writeVector(OUT_DIR, embedded.embedding);
+    saved = readLookups(OUT_DIR, embedded.applicable ? embedded.embedding : null, args.vertical || undefined);
+  }
+
   if (args.pack) {
     pack = JSON.parse(readFileSync(resolve(args.pack), 'utf8'));
     say(`grade-local: judging pack read from ${args.pack}`);
@@ -469,6 +478,15 @@ async function phaseRequest() {
     } catch (e) {
       mcpError = e;
     }
+  }
+
+  if (!args.pack && saved.pack) {
+    pack = saved.pack;
+    say('grade-local: judging pack read from the saved library answer');
+  }
+  if (!args.taste && saved.taste) {
+    taste = { applicable: true, ...saved.taste, image: embedded.image, flags: embedded.flags, localMs: embedded.ms };
+    say(`grade-local: taste score read from the saved library answer (percentile ${saved.taste.percentile})`);
   }
 
   if (args.taste) {
@@ -494,7 +512,11 @@ async function phaseRequest() {
     }
   }
 
-  if (mcpError) {
+  if (mcpError && !client && ((!pack) || (embedded.applicable && !taste?.applicable))) {
+    say('\ngrade-local: two free lookups are missing. Call them with the Palate tools, then run this same command again:\n' +
+      (pack ? '' : `  palate_grade_pack   ${JSON.stringify({ ...(args.vertical ? { vertical: args.vertical } : {}), excludeDomain: domain })}\n`) +
+      (embedded.applicable && !taste?.applicable ? '  palate_taste_score  {"embedding":[0]}   (the real numbers are put in for you)\n' : ''));
+  } else if (mcpError && client) {
     say(`\ngrade-local: could not reach the Palate MCP: ${mcpError.message}`);
     if (mcpError.remedy) say(mcpError.remedy);
   }

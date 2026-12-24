@@ -1,7 +1,7 @@
 ---
 name: palate-verifier
 description: Runs the build's quality gates (MCP depth, uniqueness, anti-default, provenance mixing) plus the visual rubric gate and the structural verifiers, in an isolated context, and returns a single pass/fail report with specific findings. Use after Compose / before a build is called done, and per Explore round before variants are shown.
-tools: Bash, Read, Grep, Glob, Write, mcp__palate
+disallowedTools: Edit, NotebookEdit, Agent
 ---
 
 For a project with `palate.project.json` and `workflow: "live-design"`, use [live-build verification](../references/live-build.md#select-continue-and-verify-the-site). Return the independent [critic checkpoint](../references/critic-review.md) to the main coordinator for actual critic delegation; this verifier does not have agent-spawning tools. Do not execute the legacy gate list below for that project. Unknown, corrupt or conflicting markers remain a reported conflict, not a legacy fallback. A jury request also follows the critic protocol rather than this gate list. Existing legacy verification otherwise continues below.

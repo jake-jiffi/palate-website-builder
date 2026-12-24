@@ -3,6 +3,12 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { hookWorkflow, reportRoute } from "../scripts/lib/workflow-route.mjs";
 
+/** What a session opening in a live project is told, or null anywhere else. */
+export function liveSessionLine(payload) {
+  const result = hookWorkflow(payload);
+  return result.kind === "live" ? { root: result.root, line: `[palate] Live design project, ${result.state.stage}; run node scripts/palate.mjs status to resume.` } : null;
+}
+
 /** Return true when the legacy hook must stop. No design gate runs on the live path. */
 export function handleLiveWorkflow(payload, event, additional = []) {
   const result = hookWorkflow(payload, additional);
@@ -16,9 +22,6 @@ export function handleLiveWorkflow(payload, event, additional = []) {
       },
     }) + "\n");
     return true;
-  }
-  if (event === "SessionStart") {
-    process.stdout.write(`[palate] Live design project, ${result.state.stage}; run node scripts/palate.mjs status to resume.\n`);
   }
   if (event === "PostToolUse" && payload.tool_use_id) {
     try {

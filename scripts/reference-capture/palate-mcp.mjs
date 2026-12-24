@@ -81,12 +81,12 @@ export function resolveAuth(projectDir = process.cwd()) {
 }
 
 const NO_TOKEN_REMEDY =
-  'No static Palate bearer was found. Either:\n' +
-  '  (a) set PALATE_MCP_TOKEN=plt_live_... for this run (get one at https://app.palatemcp.com/dashboard/tokens), or\n' +
-  '  (b) if you connected over OAuth, call the MCP tools yourself and pass the results in:\n' +
-  '        palate_grade_pack  -> --pack <file>\n' +
-  '        palate_taste_score -> --taste <file>\n' +
-  '      (an OAuth token lives in the OS credential store, which this script deliberately does not read).';
+  'This computer is signed in to Palate rather than holding a token, so this script cannot call the library itself. Either:\n' +
+  '  (a) call the two free Palate tools yourself, then run the same command again. The answers are saved for it:\n' +
+  '        palate_grade_pack   {"vertical":"<the --vertical you used>","excludeDomain":"<this site>"}\n' +
+  '        palate_taste_score  {"embedding":[0]}   (the real numbers are put in for you)\n' +
+  '      or pass results in with --pack <file> and --taste <file>, or\n' +
+  '  (b) in CI, set PALATE_MCP_TOKEN (create one at https://app.palatemcp.com/dashboard/tokens).';
 
 /**
  * One JSON-RPC round trip. `initialize` is required before `tools/call` on Streamable HTTP, so

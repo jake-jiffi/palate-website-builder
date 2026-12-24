@@ -673,7 +673,7 @@ const NO_SHELL_NOTE =
 const GATE_FALLBACK =
   "Palate gate: this build is not done - it did not draw on the library deeply enough, or the visual loop / verifier has not passed.";
 const UNGROUNDED_FALLBACK =
-  "MCP-depth gate UNGROUNDED: no Palate MCP calls were recorded, so this build carries no Palate taste layer. Connect it with: claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp";
+  "MCP-depth gate UNGROUNDED: no Palate MCP calls were recorded, so this build carries no Palate taste layer. To connect it: In the Claude app: Plugins, open Palate, Connect. In a terminal: type /mcp, choose palate, then Authenticate.";
 
 // THE DEPTH GATE, run on its own so its THIRD STATE cannot swallow anything after it.
 // Exit 3 = UNGROUNDED: it ran and the build recorded zero Palate MCP calls. That is a

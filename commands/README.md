@@ -1,3 +1,7 @@
+---
+description: Every Palate command, in five groups, and the loop they share.
+---
+
 # The Palate commands
 
 Every command, in five groups: know what is there, contribute a change, ship it, keep it good,

@@ -113,8 +113,9 @@ test("a live-design project stops the same way and records the call as not ok", 
 
 test("the plugin registers PostToolUseFailure for Palate tools", () => {
   const h = JSON.parse(fs.readFileSync(path.join(ROOT, "hooks", "hooks.json"), "utf8")).hooks;
-  const g = h.PostToolUseFailure?.find((x) => x.matcher === "mcp__palate__.*");
+  const forPalate = (x) => x.matcher?.startsWith("^mcp__") && new RegExp(x.matcher).test("mcp__palate__refs_get");
+  const g = h.PostToolUseFailure?.find(forPalate);
   assert.ok(g, "PostToolUseFailure must be registered");
   assert.match(g.hooks[0].command, /palate-manifest\.mjs/);
-  assert.ok(h.PostToolUse.some((x) => x.matcher === "mcp__palate__.*"), "PostToolUse stays for older clients");
+  assert.ok(h.PostToolUse.some(forPalate), "PostToolUse stays for older clients");
 });

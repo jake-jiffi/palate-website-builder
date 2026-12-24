@@ -55,8 +55,9 @@ ls "${CLAUDE_PLUGIN_ROOT}/scripts/reference-capture/node_modules/playwright" >/d
 ls "${CLAUDE_PLUGIN_ROOT}/scripts/reference-capture/node_modules/axe-core" >/dev/null 2>&1 && echo access-checker-present || echo access-checker-absent
 ```
 
-Then the library connection. Call `mcp__palate__refs_list_verticals` once. It either answers, or
-it does not exist as a tool, or it errors.
+Then the library connection. Call Palate's `refs_list_verticals` once, under whatever name this
+session gives it. It answers, or there is no such tool, or it is refused. The last two are different
+problems, and section 4 has the words for each.
 
 Two optional ones, needed only to put a site live, never to work on it:
 
@@ -105,7 +106,7 @@ correct outcome, not a failure to be worked around.
 
 Three tiers. Say which tier they are in, in these words.
 
-**Ready to work on your site** needs Node 22 or newer (`NODE_OK=yes`), git, and the browser tools
+**Ready to work on your site** needs Node 22.23.4 or later (`NODE_OK=yes`), git, and the browser tools
 from section 3. This is the tier that matters. Everything in the daily loop, including checking
 your own pages and seeing what changed, works here with no account and no library connection.
 
@@ -116,11 +117,22 @@ which is a silent pass, not a block. Worth fixing, not worth stopping for.
 first time a site goes live.
 
 The library connection sits across all three and is not required by any of them. If
-`refs_list_verticals` did not answer, say this once and then move on:
+`refs_list_verticals` did not answer, say the one that fits, once, and move on. Give the desktop
+app's step unless you know they are in a terminal, where it is: type `/mcp`, choose **palate**, then
+**Authenticate**.
 
-> The Palate library is not connected, so I cannot compare your pages against real sites.
-> Everything else works. Connect it any time with:
-> `claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp`
+No such tool, or it needs signing in:
+
+> Palate's library isn't connected yet, so I can't compare your pages against real sites. Click
+> **Plugins**, open Palate, and click **Connect**. Sign in, click **Allow**, then start a new session.
+> Everything else works without it.
+
+Refused, and they added a token themselves (`claude mcp list` shows `palate: ... Failed to connect`):
+
+> Palate didn't accept the token saved on this computer. It was mistyped or switched off. I can
+> remove it so you can sign in instead. Shall I?
+
+On a yes, run `claude mcp remove palate --scope user`, then give them the first message's steps.
 
 Once. Not again at the end, and not as a warning.
 
@@ -129,8 +141,9 @@ Once. Not again at the end, and not as a warning.
 For anything you did not install, give one line, complete, copyable, nothing to fill in. Say what
 it is for in plain words first.
 
-- **Node is missing or older than 22.** The program that runs Palate's tools.
-  `brew install node` (or download the installer at https://nodejs.org and pick the LTS version)
+- **Node is missing or older than 22.23.4.** The program that runs Palate's tools.
+  Download the LTS installer from https://nodejs.org, run it, then quit and reopen Claude.
+  In a terminal with Homebrew: `brew install node`
 - **git is missing.** Keeps every version of your site so nothing is ever lost.
   `xcode-select --install` on a Mac, which is a click-through, no password.
 - **jq is missing and Homebrew is not installed.** A small tool the depth check reads results with.

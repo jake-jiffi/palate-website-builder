@@ -58,7 +58,7 @@ function safeProfile(input) {
   inspect(profile);
   return profile;
 }
-/** Slugs of Palate references this project actually read, from the hook record; null where no hook ran (Codex). */
+/** Slugs of Palate references this project actually read, from the hook record; null where it holds no Palate read. */
 function recordedSlugs(project) {
   const folder = path.join(project, '.palate', 'events');
   if (!fs.existsSync(folder)) return null;
@@ -82,7 +82,13 @@ function groundOption(project, record, input) {
   }
   delete record.ungrounded;
   const seen = recordedSlugs(project);
-  if (!seen) return;
+  delete record.readsUnchecked;
+  if (!seen) {
+    const why = input.readsUnchecked;
+    if (typeof why !== 'string' || !why.trim()) fail('There is no record of this project reading any Palate reference, so the references named here cannot be checked. Read them with the Palate tools from inside the project. If no record can exist (Codex keeps none, or they were read before the project was made), add "readsUnchecked" with that reason; the option is then labelled as unchecked.', 'UNGROUNDED');
+    record.readsUnchecked = why.trim();
+    return;
+  }
   const unread = record.referenceDecisions.map(d => d.slug).filter(slug => !seen.has(slug));
   if (unread.length) fail(`These reference decisions name references this project never read: ${unread.join(', ')}. Read them with the Palate tools first.`, 'UNGROUNDED');
 }
@@ -341,7 +347,7 @@ productKind: service, portfolio, editorial, saas-marketing, commerce, hybrid or 
 option input (pending and failed work may be registered before a file exists):
 {"id":"a","label":"Coastal architecture","status":"ready","entry":"src/directions/a/index.astro","rationale":"Source-specific composition and interaction decisions","previewUrl":"http://127.0.0.1:4321/_palate/directions/a","referenceDecisions":[{"slug":"linear","observed":"Sticky product stage","uses":"Pinned hero that changes as the visitor scrolls"}]}
 Optional thumbnail/proofs: {"path":".palate/previews/a.png","sha256":"optional-verified-hash"}. Reference decisions describe actual inspected evidence, never invented calls.
-A ready option needs at least one reference decision whose slug this project actually read (checked against the hook record where one exists), or "ungrounded":"<reason>" when the library could not be reached. An ungrounded option is labelled as one.
+A ready option needs at least one reference decision whose slug this project actually read (checked against the hook record; where none can exist, "readsUnchecked":"<reason>"), or "ungrounded":"<reason>" when the library could not be reached. Both are labelled on the option.
 Ready registration records current source bytes after reopening the option. Refresh it after shared/full-site edits before verification. Isolated sibling directions do not stale each other.
 
 select input: {"optionId":"a"}

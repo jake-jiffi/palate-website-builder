@@ -3,7 +3,8 @@
  * hooks/palate-manifest.mjs - the build-manifest keystone (PostToolUse).
  *
  * Registered at the USER level (~/.claude/settings.json) by scripts/install.sh,
- * matched on `mcp__palate__.*` and `Edit|Write|MultiEdit`. On every matched tool
+ * matched on Palate's tools under every name they can have (hooks/tool-names.mjs) and
+ * `Edit|Write|MultiEdit`. On every matched tool
  * call it appends real telemetry to `build-manifest.json` in the PROJECT directory,
  * so the depth gate reads what the build ACTUALLY did, not what the agent claims.
  * This is the source of truth every other gate hangs off.
@@ -37,11 +38,14 @@
  * failures are swallowed so the hook can never wedge a build.
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isStrayManifest, resolveBuildContext } from "./project-dir.mjs";
 import { handleLiveWorkflow } from "./live-workflow.mjs";
 import { acceptLink, bounded, firstLink, isRefusalText, noticeText, plain, priceFrom, recordWall, safeFreeTools, safeResetAt } from "./wall-notice.mjs";
+import { canonicalName, palateTool } from "./tool-names.mjs";
+import { connectionNotice, isRefusedConnection } from "./connection-notice.mjs";
 import { inspectWorkflow } from "../scripts/lib/workflow-route.mjs";
 import { pluginRootRefusal } from "./project-dir.mjs";
 
@@ -857,6 +861,14 @@ function main() {
   if (initialiseLegacy()) return;
   const p = readStdin();
   if (!p) return;
+  // The matcher is wider than Palate, because a claude.ai connector's name does not say whose it is.
+  // Somebody else's tool stops here. Palate's own is stored and compared under one name from now on.
+  const rawName = String(p.tool_name || "");
+  const rawEvent = p.hook_event_name;
+  if (rawName.startsWith("mcp__")) {
+    if (!palateTool(p)) return;
+    p.tool_name = canonicalName(p);
+  }
   WALL_PAYLOAD = p;
   // CURRENT CLAUDE CODE SENDS A FAILED MCP CALL TO PostToolUseFailure, NOT PostToolUse. An MCP
   // result with isError raises that event with an `error` string and no tool_response (proved on
@@ -866,6 +878,10 @@ function main() {
   if (isFailureEvent(p)) {
     p.tool_response = { isError: true, content: [{ type: "text", text: String(p.error ?? "") }] };
     p.hook_event_name = "PostToolUse";
+  }
+  if (rawName.startsWith("mcp__") && isRefusedConnection(p.tool_response)) {
+    const notice = connectionNotice({ ...p, hook_event_name: rawEvent }, rawName, os.homedir());
+    if (notice) process.stdout.write(JSON.stringify(notice) + "\n");
   }
   // A live project keeps its own records, but the monthly limit is the person's, not the
   // project's: a refused deep read still stops the build and hands over the upgrade link.

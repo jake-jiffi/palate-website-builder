@@ -17,8 +17,8 @@ eval "$(bash "$SCRIPT_DIR/detect-environment.sh")" || fail "could not find a wri
 ok "working dir: $WORK_ROOT (env: ${ENV_KIND})"
 
 # node 22+
-[ "${HAS_NODE}" = "yes" ] || fail "node not found" "install Node 22+ (a preview needs it to build the real Astro project)"
-[ "${NODE_OK}" = "yes" ] || fail "node too old" "upgrade to Node 22+"
+[ "${HAS_NODE}" = "yes" ] || fail "node not found" "install Node 22.23.4 or later (a preview needs it to build the real Astro project)"
+[ "${NODE_OK}" = "yes" ] || fail "node too old" "upgrade to Node 22.23.4 or later"
 ok "node $(node --version)"
 command -v npm >/dev/null 2>&1 || fail "npm not found" "comes with Node"; ok "npm $(npm --version)"
 command -v git >/dev/null 2>&1 || fail "git not found" "install git"; ok "git present"

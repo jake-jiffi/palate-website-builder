@@ -49,15 +49,15 @@ call "$W" "mcp__palate__refs_get" '{"slug":"therapy-in-london","layer":["do_dont
 is "survey lands while there is no scaffold" "$(mancalls "$W/build-manifest.json")" "2"
 
 # the scaffold appears, exactly as SKILL.md builds it
-mkdir -p "$W/pelvy-site/src/pages"; echo '{}' > "$W/pelvy-site/package.json"
-wrote "$W" "$W/pelvy-site/src/pages/index.astro"
+mkdir -p "$W/clinic-site/src/pages"; echo '{}' > "$W/clinic-site/package.json"
+wrote "$W" "$W/clinic-site/src/pages/index.astro"
 
-MAN="$W/pelvy-site/build-manifest.json"
+MAN="$W/clinic-site/build-manifest.json"
 [ -f "$MAN" ] && ok "the manifest followed the scaffold" || bad "the manifest did not follow the scaffold"
 is "THE SURVEY SURVIVED the scaffold" "$(mancalls "$MAN")" "2"
 is "references survived too" "$(jq '(.references_surveyed|length)' "$MAN")" "2"
 is "layers_read survived" "$(jq '(.layers_read|length)' "$MAN")" "1"
-is "the journal travelled with it" "$( [ -f "$W/pelvy-site/.palate/mcp-journal.jsonl" ] && echo yes || echo no )" "yes"
+is "the journal travelled with it" "$( [ -f "$W/clinic-site/.palate/mcp-journal.jsonl" ] && echo yes || echo no )" "yes"
 
 # =====================================================================================
 # 2. THE MANIFEST IS DELETED BY HAND. The journal is the record of last resort.
@@ -82,7 +82,7 @@ is "the inner page was recorded" "$(jq '(.inner_pages_viewed|length)' "$MAN")" "
 # =====================================================================================
 echo 'not json {{{' > "$MAN"
 call "$W" "mcp__palate__refs_search" '{"query":"clinic"}' '{"results":[{"slug":"nocturne-label"}]}'
-is "a corrupt manifest is archived" "$(ls "$W/pelvy-site"/build-manifest.json.corrupt-*.json 2>/dev/null | wc -l | tr -d ' ')" "1"
+is "a corrupt manifest is archived" "$(ls "$W/clinic-site"/build-manifest.json.corrupt-*.json 2>/dev/null | wc -l | tr -d ' ')" "1"
 is "and the survey is restored from the journal" "$(mancalls "$MAN")" "5"
 
 # =====================================================================================
