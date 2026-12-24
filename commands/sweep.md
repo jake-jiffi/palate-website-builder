@@ -184,6 +184,34 @@ hand-over. The predicate still carries the retired board routes (`/boards/*`, `/
 defence: nothing builds one any more, because a board is a drawn artboard under
 `.palate/explore/`, which never ships.
 
+### 6b. Facts the client never published
+
+Section 6 asks whether the site disagrees with itself. This asks whether it agrees with the
+business. A build once shipped a founding year, a material spec and a turnaround time that the
+client's own site never states. All of it was consistent, so section 6 read it as clean.
+
+It needs the client's own words. `palate-crawl.mjs` keeps each crawled page's text under
+`.palate/crawl-text/`; if that folder is missing, crawl the client's live site first.
+
+```bash
+node "$PALATE/scripts/gate-claims.mjs" "$SITE"; echo "exit=$?"
+```
+
+Advisory, exit 0 with findings, exit 2 when there was nothing to read. Two stages:
+
+- **Stage 1 always runs, offline.** Years, measurements, ratings, standards, phone numbers and
+  hours on the built site are matched against the client's pages. A detail found on no page is
+  reported as `DETAIL THE CLIENT NEVER PUBLISHES`.
+- **Stage 2 runs only when `TYPESAFE_API_KEY` is set**, and the first lines of output say so either
+  way. It sends the built sentence and a few passages of the client's page text to
+  `api.typesafe.ai`, and reports `CONTRADICTS THE CLIENT'S OWN SITE` and `NOT STATED BY THE CLIENT`.
+  Tell the person this leaves the machine before you set the key on their behalf.
+
+Every finding is a question for the owner, never a verdict: a fact they confirmed by phone is true
+and on no page. Put confirmed sentences in `.palate/claims-ok.json` (an array of strings) and they
+are not reported again. Expect a few wrong flags in stage 2, mostly negative sentences ("we do not
+install X") and claims the client makes on one page and qualifies on another.
+
 ## 7. Orphans and dead internal links
 
 Both come straight out of the index, no extra work:
