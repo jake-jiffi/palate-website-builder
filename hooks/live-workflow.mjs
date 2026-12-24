@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { slugsRead } from "./tool-names.mjs";
 import { hookWorkflow, reportRoute } from "../scripts/lib/workflow-route.mjs";
 
 /** What a session opening in a live project is told, or null anywhere else. */
@@ -40,9 +41,8 @@ export function handleLiveWorkflow(payload, event, additional = []) {
       // Which references a Palate call read, and whether it answered. This is what lets the
       // runtime refuse a "ready" option whose reference decisions name nothing actually read.
       if (String(payload.tool_name || "").startsWith("mcp__palate__")) {
-        const input = payload.tool_input || {};
-        record.slugs = [...new Set([input.slug, ...(Array.isArray(input.slugs) ? input.slugs : [])].filter(s => typeof s === "string" && s))];
         const response = payload.tool_response ?? payload.tool_output ?? null;
+        record.slugs = slugsRead(payload.tool_input, response);
         const text = typeof response === "string" ? response : JSON.stringify(response ?? "");
         record.ok = Boolean(response) && !/"isError"\s*:\s*true|quota_exceeded/.test(text);
       }

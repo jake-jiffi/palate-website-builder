@@ -9,10 +9,12 @@ You need the [Claude desktop app](https://claude.com/download) and a paid Claude
 1. **Add Palate's marketplace.** In the sidebar, click **Plugins**. (If yours says **Customize**, click that, then **Plugins**.) Click **Add**, then **Add marketplace**, and enter `jake-jiffi/palate-marketplace`.
 2. **Add the plugin.** Choose **palate-website-builder** and click **Add**.
 3. **Connect it.** On the plugin's page, under **Connectors**, click **Connect** beside **palate**. Sign in to Palate in the browser and click **Allow**.
-4. **Open a folder.** Click **Code**. Under the message box, choose **Local**, then the folder control, then **Open folder…**, and pick a new, empty folder.
+4. **Open a folder.** Click **Code**. Under the message box, choose **Local**, then the folder control, then **Open folder…**, and pick a new, empty folder. (If the box is in the middle of the window, the menus are **Open a folder** and **Runs on**.) Then look at the mode beside it and choose **Auto**.
 5. **Ask.** Type what you want, for example: *Use Palate to build a website for my bakery, Crumb Lane, in Thirroul.*
 
-Claude does the rest and shows you a first page. It asks before it does anything that costs money or goes live.
+Your first page takes a few minutes. Claude may ask a question first, such as whether you have photos.
+
+**What you'll be asked to allow depends on the mode.** On **Auto**, Claude checks its own steps and rarely stops, so you can leave it working. On **Manual**, it stops each time it wants to read its instructions, look something up in Palate's library, run a command or write a file, and waits until you click **Allow**. Building a page takes many of those, so stay nearby. In either mode, Palate asks before spending credits.
 
 **If Claude says Node is missing**, download the LTS installer from [nodejs.org](https://nodejs.org), run it, and quit and reopen Claude. Node is the free program Palate's tools run on. The Claude app doesn't include it.
 
@@ -45,6 +47,8 @@ To switch to the plugin's connection, run `claude mcp remove palate --scope user
 | Claude says Palate isn't connected, or needs signing in | In the app: **Plugins**, open Palate, **Connectors**, **Connect**. In a terminal: `/mcp`, **palate**, **Authenticate** |
 | The browser says the request expired | Click **Connect** again. You're signed in now, so it only asks you to **Allow** |
 | "Failed to connect", and you added a token yourself | The token was mistyped or switched off. Run `claude mcp remove palate --scope user`, then sign in instead |
+| Nothing has happened for a while | Look for a question waiting for you in the session. On **Manual**, every step waits for **Allow** |
+| VS Code or a script says Palate isn't connected, but the app says it is | A Palate connector on your Claude account was added and never signed in. Under **Connectors** in the app, sign in to it or remove it |
 | Palate isn't in the list of plugins in the Code tab | Start a new session. Plugins load when a session starts |
 | You've used this month's free reads | Palate shows you a link to continue. Searching stays free |
 
@@ -98,7 +102,7 @@ The rules those tools should follow are in [`skill-lite/`](skill-lite).
 
 **What the plugin adds.** The builder skill, three agents, its commands, the connection to `https://mcp.palatemcp.com/api/mcp` (an address, no token), and hooks. The hooks record which references a build really read, show the upgrade link when the free reads run out, and keep Higgsfield spending inside the budget you agreed. In sites made by the older 1.x builder they also hold back page writes until the research is done. `PALATE_GATE_OFF=1` turns those older checks off.
 
-**What a build needs.** Node 22.23.4 or later (24 is fine) and git. Nothing else, and no other accounts. Going live needs a host, normally `gh` and `vercel`, both signed in. `jq` is used by the older 1.x checks.
+**What a build needs.** Node 22.12 or later and git. Nothing else, and no other accounts. Going live needs a host, normally `gh` and `vercel`, both signed in. `jq` is used by the older 1.x checks.
 
 **Tool names.** The same tool has a different name depending on how it was connected: `mcp__plugin_palate-website-builder_palate__*` from the plugin, `mcp__palate__*` when added by hand, `mcp__claude_ai_<Name>__*` or `mcp__<id>__*` from a claude.ai connector. Permission rules need the name you actually have. The plugin recognises all of them.
 

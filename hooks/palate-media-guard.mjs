@@ -13,20 +13,22 @@
 import fs from "node:fs";
 import { inspectWorkflow } from "../scripts/lib/workflow-route.mjs";
 import * as media from "../scripts/live/media.mjs";
-import { higgsfieldSpend } from "./tool-names.mjs";
+import { higgsfieldCall } from "./tool-names.mjs";
 
 const SPEND_COMMAND = /(?:^|[\s;&|(`'"])(?:\S*\/)?(?:higgsfield|higgs)\s+(?:generate\s+(?:create|workflow)|soul-id\s+create|marketing-studio|product-photoshoot)\b/;
-function deny(reason) {
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } }) + "\n");
+function answer(permissionDecision, permissionDecisionReason) {
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason } }) + "\n");
   process.exit(0);
 }
+const deny = (reason) => answer("deny", reason);
 
 let payload;
 try { payload = JSON.parse(fs.readFileSync(0, "utf8")); } catch { process.exit(0); }
 const tool = String(payload.tool_name || "");
 const isBash = tool === "Bash";
 if (isBash && !SPEND_COMMAND.test(String(payload.tool_input?.command || ""))) process.exit(0);
-if (!isBash && !higgsfieldSpend(payload)) process.exit(0);
+const kind = isBash ? "paid" : higgsfieldCall(payload);
+if (!kind || kind === "free") process.exit(0);
 
 const route = inspectWorkflow([payload.cwd || process.cwd()]);
 if (route.kind !== "live") process.exit(0);
@@ -40,6 +42,8 @@ let state;
 try { state = media.summary(media.readBudget(route.root)); } catch (error) { deny(`The site's media budget cannot be read (${error.message}). No Higgsfield spend until it is repaired.`); }
 if (!state.consent) deny("Nobody has agreed to Higgsfield spend on this site yet. Ask once with AskUserQuestion (see references/generated-media.md) and record the answer with `node scripts/palate.mjs media consent` first.");
 if (state.consent.decision === "declined") deny("The person declined generated media for this site. Build without it.");
+// A tool that is not in the list has no known price, so no budget check can speak for it. The person can.
+if (kind === "unknown") answer("ask", `This uses Higgsfield, and Palate doesn't know what "${tool.split("__").pop()}" costs. It may spend credits outside the ${state.cap} you agreed. Allow it?`);
 if (reserves) {
   let why;
   try { why = media.connectorRefusal(route.root, tool, payload.tool_input || {}); } catch (error) { why = `The site's media budget cannot be read (${error.message}). No Higgsfield spend until it is repaired.`; }

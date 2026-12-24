@@ -91,14 +91,15 @@ test("no answer is not a pass: going live is refused", () => {
   assert.equal(json.hookSpecificOutput.permissionDecision, "deny");
   assert.match(json.hookSpecificOutput.permissionDecisionReason, /couldn't be checked/);
 });
-test("hooks.json asks about going live once per command, and gives the check time", () => {
+test("hooks.json asks about going live, gives the check time, and costs other commands nothing", () => {
   const hooks = JSON.parse(fs.readFileSync(path.join(PACKAGE, "hooks/hooks.json"), "utf8")).hooks;
   const handlers = hooks.PreToolUse.filter((g) => g.matcher === "Bash").flatMap((g) => g.hooks).filter((h) => h.command.includes("palate-keep.mjs"));
-  // Not one handler per tool with an `if`: Claude Code runs every one of them on a command it cannot
-  // read ahead of time (a variable, a substitution), which was seven processes for one command.
-  assert.equal(handlers.length, 1);
-  assert.equal(handlers[0].if, undefined);
-  assert.ok(handlers[0].timeout >= 180);
+  // Claude Code runs every `if` on a command it cannot read ahead of time, so there are two and not one per tool.
+  const runs = (command) => handlers.some((h) => new RegExp(`^${h.if.slice(5, -1).replace(/[.]/g, "\\.").replace(/\*/g, "[\\s\\S]*")}$`).test(command));
+  assert.equal(handlers.length, 2);
+  for (const command of LIVE) assert.ok(runs(command), command);
+  for (const command of ["npm ci", "ls -la", "git status", "npx astro check"]) assert.ok(!runs(command), command);
+  assert.ok(handlers.every((h) => h.timeout >= 180));
   assert.ok(hooks.Stop.flatMap((g) => g.hooks).some((h) => h.command.includes("palate-keep.mjs")));
 });
 

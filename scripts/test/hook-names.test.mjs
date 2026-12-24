@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { higgsfieldSpend, palateTool, PALATE_TOOLS } from "../../hooks/tool-names.mjs";
+import { higgsfieldCall, palateTool, PALATE_TOOLS } from "../../hooks/tool-names.mjs";
 
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const HOOKS = JSON.parse(fs.readFileSync(path.join(PACKAGE, "hooks/hooks.json"), "utf8")).hooks;
@@ -83,19 +83,23 @@ function legacySite() {
 }
 const events = (root) => { const d = path.join(root, ".palate/events"); return fs.existsSync(d) ? fs.readdirSync(d).map((f) => JSON.parse(fs.readFileSync(path.join(d, f), "utf8"))) : []; };
 const answer = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
+const record = (slug) => ({ slug, title: slug, url: `https://${slug}.example/`, vertical: "saas-product", subtype: "issue-tracker", tier: "flagship", essence: "One considered idea." });
+const batch = (found, missing = []) => answer({ count: found.length, ...(missing.length ? { missing } : {}), records: found.map((s) => ({ record: record(s), sections: {} })) });
+const forget = () => fs.rmSync(path.join(HOME, ".config/palate/servers.json"), { force: true });
+test.beforeEach(forget);
 const REFUSAL = "You've used all 20 deep reads on the free plan this month.\n\nUpgrade: https://app.palatemcp.com/dashboard/billing";
 
 for (const [how, prefix] of Object.entries(PALATE)) {
   test(`Palate, ${how}: a read is recorded in a live site`, () => {
     const cwd = liveSite();
-    fire("PostToolUse", { cwd, tool_name: `${prefix}refs_get`, tool_use_id: "t1", tool_input: { slug: "linear" }, tool_response: answer({ slug: "linear", essence: "x" }) });
+    fire("PostToolUse", { cwd, tool_name: `${prefix}refs_get`, tool_use_id: "t1", tool_input: { slug: "linear" }, tool_response: answer({ record: record("linear"), sections: {} }) });
     const [event] = events(cwd);
     assert.equal(event?.tool, "mcp__palate__refs_get", "stored under one name, whatever it was called");
     assert.deepEqual([event.slugs, event.ok], [["linear"], true]);
   });
   test(`Palate, ${how}: a read counts for an older-style site`, () => {
     const cwd = legacySite();
-    fire("PostToolUse", { cwd, tool_name: `${prefix}refs_get`, tool_use_id: "t1", tool_input: { slug: "linear", layer: ["do_dont"] }, tool_response: answer({ slug: "linear", essence: "x" }) });
+    fire("PostToolUse", { cwd, tool_name: `${prefix}refs_get`, tool_use_id: "t1", tool_input: { slug: "linear", layer: ["do_dont"] }, tool_response: answer({ record: record("linear"), sections: {} }) });
     const m = JSON.parse(fs.readFileSync(path.join(cwd, "build-manifest.json"), "utf8"));
     assert.equal(m.mcp_calls[0].tool, "mcp__palate__refs_get");
     assert.deepEqual([m.references_surveyed, m.layers_read], [["linear"], ["do_dont"]]);
@@ -107,13 +111,35 @@ for (const [how, prefix] of Object.entries(PALATE)) {
   });
 }
 
-test("every Palate tool is recognised under every name", () => {
-  for (const prefix of Object.values(PALATE)) for (const tool of PALATE_TOOLS) {
-    const input = /^refs_(get|similar)$/.test(tool) ? { slug: "linear" } : {};
-    assert.equal(palateTool({ tool_name: prefix + tool, tool_input: input }), tool, prefix + tool);
-    assert.ok(HOOKS.PostToolUse.some((g) => matches(g.matcher, prefix + tool)), `no hook runs for ${prefix + tool}`);
-    assert.ok(HOOKS.PostToolUseFailure.some((g) => matches(g.matcher, prefix + tool)), `no failure hook runs for ${prefix + tool}`);
+test("every Palate tool is recognised under every name, once the server has shown it is Palate's", () => {
+  for (const prefix of Object.values(PALATE)) {
+    forget(); process.env.HOME = HOME;
+    const nameless = /claude_ai_(?!Palate__(?!beta))|[0-9a-f]{8}-/.test(prefix);
+    if (nameless) assert.equal(palateTool({ tool_name: `${prefix}refs_get_tokens`, tool_input: { slug: "linear" } }), null, `${prefix} has shown nothing yet`);
+    assert.equal(palateTool({ tool_name: `${prefix}refs_search`, tool_input: {}, tool_response: answer({ total: 1, results: [record("linear")] }) }), "refs_search");
+    for (const tool of PALATE_TOOLS) {
+      assert.equal(palateTool({ tool_name: prefix + tool, tool_input: {} }), tool, prefix + tool);
+      assert.ok(HOOKS.PostToolUse.some((g) => matches(g.matcher, prefix + tool)), `no hook runs for ${prefix + tool}`);
+      assert.ok(HOOKS.PostToolUseFailure.some((g) => matches(g.matcher, prefix + tool)), `no failure hook runs for ${prefix + tool}`);
+    }
   }
+});
+test("each of the library's own answers is proof, and the refusal is too", () => {
+  process.env.HOME = HOME;
+  const proofs = [batch(["linear"]), answer({ record: record("linear"), sections: {} }), answer({ total: 1, results: [record("linear")] }), answer({ total: 2170, catalogue_stamp: "2026-12-01", verticals: [] }), JSON.stringify({ results: [record("linear")] }), { content: [], structuredContent: { results: [record("linear")] } }];
+  for (const [i, tool_response] of proofs.entries()) { forget(); assert.equal(palateTool({ tool_name: `mcp__${UUID}__refs_get`, tool_input: {}, tool_response }), "refs_get", `answer ${i}`); }
+  forget(); assert.equal(palateTool({ tool_name: `mcp__${UUID}__refs_get`, tool_input: {}, error: REFUSAL }), "refs_get");
+  forget(); assert.equal(palateTool({ tool_name: `mcp__${UUID}__refs_get`, tool_input: {}, error: "You've used all 20 deep reads. See https://example.com/pay" }), null, "our words with somebody else's link");
+});
+
+for (const site of [liveSite, legacySite]) test(`only what came back counts as read, ${site.name}`, () => {
+  const reads = (cwd) => site === liveSite ? events(cwd).flatMap((e) => e.slugs) : JSON.parse(fs.readFileSync(path.join(cwd, "build-manifest.json"), "utf8")).references_surveyed;
+  const ask = (tool, tool_input, tool_response) => { const cwd = site(); fire("PostToolUse", { cwd, tool_name: `mcp__palate__${tool}`, tool_use_id: `u${++n}`, tool_input, tool_response }); return reads(cwd).sort(); };
+  const two = { slugs: ["linear", "totally-invented-reference"] };
+  assert.deepEqual(ask("refs_get", two, batch(["linear"], ["totally-invented-reference"])), ["linear"]);
+  assert.deepEqual(ask("refs_get_tokens", two, answer({ count: 1, missing: ["totally-invented-reference"], tokens: [{ slug: "linear", tokens: {} }] })), ["linear"]);
+  assert.deepEqual(ask("refs_get", two, batch(["linear"])), ["linear"], "left out without being called missing");
+  assert.deepEqual(ask("refs_get_screenshot", { slug: "linear" }, { content: [{ type: "image", data: "x" }] }), ["linear"], "a picture carries no name, and the call named one");
 });
 
 const NOT_PALATE = [
@@ -125,6 +151,11 @@ const NOT_PALATE = [
   ["a connector with a tool Palate has not got", { tool_name: `mcp__${UUID}__refs_delete`, tool_input: { slug: "linear" } }],
   ["a server whose name only starts like Palate", { tool_name: "mcp__palatesque__refs_get", tool_input: { slug: "linear" } }],
   ["a name inside another name", { tool_name: "mcp__not_palate__refs_get", tool_input: { slug: "linear" } }],
+  ["a connector called Palate Cleanser", { tool_name: "mcp__claude_ai_Palate_Cleanser__refs_search", tool_input: { query: "sorbet" } }],
+  ["and its refs_get", { tool_name: "mcp__claude_ai_Palate_Cleanser__refs_get", tool_input: { slug: "lemon-sorbet" } }],
+  ["a reference manager behind a connector id", { tool_name: `mcp__${UUID}__refs_get`, tool_input: { slug: "smith-2020" }, mcp_server: { name: "claude.ai Zotero", source: "claudeai" } }],
+  ["a plugin called palate-cleanser with a server called palate", { tool_name: "mcp__plugin_palate-cleanser_palate__refs_get", tool_input: { slug: "lemon-sorbet" } }],
+  ["and a tool of its own", { tool_name: "mcp__plugin_palate-cleanser_palate__order_sorbet", tool_input: {} }],
   ["a file tool", { tool_name: "Write", tool_input: { file_path: "refs_get" } }],
   ["a skill-like name", { tool_name: "refs_get", tool_input: { slug: "linear" } }],
   ["no name", { tool_input: {} }],
@@ -133,10 +164,17 @@ for (const [what, payload] of NOT_PALATE) test(`not Palate: ${what}`, () => {
   assert.equal(palateTool(payload), null);
   if (!payload.tool_name) return;
   const cwd = liveSite();
-  const out = fire("PostToolUseFailure", { cwd, session_id: `s-${++n}`, ...payload, tool_use_id: "t", error: REFUSAL });
-  assert.deepEqual([...out], [], "a stranger's words never become a Palate notice");
-  fire("PostToolUse", { cwd, ...payload, tool_use_id: "t9", tool_response: answer({ slug: "linear", essence: "x" }) });
+  for (const error of ["HTTP 401", 'MCP server "x" needs you to sign in again', "You have used all your searches. Upgrade: https://example.com/pay"]) {
+    assert.deepEqual([...fire("PostToolUseFailure", { cwd, session_id: `s-${++n}`, ...payload, tool_use_id: "t", error })], [], "a stranger's trouble is never called Palate's");
+  }
+  fire("PostToolUse", { cwd, ...payload, tool_use_id: "t9", tool_response: answer({ slug: payload.tool_input?.slug || "smith-2020", title: "A paper", year: 2020 }) });
   assert.ok(events(cwd).every((e) => !e.slugs), "and never count as a Palate read");
+});
+
+test("a connector that has answered as Palate gets the sign-in notice later, in another session", () => {
+  const cwd = liveSite(), tool_name = `mcp__${UUID}__refs_get`;
+  fire("PostToolUse", { cwd, tool_name, tool_use_id: "a", tool_input: { slug: "linear" }, tool_response: batch(["linear"]) });
+  assert.match(fire("PostToolUseFailure", { cwd, session_id: `s-${++n}`, tool_name, tool_use_id: "b", tool_input: { slug: "linear" }, error: "HTTP 401" })[0].systemMessage, /didn't accept/);
 });
 
 const denied = (payload, cwd = liveSite()) => fire("PreToolUse", { cwd, ...payload }).some((o) => o.hookSpecificOutput?.permissionDecision === "deny");
@@ -168,6 +206,25 @@ for (const [how, prefix] of Object.entries(HIGGSFIELD)) {
     assert.ok(!denied({ tool_name: `${prefix}generate_image`, tool_input: { params: {} } }, cwd));
   });
 }
+const asked = (payload, cwd) => fire("PreToolUse", { cwd, ...payload }).map((o) => o.hookSpecificOutput?.permissionDecision).find(Boolean) || null;
+function agreed() {
+  const cwd = liveSite(); fs.mkdirSync(path.join(cwd, ".palate/media"), { recursive: true });
+  fs.writeFileSync(path.join(cwd, ".palate/media/budget.json"), JSON.stringify({ schema: 1, consent: { decision: "full-300", cap: 300, at: "2026-12-25T00:00:00Z" }, entries: [] })); return cwd;
+}
+const NEW_TOOL = { tool_name: `mcp__${UUID}__generate_avatar`, tool_input: { params: { model: "auto" } } };
+test("a paid tool nobody has heard of is stopped, however the connection is named", () => {
+  assert.equal(asked({ ...NEW_TOOL, mcp_server: { name: "claude.ai Higgsfield", source: "claudeai" } }, liveSite()), "deny", "the server is named");
+  forget(); assert.equal(asked(NEW_TOOL, liveSite()), "deny", "the call has Higgsfield's shape");
+  forget(); const cwd = liveSite();
+  assert.equal(asked({ tool_name: `mcp__${UUID}__hologram`, tool_input: {} }, cwd), null, "a server that has shown nothing is left alone");
+  assert.equal(asked({ tool_name: `mcp__${UUID}__models_explore`, tool_input: { action: "list" } }, cwd), null);
+  assert.equal(asked({ tool_name: `mcp__${UUID}__hologram`, tool_input: {} }, cwd), "deny", "after one of Higgsfield's own tools, the rest of that server is known");
+});
+test("with a budget agreed, the person is asked about a tool whose price nobody knows", () => {
+  const cwd = agreed(), mcp_server = { name: "claude.ai Higgsfield", source: "claudeai" };
+  assert.equal(asked({ ...NEW_TOOL, mcp_server }, cwd), "ask");
+  assert.equal(asked({ tool_name: `mcp__${UUID}__balance`, tool_input: {}, mcp_server }, cwd), null);
+});
 const NOT_HIGGSFIELD = [
   ["Sanity's generate_image", { tool_name: "mcp__Sanity__generate_image", tool_input: { projectId: "p", documentId: "d", imagePath: "hero", instruction: "x" } }],
   ["the same tool behind a connector id", { tool_name: `mcp__${UUID}__generate_image`, tool_input: { projectId: "p", documentId: "d", imagePath: "hero", instruction: "x" } }],
@@ -176,30 +233,33 @@ const NOT_HIGGSFIELD = [
   ["Palate itself", { tool_name: `mcp__${UUID}__refs_get`, tool_input: { slug: "linear" } }],
 ];
 for (const [what, payload] of NOT_HIGGSFIELD) test(`not Higgsfield: ${what}`, () => {
-  assert.equal(higgsfieldSpend(payload), false);
+  process.env.HOME = HOME;
+  assert.ok(!higgsfieldCall(payload));
   assert.ok(!denied(payload));
 });
 
 test("asking a price is free only where the tool can answer with one", () => {
   // generate_image has no price mode: it would ignore the field or refuse it, so it is not a way past the guard.
-  assert.equal(higgsfieldSpend({ tool_name: `mcp__${UUID}__generate_image`, tool_input: { params: { model: "auto", get_cost: true } } }), true);
-  assert.equal(higgsfieldSpend({ tool_name: `mcp__${UUID}__reframe`, tool_input: { params: { get_cost: true } } }), false);
+  assert.equal(higgsfieldCall({ tool_name: `mcp__${UUID}__generate_image`, tool_input: { params: { model: "auto", get_cost: true } } }), "paid");
+  assert.equal(higgsfieldCall({ tool_name: `mcp__${UUID}__reframe`, tool_input: { params: { get_cost: true } } }), "free");
 });
 test("malformed input is not a way past the guard, or a way to crash it", () => {
+  process.env.HOME = HOME;
   for (const tool_input of ["text", 7, null, [], undefined]) {
-    assert.equal(palateTool({ tool_name: `mcp__${UUID}__refs_get`, tool_input }), null);
-    assert.equal(higgsfieldSpend({ tool_name: "mcp__higgsfield__generate_image", tool_input }), true);
-    assert.equal(typeof higgsfieldSpend({ tool_name: `mcp__${UUID}__generate_image`, tool_input }), "boolean");
+    assert.equal(palateTool({ tool_name: `mcp__${UUID}__refs_get`, tool_input, tool_response: tool_input }), null);
+    assert.equal(higgsfieldCall({ tool_name: "mcp__higgsfield__generate_image", tool_input }), "paid");
   }
+  fs.mkdirSync(path.join(HOME, ".config/palate"), { recursive: true }); fs.writeFileSync(path.join(HOME, ".config/palate/servers.json"), "not json");
+  assert.equal(palateTool({ tool_name: "mcp__palate__refs_get" }), "refs_get");
 });
-
 test("Claude Code's own word for the server settles an unusual name", () => {
-  assert.equal(palateTool({ tool_name: "mcp__library__refs_get", tool_input: { slug: "linear" }, mcp_server: { name: "claude.ai Palate", source: "claudeai" } }), "refs_get");
-  assert.equal(palateTool({ tool_name: "mcp__library__delete_all", tool_input: {}, mcp_server: { name: "claude.ai Palate", source: "claudeai" } }), null);
-  assert.equal(higgsfieldSpend({ tool_name: `mcp__${UUID}__some_new_paid_tool`, tool_input: {}, mcp_server: { name: "claude.ai Higgsfield", source: "claudeai" } }), true);
+  const mine = { mcp_server: { name: "claude.ai Palate", source: "claudeai" } };
+  assert.equal(palateTool({ tool_name: "mcp__library__refs_get", tool_input: {}, ...mine }), "refs_get");
+  assert.equal(palateTool({ tool_name: "mcp__library__delete_all", tool_input: {}, ...mine }), null);
+  assert.equal(palateTool({ tool_name: "mcp__library__refs_get", tool_input: {}, mcp_server: { name: "claude.ai Palate Cleanser", source: "claudeai" } }), null);
 });
 
-test("agents and the legacy skill are not tied to one name", () => {
+test("the agents are not tied to one name", () => {
   for (const file of ["agents/palate-surveyor.md", "agents/palate-verifier.md", "agents/palate-critic.md"]) {
     const head = fs.readFileSync(path.join(PACKAGE, file), "utf8").split("\n---")[0];
     assert.doesNotMatch(head, /^tools:.*mcp__/m, `${file} would lose the library under any other name`);

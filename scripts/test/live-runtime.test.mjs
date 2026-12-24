@@ -252,11 +252,12 @@ test('a ready option is grounded in references actually read, or says why it is 
   // where no record can exist the option says so instead of passing as checked.
   const invented = { id: 'a', status: 'ready', label: 'a', previewUrl: preview, referenceDecisions: [{ slug: 'totally-invented-reference' }] };
   await assert.rejects(mutate(project, 'option', invented), /no record/);
-  write(project, '.palate/events/zero.json', { schema: 1, event: 'PostToolUse', tool: 'Write', paths: ['src/directions/a/index.astro'] });
-  await assert.rejects(mutate(project, 'option', invented), /no record/);
   await assert.rejects(mutate(project, 'option', { ...invented, readsUnchecked: ' ' }), /no record/);
   await mutate(project, 'option', { ...invented, readsUnchecked: 'Codex keeps no record of library reads' });
   assert.equal(readState(project).directions.find(d => d.id === 'a').readsUnchecked, 'Codex keeps no record of library reads');
+  // One event of any kind means a hook runs here, so "nothing is recorded" is not an excuse.
+  write(project, '.palate/events/zero.json', { schema: 1, event: 'PostToolUse', tool: 'Write', paths: ['src/directions/a/index.astro'] });
+  await assert.rejects(mutate(project, 'option', { ...invented, readsUnchecked: 'I would rather not say' }), /no record/);
   // Where the hook recorded Palate calls, a decision must name a reference that was actually read.
   write(project, '.palate/events/one.json', { schema: 1, event: 'PostToolUse', tool: 'mcp__palate__refs_get', slugs: ['linear'], ok: true });
   write(project, '.palate/events/two.json', { schema: 1, event: 'PostToolUse', tool: 'mcp__palate__refs_get', slugs: ['aesop'], ok: false });

@@ -84,8 +84,10 @@ function groundOption(project, record, input) {
   const seen = recordedSlugs(project);
   delete record.readsUnchecked;
   if (!seen) {
+    // Anything at all in the record means a hook runs here, so a Palate read would be in it too.
+    const kept = fs.existsSync(path.join(project, '.palate', 'events')) && fs.readdirSync(path.join(project, '.palate', 'events')).some(name => name.endsWith('.json'));
     const why = input.readsUnchecked;
-    if (typeof why !== 'string' || !why.trim()) fail('There is no record of this project reading any Palate reference, so the references named here cannot be checked. Read them with the Palate tools from inside the project. If no record can exist (Codex keeps none, or they were read before the project was made), add "readsUnchecked" with that reason; the option is then labelled as unchecked.', 'UNGROUNDED');
+    if (kept || typeof why !== 'string' || !why.trim()) fail(`There is no record of this project reading any Palate reference, so the references named here cannot be checked. Read them with the Palate tools from inside the project.${kept ? '' : ' If this tool keeps no record of what it reads, the command help says how to register the option as unchecked.'}`, 'UNGROUNDED');
     record.readsUnchecked = why.trim();
     return;
   }

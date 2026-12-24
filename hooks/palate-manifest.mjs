@@ -44,7 +44,7 @@ import { fileURLToPath } from "node:url";
 import { isStrayManifest, resolveBuildContext } from "./project-dir.mjs";
 import { handleLiveWorkflow } from "./live-workflow.mjs";
 import { acceptLink, bounded, firstLink, isRefusalText, noticeText, plain, priceFrom, recordWall, safeFreeTools, safeResetAt } from "./wall-notice.mjs";
-import { canonicalName, palateTool } from "./tool-names.mjs";
+import { canonicalName, palateTool, slugsRead } from "./tool-names.mjs";
 import { connectionNotice, isRefusedConnection } from "./connection-notice.mjs";
 import { inspectWorkflow } from "../scripts/lib/workflow-route.mjs";
 import { pluginRootRefusal } from "./project-dir.mjs";
@@ -1086,8 +1086,7 @@ function main() {
     // where it exists and falls back to `slugs` on older entries.
     const returned = [...slugs];
     const content = readContent(result);
-    if (typeof input.slug === "string") slugs.add(input.slug);
-    if (Array.isArray(input.slugs)) for (const s of input.slugs) if (typeof s === "string") slugs.add(s);
+    for (const s of slugsRead(input, result)) slugs.add(s);
     const slugList = [...slugs];
     const entry = { tool, args: input, slugs: slugList, returned, ...(content ? { content } : {}), evidence, ts: new Date().toISOString() };
     m.mcp_calls.push(entry);

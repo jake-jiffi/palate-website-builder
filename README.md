@@ -11,7 +11,7 @@ In the Claude desktop app, on a paid Claude plan:
 1. Click **Plugins**, **Add**, **Add marketplace**, and enter `jake-jiffi/palate-marketplace`.
 2. Choose **palate-website-builder** and click **Add**.
 3. On its page, under **Connectors**, click **Connect** beside **palate**, sign in and click **Allow**. This makes your Palate account if you don't have one.
-4. Click **Code** and open a new, empty folder.
+4. Click **Code**, open a new, empty folder, and set the mode to **Auto**.
 5. Type: *Use Palate to build a website for my bakery.*
 
 In a terminal, it's one command, then `/mcp` to sign in:
@@ -22,11 +22,11 @@ claude plugin install palate-website-builder --marketplace jake-jiffi/palate-mar
 
 [INSTALL.md](INSTALL.md) has the same steps with what to do when something looks different, plus ChatGPT, Codex, Cursor and other tools.
 
-Palate's tools run on [Node](https://nodejs.org) 22.23.4 or later, a free download. macOS and Linux run everything. On Windows, some checks need Git Bash and say so when they can't run.
+Palate's tools run on [Node](https://nodejs.org) 22.12 or later, a free download. macOS and Linux run everything. On Windows, some checks need Git Bash and say so when they can't run.
 
 ## What it sends, and where
 
-- **To Palate** (`mcp.palatemcp.com`): what it looks up in the library, such as a short description of the business, a search or the name of a reference, and the sign-in that says who you are. Your files and your site stay on your computer. [Privacy](https://palatemcp.com/privacy) and [terms](https://palatemcp.com/terms).
+- **To Palate** (`mcp.palatemcp.com`): what it looks up in the library, such as a short description of the business, a search or the name of a reference, and the sign-in that says who you are. Palate keeps a log of these lookups. Your files and your site stay on your computer. [Privacy](https://palatemcp.com/privacy) and [terms](https://palatemcp.com/terms).
 - **To Claude**: everything in your session, as with any Claude session.
 - **To Higgsfield**, only if you connect it and agree to a budget: what's needed to make an image or video.
 - **To your host, GitHub or email service**, only when you ask to put a site live.

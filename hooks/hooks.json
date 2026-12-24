@@ -46,11 +46,12 @@
         "hooks": [
           { "type": "command", "if": "Bash(higgsfield *)", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-media-guard.mjs\"" },
           { "type": "command", "if": "Bash(higgs *)", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-media-guard.mjs\"" },
-          { "type": "command", "timeout": 200, "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-keep.mjs\"" }
+          { "type": "command", "if": "Bash(*vercel*)", "timeout": 200, "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-keep.mjs\"" },
+          { "type": "command", "if": "Bash(*deploy*)", "timeout": 200, "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-keep.mjs\"" }
         ]
       },
       {
-        "matcher": "^mcp__.*[Hh]iggsfield.*__|^mcp__.+__(generate_(image|video|audio|3d)(_batch)?|upscale_(image|video)|remove_background|outpaint_image|reframe|motion_control|voice_change|separate_stems|animation_actions|execute_preset|ads_studio_generate|ai_influencer_generate|build_ai_influencer|soul_train_wizard|moodboard_train|create_voice_from_confirmed_audio|scene_builder_3d_generate_.+|gpu_(generate|job_start|rent|rental_generate)|editing_room_render_timeline|export_editing_room|virality_predictor|video_analysis_create)$",
+        "matcher": "^mcp__([0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|claude_ai_.+)__|^mcp__.*[Hh]iggsfield.*__",
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-media-guard.mjs\"" }
         ]
