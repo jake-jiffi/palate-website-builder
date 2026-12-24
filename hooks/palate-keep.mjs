@@ -14,7 +14,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { invokedDirectly } from "../scripts/lib/invoked-directly.mjs";
-import { folderAfter, pathIn, siteNames, sitesIn } from "./live-site.mjs";
+import { folderAfter, ownProject, pathIn, siteNames, sitesIn, touchedSince, turnBegan } from "./live-site.mjs";
 
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -49,6 +49,9 @@ function goingLive(command, cwd) {
 }
 export const goesLive = (command) => goingLive(command, process.cwd()).length > 0;
 
+const real = (at) => { try { return fs.realpathSync(at); } catch { return path.resolve(at); } };
+const contains = (root, folder) => { const way = path.relative(real(root), real(folder)); return !way.startsWith("..") && !path.isAbsolute(way); };
+
 function main() {
   let p; try { p = JSON.parse(fs.readFileSync(0, "utf8")); } catch { return; }
   const event = p.hook_event_name;
@@ -56,17 +59,20 @@ function main() {
   const cwd = p.cwd || process.cwd(), print = (value) => process.stdout.write(JSON.stringify(value) + "\n");
   if (event === "PreToolUse") {
     const deny = (why) => print({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } });
-    const each = goingLive(p.tool_input?.command, cwd).map((folder) => sitesIn(folder).filter((s) => !s.error));
+    // From a project of its own, what goes live is that project. A site inside it is not what is being published.
+    const each = goingLive(p.tool_input?.command, cwd).map((folder) => sitesIn(folder).filter((s) => !s.error && (!ownProject(folder) || contains(s.root, folder))));
     const unclear = each.find((sites) => sites.length > 1);
-    if (unclear) return deny(`There is more than one Palate site here (${siteNames(unclear)}), so nothing has been checked or put live. Run this from the folder of the one that's going live.`);
+    if (unclear) return deny(`There is more than one Palate site here (${siteNames(unclear)}), so nothing has been checked or put live. Ask which one is going live, then run it from that site's folder.`);
     const roots = [...new Set(each.flat().map((s) => s.root))];
     for (const root of roots) {
       const a = keep("publish", root, 180_000 / roots.length);
       if (a && !a.ok) return deny(a.do || "This site couldn't be checked, so it hasn't been put live. Nothing changed online. Run the check again, and say what stopped it if it fails twice.");
     }
   } else if (event === "Stop") {
-    // With two sites here, nothing says which one changed. Each is still checked before it goes live.
-    const sites = sitesIn(cwd).filter((s) => !s.error);
+    // From the folder above, a site is only checked when this turn changed it: the check also corrects
+    // files, and work on something else is no reason to. Every site is still checked before it goes live.
+    let sites = sitesIn(cwd).filter((s) => !s.error);
+    if (sites.length && !contains(sites[0].root, cwd)) { const began = turnBegan(p.transcript_path); sites = began === null ? [] : sites.filter((s) => touchedSince(s.root, began)); }
     if (sites.length !== 1) return;
     const a = keep("edit", sites[0].root, 20_000);
     if (!a || a.active === false) return;

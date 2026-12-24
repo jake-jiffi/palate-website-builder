@@ -35,6 +35,28 @@ export function sitesIn(folder) {
   return [...found.values()];
 }
 
+/** A folder that is a project of its own: publishing from it publishes that, not a site inside it. */
+export const ownProject = (folder) => ["package.json", ".vercel/project.json"].some((name) => fs.existsSync(path.join(folder, name)));
+
+/** When this turn began: the person's last message in the session's own record. null when it can't be told. */
+export function turnBegan(transcript) {
+  let lines; try { if (fs.statSync(transcript).size > 256e6) return null; lines = fs.readFileSync(transcript, "utf8").split("\n"); } catch { return null; }
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"user"')) continue;
+    let entry; try { entry = JSON.parse(lines[i]); } catch { continue; }
+    // A tool's result and Claude Code's own notes are filed under "user" as well.
+    const content = entry.message?.content;
+    if (entry.type !== "user" || entry.isMeta || entry.isSidechain || (Array.isArray(content) && content.some((part) => part?.type === "tool_result"))) continue;
+    const at = Date.parse(entry.timestamp); return Number.isFinite(at) ? at : null;
+  }
+  return null;
+}
+/** Has anything the site is made of changed since then? However it was changed: a tool, a command, a script. */
+export function touchedSince(root, time) {
+  const newer = (at) => { let stat; try { stat = fs.lstatSync(at); } catch { return false; } return stat.mtimeMs >= time || (stat.isDirectory() && fs.readdirSync(at).some((name) => newer(path.join(at, name)))); };
+  return ["src", "public", "astro.config.mjs", "package.json"].some((name) => newer(path.join(root, name)));
+}
+
 const WORD = String.raw`("[^"]*"|'[^']*'|(?:\\.|[^\s;&|()"'\\])+)`;
 const CD = new RegExp(String.raw`(?:^|[;&|\n({"'\x60]\s*)(?:cd|pushd)\s+(?:--\s+)?${WORD}`, "g");
 /** A path as a command line writes it, from a folder. */
