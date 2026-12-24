@@ -2,12 +2,15 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "palate-website-builder",
   "version": "2.2.0",
-  "description": "Build source-aware Astro websites with live design choices, real Palate references and interactive motion. Continue existing sites and add Shopify buying journeys when the product needs them. Connect the hosted Palate MCP using the account token from app.palatemcp.com.",
+  "description": "Build a website by describing it. Palate shows you working pages to click through, grounded in a library of 2,000+ closely studied real websites, then finishes the one you pick. It also looks after sites you already have. Sign in once and the library is connected.",
   "author": {
     "name": "Jiffi",
     "url": "https://palatemcp.com"
   },
   "homepage": "https://palatemcp.com/docs",
+  "documentationUrl": "https://palatemcp.com/docs",
+  "privacyPolicyUrl": "https://palatemcp.com/privacy",
+  "termsOfServiceUrl": "https://palatemcp.com/terms",
   "repository": "https://github.com/jake-jiffi/palate-website-builder",
   "license": "UNLICENSED",
   "keywords": [
@@ -18,5 +21,10 @@
     "brand",
     "design-tokens",
     "taste"
-  ]
+  ],
+  "network": {
+    "hosts": [
+      "mcp.palatemcp.com"
+    ]
+  }
 }

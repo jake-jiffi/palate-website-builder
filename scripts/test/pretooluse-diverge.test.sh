@@ -240,7 +240,7 @@ want "legacy marker (no brandMode) + valid creation manifest -> allow" ALLOW \
 add_calls() { local d="$1" expr="$2"; local t; t=$(mktemp)
   jq "$expr" "$d/build-manifest.json" > "$t" && mv "$t" "$d/build-manifest.json"; }
 
-# The pelvy shape, exactly: one catalogue listing and two hero screenshots. Enough to prove
+# That shape, exactly: one catalogue listing and two hero screenshots. Enough to prove
 # the MCP answers, nowhere near enough to have read anything.
 SHALLOW='.mcp_calls=[
   {"tool":"mcp__palate__refs_list_verticals","args":{},"slugs":[],"evidence":"content"},
@@ -265,7 +265,7 @@ S18="$TMP/survey18"; mkdir -p "$S18"; echo "$MARKER" > "$S18/.palate-skill-state
 write_valid_manifest "$S18"
 want "no Palate calls at all (no token) -> allow" ALLOW "$(run "$S18" Write "$S18/src/pages/index.astro")"
 
-# === 19. THE PELVY CASE: valid diverge, MCP proven reachable, survey nowhere near depth.
+# === 19. THE THIN-SURVEY CASE: valid diverge, MCP proven reachable, survey nowhere near depth.
 S19="$TMP/survey19"; mkdir -p "$S19"; echo "$MARKER" > "$S19/.palate-skill-state.json"
 write_valid_manifest "$S19"; add_calls "$S19" "$SHALLOW"
 want "MCP answered but the survey is 3 shallow calls -> DENY" DENY "$(run "$S19" Write "$S19/src/pages/index.astro")"
@@ -296,8 +296,8 @@ want "no build-site marker + shallow survey -> allow" ALLOW "$(run "$S24" Write 
 # ===================================================================================
 # THE ORCHESTRATION GUARD (25-29). A Palate build driven by the Workflow tool hands the
 # creative work to agents that never load the doctrine. Measured on two real builds from
-# the same prompt: Wildlings ran zero workflows and wrote its variants in-session (28
-# Palate calls, delighted client); Pelvy ran ten including one for Explore and wrote zero
+# the same prompt: build A ran zero workflows and wrote its variants in-session (28
+# Palate calls, delighted client); build B ran ten including one for Explore and wrote zero
 # variants in-session (3 Palate calls, a day lost).
 # ===================================================================================
 
@@ -327,7 +327,7 @@ want "Workflow with no build-site marker -> allow" ALLOW "$(runw "$O2")"
 # env var belongs to the Claude Code process), so under an orchestration-first mode it would be
 # unable to comply with either instruction. Gathering in parallel is fine and stays allowed.
 wf() { SCRIPT="$2" runw "$1"; }
-for name in pelvy-explore pelvy-ladder-judging pelvy-signup-redesign pelvy-life-pass pelvy-content-layer; do
+for name in clinic-explore clinic-ladder-judging clinic-signup-redesign clinic-life-pass clinic-content-layer; do
   want "real workflow \"$name\" (design work) -> deny" DENY \
     "$(wf "$O1" "export const meta={name:\"$name\",description:\"build the variants\"}")"
 done
@@ -336,8 +336,8 @@ want "a workflow that writes .astro -> deny" DENY \
 want "an UNLABELLED workflow -> deny (fails closed)" DENY \
   "$(wf "$O1" 'export const meta={name:"do-a-thing",description:"do a thing"}')"
 
-want "pelvy-harvest (gathering) -> allow" ALLOW \
-  "$(wf "$O1" 'export const meta={name:"pelvy-harvest",description:"crawl the live site and harvest content"}')"
+want "clinic-harvest (gathering) -> allow" ALLOW \
+  "$(wf "$O1" 'export const meta={name:"clinic-harvest",description:"crawl the live site and harvest content"}')"
 want "measuring every image -> allow" ALLOW \
   "$(wf "$O1" 'export const meta={name:"assets",description:"measure every image dimension via range requests"}')"
 want "competitor research -> allow" ALLOW \

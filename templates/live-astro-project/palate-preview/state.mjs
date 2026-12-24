@@ -8,6 +8,7 @@ export const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 /**
  * @typedef {{id:string, label:string, rationale:string, entry:string,
  * status:'pending'|'ready'|'failed', stale:boolean,
+ * ungrounded?:string, readsUnchecked?:string,
  * thumbnail?:{path:string,sha256:string}}} GalleryDirection
  */
 /** @returns {{state:any, directions:GalleryDirection[], error:string|null}} */
