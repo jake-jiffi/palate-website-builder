@@ -207,7 +207,7 @@ function colourFix(system, property, value) {
     const near = colour && nearestColour(system, colour, property);
     if (!near) return { fix: null, word: colour ? hueWord(colour) : 'colour', near: null };
     // Shades of grey and tints forgive less distance than a strong colour does.
-    if (near.distance * colour.alpha > 0.2 || (!near.kin && colour.alpha > 0.5)) return { fix: null, word: hueWord(colour), near };
+    if (near.distance > 0.2 || !near.kin) return { fix: null, word: hueWord(colour), near };
     text += value.slice(from, literal.start) + (colour.alpha < 1 ? `color-mix(in srgb, var(${near.token.name}) ${Math.round(colour.alpha * 100)}%, transparent)` : `var(${near.token.name})`); from = literal.end;
     words.push({ word: hueWord(colour), name: near.name, exact: near.distance < 0.02 });
   }
@@ -267,8 +267,6 @@ export function scanSource(project, { chosen }) {
   const usedForType = new Set([...blocks.values()].flat().filter(item => TYPE.has(item.property)).flatMap(item => [...item.value.matchAll(/var\(\s*(--[\w-]+)/g)].map(match => match[1])));
   const judge = (file, item, write) => {
     const { property, value } = item, own = /^(?:--|\$|@)/.test(property);
-    // Ink on paper, and a person's own high-contrast colours, are not the site's to theme.
-    if (/\bprint\b|forced-colors/.test(item.media || '')) return;
     const where = { selector: item.selector || item.how || '', property, value: String(value) };
     const heading = property === 'font-size' && !item.how && (item.inline ? /^h[1-6]$/i.test(item.inline.name) : sizesHeading(item.selector));
     if (heading && !/^var\(\s*--once-/.test(value) && !KEYWORD.test(value)) {
@@ -317,7 +315,7 @@ export function scanSource(project, { chosen }) {
     if (!/(?:logo|mark|icon|badge|flag)/i.test(partName(file))) for (const element of doc.elements) for (const attr of element.attributes) {
       if (attr.kind !== 'text' || !/^(?:fill|stroke|stop-color)$/.test(attr.name)) continue;
       const colour = parseColour(attr.value), near = colour && nearestColour(system, colour);
-      if (near && near.distance * colour.alpha > 0.2) find('colour-literal', file, lineAt(text, attr.start), { selector: element.name, property: attr.name, value: attr.value, say: `There's a ${hueWord(colour)} in a drawing that isn't close to any of your colours. The nearest is ${near.name}.`, todo: `Redraw it in the site's colours: fill="currentColor", or a class that uses var(${near.token.name}).` });
+      if (near && near.distance > 0.2) find('colour-literal', file, lineAt(text, attr.start), { selector: element.name, property: attr.name, value: attr.value, say: `There's a ${hueWord(colour)} in a drawing that isn't close to any of your colours. The nearest is ${near.name}.`, todo: `Redraw it in the site's colours: fill="currentColor", or a class that uses var(${near.token.name}).` });
     }
     const tailwind = hasTailwind(project);
     for (const item of classTokens(doc)) {
