@@ -62,20 +62,23 @@ export async function keep(project, event, { build = runBuild, look = checkFinis
 
   await meet(project, chosen, { all: false });
   const last = readLast(project), changedAt = newest(project);
-  if (event === 'edit' && last.at >= changedAt) return { ...idle, active: true };
+  // Nothing has changed since the last look. What it left open is still open, so this isn't a pass, only not worth saying twice.
+  if (event === 'edit' && last.at >= changedAt) return last.keys.length || last.unbuilt ? { ...idle, ok: false, active: true, repeat: true, do: `Nothing has changed since the last check, and it left things open. See them: ${command('system check')} --project "${project}".` } : { ...idle, active: true };
   // A site from before the generated guide gets one, filled from the parts its pages use.
   if (olderSite(project)) { refreshGuideFiles(project, template()); const source = scanSource(project, { chosen }), before = readBefore(project) || new Set(); addToGuide(project, source.findings.filter(item => item.rule === 'part-not-in-guide' && before.has(keyOf(item))), source); }
 
   if (event === 'edit') {
     const { fixed, result } = fixSite(project, { pages: false });
     // A part made for the guide first is not on a page yet. That is the right order, so it waits for publishing.
-    result.findings = result.findings.filter(item => item.rule !== 'unused-part'); result.ok = !result.findings.length && !result.notRun.length;
-    const keys = result.findings.map(keyOf), told = fixed.some(item => !item.quiet), again = keys.length > 0 && keys.every(key => last.keys.includes(key)) && !told;
-    saveLast(project, { at: Math.max(Date.now(), newest(project)), keys });
-    return { ok: result.ok && !told, active: true, repeat: again, ...report(fixed, result, project) };
+    result.findings = result.findings.filter(item => item.rule !== 'unused-part'); const unbuilt = !built(project); if (unbuilt) result.notRun.push('The last build failed and left no finished pages, so titles, links, pictures and motion were not looked at. Run npm run build and fix what stops it.');
+    result.ok = !result.findings.length && !result.notRun.length;
+    const keys = result.findings.map(keyOf), told = fixed.some(item => !item.quiet), again = (keys.length > 0 || unbuilt) && keys.every(key => last.keys.includes(key)) && (!unbuilt || Boolean(last.unbuilt)) && !told;
+    saveLast(project, { at: Math.max(Date.now(), newest(project)), keys, unbuilt });
+    const answer = report(fixed, result, project); if (unbuilt) answer.say = [...answer.say, 'The site didn\'t finish building, so I haven\'t been able to check the finished pages yet.'];
+    return { ok: result.ok && !told, active: true, repeat: again, ...answer };
   }
   let { fixed, result } = fixSite(project, { pages: false });
-  const finish = value => { saveLast(project, { at: Date.now(), keys: value.findings.map(keyOf) }); return { ok: value.ok, active: true, repeat: false, ...report(fixed, value, project) }; };
+  const finish = value => { saveLast(project, { at: Date.now(), keys: value.findings.map(keyOf), unbuilt: !built(project) }); return { ok: value.ok, active: true, repeat: false, ...report(fixed, value, project) }; };
   if (result.findings.length || result.notRun.length) return finish(result);
   for (let round = 0; round < 2; round++) {
     if (staleBuild(project, chosen)) { const problem = await build(project); if (problem) return finish({ ...result, ok: false, notRun: [problem] }); }

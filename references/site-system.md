@@ -19,7 +19,7 @@ Options explore freely. The system starts at the pick: codify it before building
 ## Rules
 
 - Type and colour come from the system however they are written: stylesheet, inline style, class or script. That means `var(--token)`, a system class, or a relative unit (`em`, `%`).
-- A heading's size comes only from its tag or a `heading-style-*` class, never page CSS, not even with a token.
+- A heading's size comes from its tag or a `heading-style-*` class, not page CSS. A bigger one takes `heading-style-display` or a `"once"` size.
 - Bare tags carry the default look. A class is a deliberate variation.
 - Shared spacing uses a token. Other spacing literals are reported, not refused.
 - Layout lives in scoped part classes. No utility system, `is-` combo classes or spacer divs.
@@ -30,10 +30,10 @@ Options explore freely. The system starts at the pick: codify it before building
 - **A new part:** put it in the style guide with every state, then use it.
 - **A new colour or size:** `system add` names it, checks it can be read and shows it in the guide. A value for one place only is added with `"once":"<why>"`. A comment beside a literal excuses nothing.
 - **A different value:** change the token. Every page follows.
-- **When you finish:** `node scripts/palate.mjs keep --event edit`, and `--event publish` before it goes live. Pass on what it says to the owner in its own words, and fix the rest without asking them.
+- **When you finish:** `node scripts/palate.mjs keep --event edit`, and `--event publish` before it goes live. Say what it says in its words. What the owner asked for stays, by the route it names.
 
 ## The check
 
 `system check` needs a fresh build. It fails on type or colour outside the system; a part missing from the guide or used nowhere; a page with no title, no sharing picture or no link to it; a picture with no size; a page that sits still while its siblings move; and anything it could not read. `verify` requires it: `{"scope":"system","argv":["node","scripts/palate.mjs","system","check"]}`.
 
-A project whose own copy lacks these commands uses `node <package>/scripts/palate.mjs ... --project <project>`. What was already on such a site is put on record once and is not held against later edits.
+A project whose own copy lacks these commands uses `node <package>/scripts/palate.mjs ... --project <project>`. What was already on such a site is recorded once and not held against later edits.

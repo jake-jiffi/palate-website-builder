@@ -78,9 +78,11 @@ test('building today and publishing tomorrow does not lose the hold', async t =>
   await run(project, 'keep', { event: 'start' }); write(project, 'dist/offer/index.html', html('Offer', '<h1>Offer</h1>')); await run(project, 'keep', { event: 'start' });
   const known = JSON.parse(read(project, '.palate/keep/last.json')).known; assert.ok(!known.includes('/offer/'));
 });
-test('after a failed build an edit is still checked', async t => {
-  const project = await site(t); await run(project, 'keep', { event: 'start' }); fs.rmSync(path.join(project, 'dist'), { recursive: true }); style(project, '.a { color: #00aaff; }'); const answer = await editDone(project);
-  assert.equal(answer.active, true); assert.equal(answer.ok, false);
+test('after a failed build an edit is still checked, and the pages are said to be unchecked', async t => {
+  const project = await site(t); await run(project, 'keep', { event: 'start' }); fs.rmSync(path.join(project, 'dist'), { recursive: true });
+  edit(project, about, 'Nell cuts', 'Nell still cuts'); const clean = await editDone(project); assert.equal(clean.ok, false); assert.equal(clean.repeat, false); assert.match(clean.say.join(), /didn't finish building/); assert.equal(clean.notRun.length, 1);
+  const still = await editDone(project); assert.equal(still.ok, false, 'asking twice is not passing'); assert.equal(still.repeat, true);
+  style(project, '.a { color: #00aaff; }'); const answer = await editDone(project); assert.equal(answer.ok, false); assert.equal(answer.left[0].rule, 'colour-literal');
 });
 test('a colour that does not exist is reported, even where the fonts come from a package', async t => {
   const project = await site(t); edit(project, about, 'import Enquire', "import '@fontsource/oxanium/700.css';\nimport Enquire"); style(project, '.a { color: var(--color-blue); }'); assert.deepEqual(rules(project), ['unknown-token']);
@@ -88,9 +90,9 @@ test('a colour that does not exist is reported, even where the fonts come from a
 });
 
 test('things are named the way they look, not the way the code names them', async t => {
-  const project = await site(t); edit(project, 'src/styles/system.css', '--color-moss: #5d7050;', '--color-moss: #5d7050;\n  --color-line-soft: #9fb0a0;\n  --color-line-inverse: #c98b86;'); edit(project, 'src/styles/system.css', 'h4, .heading-style-h4 { font-size: 1.375rem; }', 'h4, .heading-style-h4 { font-size: var(--heading-size-h4); }'); edit(project, 'src/styles/system.css', '--text-size-large', '--heading-size-h4: 2.2rem;\n  --text-size-large');
-  style(project, '.a { border-color: #8fa895; } .b { font-size: 2.5rem; } .c { color: #e02020; } .d { font: italic 700 20px/1 Impact; }'); const say = (await editDone(project)).say.join('\n');
-  assert.doesNotMatch(say, /Line soft|Line inverse|\bH4\b|text style isn't one of your site's\.$/m, say); assert.match(say, /you use for lines/); assert.match(say, /closest is Brick/); assert.match(say, /heading size/);
+  const project = await site(t); edit(project, 'src/styles/system.css', '--color-moss: #5d7050;', '--color-moss: #5d7050;\n  --color-line-soft: #9fb0a0;\n  --color-line-inverse: #c98b86;\n  --color-nil-deep: #2c5f8a;'); edit(project, 'src/styles/system.css', 'h4, .heading-style-h4 { font-size: 1.375rem; }', 'h4, .heading-style-h4 { font-size: var(--heading-size-h4); }'); edit(project, 'src/styles/system.css', '--text-size-large', '--heading-size-h4: 2.2rem;\n  --text-size-large');
+  style(project, '.a { border-color: #8fa895; } .b { font-size: 2.5rem; } .c { color: #e02020; } .e { background: #00aaff; } .d { font: italic 700 20px/1 Impact; }'); const say = (await editDone(project)).say.join('\n');
+  assert.doesNotMatch(say, /Line soft|Line inverse|Nil|\bH4\b|text style isn't one of your site's\.$/m, say); assert.match(say, /you use for lines/); assert.match(say, /closest is Brick/); assert.match(say, /heading size/);
   for (const line of say.split('\n')) assert.match(line, /\?$|I used that\.$|now follows/, `"${line}" says what happens next`);
 });
 test('a page is called what the menu calls it, once', async t => {
@@ -105,4 +107,7 @@ test('a fact is changed in what people read, and a common word is not hunted thr
   const project = await site(t); edit(project, about, 'Nell cuts', 'Re-webbing from $45. Nell cuts'); const done = await run(project, 'fact', { input: give(project, { from: '$45', to: '$50' }) }); assert.match(read(project, about), /from \$50\./); assert.equal(done.ok, true);
   await assert.rejects(run(project, 'fact', { input: give(project, { from: 'bench', to: 'table' }) }), /words around it/);
   assert.doesNotMatch(done.say.join(' '), /Nothing on the site says/);
+});
+test('a colour typed into the style guide without a name is reported', async t => {
+  const project = await site(t); edit(project, 'src/styles/system.css', '.button:hover { background: var(--color-ink); }', '.button:hover { background: #00aaff; }'); assert.deepEqual(scanSource(project, { chosen: 'a' }).findings.map(item => [item.rule, item.file]), [['colour-literal', 'src/styles/system.css']]);
 });

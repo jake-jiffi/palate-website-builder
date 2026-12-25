@@ -21,7 +21,18 @@ function teach(doc) {
 }
 function draw() {
   const bar = root.querySelector('.palate-sg__states'); if (!bar) return;
-  bar.replaceChildren(...STATES.filter(([state]) => found.has(state)).map(([state, label]) => { const button = document.createElement('button'); button.type = 'button'; button.textContent = label; button.setAttribute('aria-pressed', String(state === current)); button.addEventListener('click', () => { current = state; show(); draw(); }); return button; }));
+  // Buttons are added as states turn up and then only marked, so the keyboard keeps its place.
+  for (const [state, label] of STATES) if (found.has(state) && ![...bar.children].some(item => item.dataset.state === state)) {
+    const button = document.createElement('button'); button.type = 'button'; button.textContent = label; button.dataset.state = state; button.addEventListener('click', () => { current = state; show(); draw(); });
+    const order = STATES.findIndex(item => item[0] === state), next = [...bar.children].find(item => STATES.findIndex(entry => entry[0] === item.dataset.state) > order); bar.insertBefore(button, next || null);
+  }
+  for (const button of bar.children) button.setAttribute('aria-pressed', String(button.dataset.state === current));
+}
+/** A sample of light words needs a dark ground behind it to be read at all. */
+function ground() {
+  const light = colour => { const [r, g, b] = (colour.match(/[\d.]+/g) || [0, 0, 0]).map(Number); const [x, y, z] = [r, g, b].map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * x + 0.7152 * y + 0.0722 * z; }, canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  const solid = colour => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = colour; canvas.fillRect(0, 0, 1, 1); return `rgb(${[...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3).join(',')})`; }, page = light(solid(getComputedStyle(document.body).backgroundColor)), ink = getComputedStyle(document.body).color;
+  for (const sample of root.querySelectorAll('.palate-sg__row p')) { const own = light(solid(getComputedStyle(sample).color)), ratio = (Math.max(own, page) + 0.05) / (Math.min(own, page) + 0.05); if (ratio < 2) { sample.style.background = ink; sample.style.padding = '0.5em'; } }
 }
 function show() { for (const doc of docs) { if (current) doc.documentElement.dataset.sgState = String(STATES.findIndex(item => item[0] === current)); else delete doc.documentElement.dataset.sgState; } }
 
@@ -51,4 +62,4 @@ async function voice() {
     } catch { /* that page is mid-edit */ }
   }
 }
-teach(document); draw(); voice();
+teach(document); draw(); ground(); voice();

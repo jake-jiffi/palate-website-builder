@@ -66,7 +66,7 @@ test("one folder above the site, everything still happens", () => {
   const { top, sites: [one] } = above(1), named = new RegExp(`--project ${one}\n`); edited(one, minutes(-1));
   assert.match(stop(pack(bad), top, asked(minutes(-10))).asked, named);
   assert.equal(stop(pack(bad), top, asked(minutes(-10))).json.decision, "block");
-  for (const command of ["vercel --prod", "cd site-0 && vercel --prod", "vercel deploy site-0 --prod", "vercel --prod --cwd site-0", "vercel --cwd=./site-0 --prod", 'cd "site-0" && npm run build && cd .. && vercel --prod', `(cd ${one}; npm run deploy)`]) {
+  for (const command of ["vercel --prod", "cd site-0 && vercel --prod", "npm --prefix site-0 run deploy", "vercel deploy site-0 --prod", "vercel --prod --cwd site-0", "vercel --cwd=./site-0 --prod", 'cd "site-0" && npm run build && cd .. && vercel --prod', `(cd ${one}; npm run deploy)`]) {
     const r = publish(pack(bad), top, command); assert.match(r.asked, named, command); assert.equal(r.json.hookSpecificOutput.permissionDecision, "deny", command);
   }
   assert.match(start(pack(good), top).asked, named);
@@ -86,7 +86,7 @@ test("above two sites, the one this turn changed is the one that is checked", ()
   edited(sites[0], minutes(-1)); assert.equal(stop(pack(bad), top, asked(minutes(-10))).asked, "", "both changed, so neither is picked");
 });
 test("somebody's own project goes live whatever sites sit inside it", () => {
-  for (const [count, mark, text] of [[1, "package.json", "{}"], [2, "package.json", "{}"], [1, ".vercel/project.json", '{"projectId":"p"}'], [2, ".vercel/project.json", '{"projectId":"p"}']]) {
+  for (const [count, mark, text] of [[1, "package.json", "{}"], [2, "package.json", "{}"], [1, ".vercel/project.json", '{"projectId":"p"}'], [2, ".vercel/project.json", '{"projectId":"p"}'], [1, "index.html", "<h1>My own page</h1>"]]) {
     const { top, sites } = above(count); fs.mkdirSync(path.dirname(path.join(top, mark)), { recursive: true }); fs.writeFileSync(path.join(top, mark), text);
     for (const command of ["vercel --prod", "npm run deploy", `cd ${top} && vercel --prod`]) { const r = publish(pack(bad), top, command); assert.equal(r.asked + r.out, "", `${count} ${mark} ${command}`); }
     assert.match(publish(pack(bad), top, "cd site-0 && vercel --prod").asked, new RegExp(`--project ${sites[0]}\n$`), "the site itself is still checked");
@@ -133,8 +133,8 @@ test("an edit that could not be checked says so and never blocks", () => {
   assert.equal(json.decision, undefined);
   assert.match(json.systemMessage, /couldn't check/);
 });
-const LIVE = ["vercel --prod", "vercel deploy --prod", "npx vercel@latest --prod", "cd site && vercel --prod --yes", "vercel promote https://x.vercel.app", "vercel deploy --target=production", "npm run deploy", "pnpm deploy", "pnpm run deploy", "yarn deploy", "bun run deploy", "pnpm dlx vercel --prod", "vercel --yes \\\n --prod"];
-const NOT_LIVE = ["vercel", "vercel deploy", "vercel env ls", "npm run build", "echo done", "vercel logs --prod-ish", "npm run deploy:preview", "git commit -m 'vercel --prod later'"];
+const LIVE = ['bash -c "vercel --prod"', "time vercel --prod", "npm --prefix . run deploy", "vercel --prod", "vercel deploy --prod", "npx vercel@latest --prod", "cd site && vercel --prod --yes", "vercel promote https://x.vercel.app", "vercel deploy --target=production", "npm run deploy", "pnpm deploy", "pnpm run deploy", "yarn deploy", "bun run deploy", "pnpm dlx vercel --prod", "vercel --yes \\\n --prod"];
+const NOT_LIVE = ['echo "vercel --prod"', "vercel ls --prod", "vercel logs my-site --prod", "vercel env pull --prod", "vercel", "vercel deploy", "vercel env ls", "npm run build", "echo done", "vercel logs --prod-ish", "npm run deploy:preview", "git commit -m 'vercel --prod later'"];
 for (const command of LIVE) test(`going live is checked first: ${command.replace(/\s+/g, " ")}`, () => {
   const out = publish(pack(bad), site(), command);
   assert.equal(out.json?.hookSpecificOutput.permissionDecision, "deny");

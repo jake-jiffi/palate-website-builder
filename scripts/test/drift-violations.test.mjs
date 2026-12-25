@@ -39,6 +39,14 @@ const FAULTS = [
   ['11 a page with no title', 'missing-title', p => { write(p, 'src/pages/stools/index.astro', page('', '<p class="rise">Piano stools too.</p>')); linkTo(p, '/stools/'); }],
   ['12 a sharing picture that is not there, and a picture with no size', ['missing-social-image', 'image-no-size'], p => { write(p, 'src/pages/stools/index.astro', page('Stools', '<p class="rise">Piano stools too.</p><img src="/img/stool.png" alt="A stool" />', { image: ' image="/img/gone.png"' })); linkTo(p, '/stools/'); }],
 ];
+// The same fault in the shapes code really takes: a value worked out somewhere else, then painted on.
+const CARDS = "{[{ name: 'A', colour: '#00aaff' }, { name: 'B', colour: '#ffcc00' }].map(card => <p class=\"rise\" style={`color: ${card.colour}`}>{card.name}</p>)}";
+const THROUGH_CODE = [
+  ['a colour held in a constant', 'colour-literal', p => { edit(p, 'src/pages/about/index.astro', 'import Enquire', "const accent = '#00aaff';\nimport Enquire"); edit(p, 'src/pages/about/index.astro', '<p class="rise">', '<p class="rise" style={{ color: accent }}>'); }],
+  ['a list of cards, each with a colour', 'colour-literal', p => edit(p, 'src/pages/about/index.astro', '</section>', `${CARDS}</section>`)],
+  ['a part given a tint by the page', 'colour-literal', p => { edit(p, 'src/components/JobCard.astro', 'featured?: boolean }', 'featured?: boolean; tint?: string }'); edit(p, 'src/components/JobCard.astro', 'featured = false }', 'featured = false, tint }'); edit(p, 'src/components/JobCard.astro', '<h3>', '<h3 style={tint && `color: ${tint}`}>'); edit(p, 'src/pages/sofas/index.astro', '<JobCard name="Two seater"', '<JobCard tint="#8800ff" name="Two seater"'); }],
+  ['a size put together in the page', 'type-literal', p => edit(p, 'src/pages/about/index.astro', '<p class="rise">', '<p class="rise" style={{ fontSize: `${70}px` }}>')],
+];
 const JARGON = /\btoken|\bvar\(|--[a-z]|\.astro|\.css|\bsrc\/|\bexit\b|\bgate\b|\blint|og:image|noindex|literal|\bCSS\b|component|system check/i;
 let caught = 0;
 for (const [name, rules, fault] of FAULTS) test(`caught: ${name}`, async () => {
@@ -49,5 +57,9 @@ for (const [name, rules, fault] of FAULTS) test(`caught: ${name}`, async () => {
   const unexpected = found.filter(rule => ![rules].flat().includes(rule) && !(name.startsWith('6') && rule === 'type-literal')); assert.deepEqual(unexpected, [], 'nothing else is reported');
   for (const line of result.say) assert.doesNotMatch(line, JARGON);
   caught++; fs.rmSync(project, { recursive: true, force: true });
+});
+for (const [name, rule, fault] of THROUGH_CODE) test(`caught through code: ${name}`, async () => {
+  const project = copy(good, root, `code-${name.length}`); fault(project); build(project); const result = await check(project); assert.equal(result.ok, false);
+  assert.ok(result.failures.length && result.failures.every(item => item.rule === rule), JSON.stringify(result.failures.map(item => [item.rule, item.file, item.value]))); for (const line of result.say) assert.doesNotMatch(line, JARGON); fs.rmSync(project, { recursive: true, force: true });
 });
 test('all twelve faults are caught', () => { assert.equal(caught, 12); console.log('drift violations caught: 12 of 12'); });

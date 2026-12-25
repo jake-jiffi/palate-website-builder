@@ -45,9 +45,11 @@ refusal names as free are described that way, or `refs_search` alone.
 against your site's own style guide, by itself, when an edit is finished and before anything goes live.
 It catches a colour, size or class from outside your design however it was written, a new piece missing
 from the style guide, a piece or page nobody can reach, a page with no title or sharing picture, a
-picture that makes the page jump, and a page that sits still when the others move. Where there is one
-right answer it makes the change and tells you in a sentence. If you really want a new red, it is added
-to your colours by name, checked so people can read it, and used everywhere. A comment in the code no
+picture that makes the page jump, and a page that sits still when the others move. A near miss is
+matched to your design and you're told in a sentence. Anything further off is left as it is, and you're
+asked whether to keep it. If you really want a new red, it is added to your colours by name, checked so
+people can read it, and used everywhere. No fix ever changes the words on a page, and a photo you give
+stays a photo. A comment in the code no
 longer excuses anything. On a site you already have, what was there before is noted once and left alone.
 
 The style guide (`/_palate/style-guide` in the local preview) is now drawn from your live pages: your

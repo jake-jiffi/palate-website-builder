@@ -41,7 +41,7 @@ export function readSystem(project) {
 
 const ROLE = { text: /text|ink|foreground|\bfg\b|on-/, background: /background|\bbg\b|surface|ground|canvas|paper/, border: /border|line|rule|divider|stroke/ };
 // Words a stylesheet uses for a job or a shade. A token made only of these has no name an owner would know.
-const JOBS = /^(?:lines?|borders?|rules?|dividers?|strokes?|text|words?|body|muted|soft|subtle|faint|strong|inverse|surfaces?|backgrounds?|page|panel|primary|secondary|tertiary|accent|default|base|main|on|nil|none|raised|sunken|\d+)$/i;
+const JOBS = /^(?:lines?|borders?|rules?|dividers?|strokes?|text|words?|body|muted|soft|subtle|faint|strong|inverse|surfaces?|backgrounds?|page|panel|primary|secondary|tertiary|accent|default|base|main|on|nil|none|raised|sunken|deep|light|lighter|dark|darker|bright|pale|mid|hover|edge|tint|shade|\d+)$/i;
 const jobName = token => /line|border|rule|divider|stroke/.test(token) ? 'lines' : /text|ink|word|body/.test(token) ? 'words' : /surface|background|page|panel|ground/.test(token) ? 'backgrounds' : /accent|primary|button|action/.test(token) ? 'buttons and links' : null;
 const isJob = token => { const words = spoken(token).split(/[\s-]+/); return words.every(word => JOBS.test(word)); };
 /** "Brick", or "the pale grey-green you use for lines" where the code has only a job for a name. */

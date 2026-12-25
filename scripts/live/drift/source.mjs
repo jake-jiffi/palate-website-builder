@@ -267,6 +267,9 @@ export function scanSource(project, { chosen }) {
     if (untagged.length) incomplete(`Bare heading tags need their default size in the system: ${untagged.map(level => `h${level}`).join(', ')}.`);
   }
 
+  // A colour typed straight into the system's own rules has no name, so nothing else can follow it and the guide can't show it.
+  for (const file of system.files.filter(name => !name.startsWith('src/motion/'))) for (const item of declarations(texts.get(file) || '')) if (COLOUR.test(item.property) && !/\bprint\b|forced-colors|prefers-contrast/.test(item.media) && literalColours(item.value).some(found => parseColour(found.text)?.alpha > 0)) find('colour-literal', file, item.line, { selector: item.selector, property: item.property, value: item.value, say: 'A colour in your style guide has no name, so nothing else on the site can use it.', todo: `Give it a token at the top of ${SYSTEM} and use var(--token) here.` });
+
   const styled = [...texts].filter(([file]) => !isSystem(file) && !/^src\/(?:style-guide|launch)\//.test(file) && !/^src\/pages\/.*\.(?:[cm]?[jt]s)$/.test(file));
   const blocks = new Map(), defined = new Set(system.tokens.keys()), headingClasses = new Set();
   for (const [file, text] of texts) {

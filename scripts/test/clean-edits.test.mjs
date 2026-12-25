@@ -52,4 +52,14 @@ for (const [name, change] of EDITS) test(`allowed: ${name}`, async () => {
   assert.equal(full.ok, true, JSON.stringify({ failures: full.failures, notRun: full.notRun }, null, 1)); assert.deepEqual(full.say, []);
   allowed++; fs.rmSync(project, { recursive: true, force: true });
 });
+// Every kind of fix at once, on pages that print some of the same values they paint with.
+test('no fix changes a word on any built page', async () => {
+  const project = copy(good, root, 'words'), words = () => Object.fromEntries(['', 'about/', 'chairs/', 'sofas/', 'prices/', 'privacy/'].map(name => [name, read(project, `dist/${name}index.html`).replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '').replace(/<[^>]*\b(?:alt|title|aria-label)="([^"]*)"[^>]*>/g, ' [$1] ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()]));
+  edit(project, 'src/pages/about/index.astro', 'import Enquire', "const product = { name: 'Letterbox', color: 'Red', width: 220 };\nconst swatch = { color: '#b5452c' };\nconst only = { color: '#b7472e', fontSize: '17px' };\nconst accent = '#b5452c';\nimport Enquire");
+  edit(project, 'src/pages/about/index.astro', '<p class="rise">', '<p style={{ order: product.width }}>{product.name}, colour: {product.color}</p><p style={swatch}>We call this {swatch.color}</p><p style={only}>Plain</p><p style={{ color: accent }} title={accent}>Painted {accent}</p><p class="rise text-[17px]" style="color: #b7472e">');
+  edit(project, 'src/pages/about/index.astro', '</BaseLayout>', `</BaseLayout>\n<style>.near { color: #b7472e; font-size: 1.05rem; line-height: 1.55; font-weight: 900; box-shadow: 0 1px 2px rgba(0,0,0,.2); } .near::after { content: "#b7472e"; }</style>`);
+  edit(project, 'src/pages/sofas/index.astro', '<JobCard', '<img src="/img/stool.png" alt="A stool, #b7472e" /><JobCard'); write(project, 'src/components/Review.astro', '<blockquote class="review rise"><p>17px of joy</p></blockquote>'); edit(project, 'src/pages/prices/index.astro', 'import JobCard', "import Review from '../../components/Review.astro';\nimport JobCard"); edit(project, 'src/pages/prices/index.astro', '</section>', '<Review /></section>');
+  build(project); const before = words(), result = await execute({ command: 'system', action: 'fix', project }); assert.ok(new Set(result.fixed.map(item => item.rule)).size >= 4, JSON.stringify(result.fixed.map(item => item.rule))); build(project);
+  assert.deepEqual(words(), before); assert.match(read(project, 'src/pages/about/index.astro'), /content: "#b7472e"/);
+});
 test('all six good edits are allowed', () => { assert.equal(allowed, 6); console.log('clean edits allowed: 6 of 6'); });

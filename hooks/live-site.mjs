@@ -36,7 +36,7 @@ export function sitesIn(folder) {
 }
 
 /** A folder that is a project of its own: publishing from it publishes that, not a site inside it. */
-export const ownProject = (folder) => ["package.json", ".vercel/project.json"].some((name) => fs.existsSync(path.join(folder, name)));
+export const ownProject = (folder) => ["package.json", ".vercel/project.json", "index.html"].some((name) => fs.existsSync(path.join(folder, name)));
 
 /** When this turn began: the person's last message in the session's own record. null when it can't be told. */
 export function turnBegan(transcript) {
