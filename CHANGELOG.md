@@ -73,11 +73,13 @@ scheduling, taking a page down, questions and reports work on these sites too.
 
 **New checks reach old sites, and never hold them up.** Something only a newer rule would find is
 mentioned once, with an offer to fix it, and publishing goes ahead. Three things do stop it, however old
-the site is: a site or page hidden from search, a form that sends nothing, and a private key anyone could
-copy.
+the site is: a site or page people can't find or open, a form that sends nothing, and a private key
+anyone could copy. The form is filled in and sent in a real browser to find out, and nothing leaves your
+computer. If it can't tell, it says so and asks you to try it.
 
 **When a check fails, it says why.** Before, everything could pass and the whole still fail with no
-reason given.
+reason given. If the taste grade can't run on your computer, the site can still go live when you agree
+to it, and the record says it wasn't graded.
 
 ### Codex, Cursor, Gemini and Copilot
 
