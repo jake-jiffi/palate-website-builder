@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 
 export const PREFIX = 'palate-browser-';
 const HOUR = 3600000;
@@ -11,6 +12,12 @@ export const alive = pid => { try { process.kill(pid, 0); return true; } catch (
 export function userOf(folder) {
   for (const name of [folder, path.join(folder, 'profile')]) try { const pid = Number(/-(\d+)$/.exec(fs.readlinkSync(path.join(name, 'SingletonLock')))?.[1]); if (pid && alive(pid)) return pid; } catch {}
   return 0;
+}
+/** Every process that was started with this folder, apart from the one asking. Windows has no quick way to say. */
+export function holders(folder) {
+  if (process.platform === 'win32') return [];
+  const { stdout } = spawnSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  return String(stdout || '').split('\n').filter(line => line.includes(`--user-data-dir=${folder}/`)).map(line => parseInt(line, 10)).filter(pid => pid && pid !== process.pid);
 }
 /** A browser that has just closed can still be writing its last files, so this keeps at it for a few seconds. */
 export async function remove(folder) {

@@ -4,6 +4,7 @@
  *
  *   track(el, fn)     how far el has scrolled through the window, 0 to 1
  *   pin(section, fn, { phone })  the same while a stage stays put, with numbered steps and a phone version
+ *   along(strip, stops)  carries a strip wider than the screen sideways, every stop whole on every phone
  *   handle(el, opts)  something the visitor drags, flicks, or moves with the arrow keys
  *   spring(fn)        a value that follows another with weight, and can change its mind halfway
  *   frames(el, fn)    a drawing loop that only runs on screen and eases off on slow phones
@@ -36,6 +37,7 @@ function follow(el: HTMLElement, measure: (top: number, height: number) => [star
   const scroll = () => { if (near) each(read); };
   const sizes = new ResizeObserver(layout), sight = new IntersectionObserver(([entry]) => { near = Boolean(entry?.isIntersecting); each(read); }, { rootMargin: '25%' });
   sizes.observe(document.documentElement); sizes.observe(el); sight.observe(el);
+  const stage = el.querySelector('[data-stage]'); if (stage) sizes.observe(stage);
   addEventListener('scroll', scroll, { passive: true });
   layout();
   return () => { sizes.disconnect(); sight.disconnect(); removeEventListener('scroll', scroll); };
@@ -87,6 +89,9 @@ type Scene = { steps?: number; /** screens of scrolling for each step */ length?
  * and shows its last state, so lay it out as a list), or give a shorter scene. Somebody who asked for less
  * movement gets the stacked version too, on any screen. If the scene covers words, style [data-stacked] so
  * they can all be read, and do the same for a page with no script, where data-step is never set.
+ *
+ * Give the stage a min-height, never a height. If its words need more than the screen, the visitor reads to
+ * the end of them first, and then it stays put.
  */
 export function pin(section: HTMLElement, onChange: ((state: { p: number; step: number; within: number }) => void) | undefined, options: Scene & { phone: 'stack' | Scene }): Stop {
   let stop: Stop = () => {};
@@ -100,13 +105,44 @@ export function pin(section: HTMLElement, onChange: ((state: { p: number; step: 
       onChange?.({ p, step, within: clamp(p * steps - step) });
     };
     section.toggleAttribute('data-stacked', reduced() || (small && options.phone === 'stack'));
-    if (section.hasAttribute('data-stacked')) { section.style.height = ''; set(1); stop = () => {}; return; }
-    section.style.height = `${(1 + steps * length) * 100}svh`;
-    stop = follow(section, (top, height) => [top, top + height - innerHeight], settling(rests, set));
+    const stage = section.querySelector<HTMLElement>('[data-stage]');
+    if (section.hasAttribute('data-stacked')) { section.style.height = ''; if (stage) stage.style.top = ''; set(1); stop = () => {}; return; }
+    stop = follow(section, top => {
+      const over = Math.max(0, (stage?.offsetHeight ?? 0) - innerHeight); if (stage) stage.style.top = over ? `${-over}px` : '';
+      section.style.height = `calc(${(1 + steps * length) * 100}svh + ${over}px)`;
+      return [top + over, top + section.offsetHeight - innerHeight];
+    }, settling(rests, set));
   };
   start();
   const turn = matchMedia('(max-width: 48rem)'); turn.addEventListener('change', start);
   return () => { turn.removeEventListener('change', start); stop(); };
+}
+
+/**
+ * For a strip wider than the screen: a street, a timeline, a row of rooms. Call the result with pin()'s p and
+ * it carries the strip from stop to stop, with `steps` one less than there are stops. Each stop comes to rest
+ * whole, however narrow the phone, and where there's room the ones beside it are all in or all out.
+ */
+export function along(strip: HTMLElement, stops: Iterable<Element> | ArrayLike<Element>, { margin = 16 } = {}) {
+  const all = Array.from(stops as ArrayLike<Element>) as HTMLElement[]; let marks = [0], now = 0;
+  const show = (p: number) => {
+    now = clamp(p); const at = now * (marks.length - 1), i = Math.min(Math.floor(at), Math.max(0, marks.length - 2)), next = marks[i + 1] ?? marks[i];
+    strip.style.transform = strip.closest('[data-stacked]') ? '' : `translate3d(${-(marks[i] + (next - marks[i]) * (at - i)).toFixed(1)}px, 0, 0)`;
+  };
+  const measure = () => {
+    const frame = strip.parentElement!, wide = frame.clientWidth, left = frame.getBoundingClientRect().left; strip.style.transform = 'none';
+    for (const stop of all) stop.style.maxWidth = `${wide - margin * 2}px`;
+    const boxes = all.map(stop => { const box = stop.getBoundingClientRect(); return [box.left - left, box.right - left]; }), end = Math.max(0, strip.getBoundingClientRect().right - left - wide);
+    marks = boxes.map(([a, b], i) => {
+      const least = b + margin - wide, most = a - margin, want = clamp(clamp((a + b - wide) / 2, 0, end), least, most);
+      const clear = (x: number) => boxes.every(([c, d], j) => j === i || d <= x || c >= x + wide || (c >= x && d <= x + wide));
+      for (let by = 0; by <= most - least; by += 4) for (const x of [want + by, want - by]) if (x >= least && x <= most && clear(x)) return x;
+      return want;
+    });
+    show(now);
+  };
+  const sizes = new ResizeObserver(measure); for (const el of [strip.parentElement!, strip, ...all]) sizes.observe(el);
+  measure(); return show;
 }
 
 /** A value with weight. Call the result with a new target at any time; it carries on from where it is. */

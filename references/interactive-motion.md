@@ -19,20 +19,20 @@ Give it the name, the headline or the main photograph.
 
 ## Build it
 
-`src/motion/motion.ts` has the parts: `track`, `pin`, `handle`, `spring`, `frames`, `pieces`, `morph`. Each hands you a number, and the subject decides what it looks like. Touch, the keyboard, less movement and slow phones are handled. Add an npm library only when they can't do it.
+`src/motion/motion.ts` has the parts: `track`, `pin`, `along` (carries a wide strip sideways), `handle`, `spring`, `frames`, `pieces`, `morph`. Each hands you a number; the subject decides its look. Touch, the keyboard, less movement and slow phones are handled. Add an npm library only when they can't do it.
 
 Mark it `data-signature="what it is"`. Then:
 
 - **The first frame is a finished picture**, before any script runs.
-- **The phone gets its own version**: shorter, stacked or a different idea. `pin()` won't build without one.
+- **The phone gets its own version**: shorter, stacked or a different idea. Every word fits at 320 wide.
 - **Stop anywhere and it still reads**, finished the way they were going. Scrolling decides when something appears, never how much of it. No line crosses words.
 - **The space goes back** when the scene ends.
 - With less movement or no script, every word is there.
 
 ## Then the system
 
-Import `src/motion/motion.css` in the shared layout and set its times and curve to suit the material: iron swings and sits, clay is slow, paper snaps. Sections use `data-motion="arrive"`, groups `gather`, pictures `uncover`. Better, let other pages echo the moment: the tuner's piano keys come level as you pass.
+Set the times and curve in `src/motion/motion.css` to suit the material: iron swings and sits, clay is slow, paper snaps. Sections use `data-motion="arrive"`, groups `gather`, pictures `uncover`. Better, let other pages echo the moment: the tuner's piano keys come level as you pass.
 
 Leave out everything fading up, headings arriving letter by letter, cursors with a tail, tilting cards and logos going round.
 
-`node scripts/palate.mjs motion check` measures up to six pages and says what to fix. Where it couldn't tell, open its pictures. The moment itself is yours to judge.
+`node scripts/palate.mjs motion check` measures up to six pages (`--page /menu/` for one). Where it couldn't tell, open its pictures. The moment is yours to judge.

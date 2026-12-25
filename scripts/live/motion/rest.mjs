@@ -53,16 +53,16 @@ export function inspect() {
   while (walk.nextNode()) {
     const text = words(walk.currentNode.data), el = walk.currentNode.parentElement;
     if (!text || !el || el.closest(quiet) || el.closest('s,del') || (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true }))) continue;
-    const range = document.createRange(); range.selectNodeContents(walk.currentNode);
+    const range = document.createRange(), told = Boolean(el.closest('h1,h2,h3,h4,h5,h6,p,blockquote,dd')); range.selectNodeContents(walk.currentNode);
     for (const [row, line] of [...range.getClientRects()].entries()) {
       if (line.width < 6 || line.height < 6 || line.bottom <= 4 || line.top >= H - 4 || line.right <= 0 || line.left >= W) continue;
       const own = el.getBoundingClientRect(); if (own.width <= 2 || own.height <= 2) continue;
       if (line.top < 0 || line.bottom > H) continue; // half off the screen, like any page
       const strength = faded(el), left = uncut(el, line); if (left === null) { if (uncut(el, line, true) < 0.86) excused.push(['cut-words', text, row]); else if (strength >= 0.55) fine.push(`${text}#${row}`); continue; }
-      if (strength < 0.1 || left < 0.12) continue; // not there at all, which is a state of its own
+      if (strength < 0.1 || left < 0.12) { if (strength >= 0.1 && el.closest('[data-stage]')) excused.push(['cut-words', text, row, told]); continue; } // not there at all, which is a state of its own. In a scene that stays put it may be what doesn't fit
       letters += text.length;
       if (strength < 0.55 && !el.closest(':disabled,[aria-disabled="true"]')) found.push(['half-shown', text, '', row]);
-      if (left < 0.86 || line.right > W + 4 || line.left < -4) { if (board(el, line)) excused.push(['cut-words', text, row]); else suspect('cut-words', text, el, line, '', row); continue; }
+      if (left < 0.86 || line.right > W + 4 || line.left < -4) { if (board(el, line)) excused.push(['cut-words', text, row, told]); else suspect('cut-words', text, el, line, '', row); continue; }
       let covered = 0, points = 0, edge = 0, by = ''; const crossed = new Map(), across = Math.min(24, Math.max(5, Math.round(line.width / 14)));
       // Three rows through the letters: a line that only clips the tops still reads as crossed out.
       for (let i = 0; i < across * 3; i++) {
@@ -141,8 +141,11 @@ async function settled(page, limit) {
   for (let spent = 0, calm = 0; spent < limit && calm < 2; spent += 350) { await wait(350); const now = decode(await page.shot()); calm = difference(last, now) < 0.002 ? calm + 1 : 0; last = now; if (calm === 2) return true; }
   return false;
 }
-/** Stops down the page and collects what was wrong at each stop. */
-export async function rests(page, { scroll, size }) {
+/**
+ * Stops down the page and collects what was wrong at each stop. `wordsOnly` is the quick way, for the narrow
+ * phones: it takes a picture only when something looks wrong.
+ */
+export async function rests(page, { scroll, size }, { wordsOnly = false } = {}) {
   const { height, view } = await page.run(size), last = Math.max(0, height - view), count = Math.min(22, Math.max(1, Math.ceil(last / (view * 0.4)))), faults = new Map(), pictures = new Map(), whole = new Set(), under = new Map(), excused = new Map(), frames = new Map();
   const note = (code, text, y, by = '', row = 0) => { const key = `${code}|${text}`; if (!faults.has(key)) faults.set(key, { code, text, by, rows: new Set(), y: Math.round(y) }); faults.get(key).rows.add(row); };
   const keep = async y => { if (!frames.has(Math.round(y))) frames.set(Math.round(y), await page.shot()); };
@@ -151,7 +154,7 @@ export async function rests(page, { scroll, size }) {
   const look = async y => {
     const state = await page.run(inspect), wrong = [...state.found];
     for (const line of state.fine) whole.add(line);
-    for (const [code, text, row] of state.excused) if (!excused.has(`${text}#${row}`)) excused.set(`${text}#${row}`, { code, text, row, y });
+    for (const [code, text, row, told] of state.excused) if (!excused.has(`${text}#${row}`)) excused.set(`${text}#${row}`, { code, text, row, told, y });
     const known = item => faults.get(`${item.code}|${item.text}`)?.rows.has(item.row);
     const fresh = state.suspects.filter(item => !known(item)), across = fresh.filter(item => item.aside), sliding = across.length ? await slides(across, y) : [];
     fresh.forEach(item => { if (sliding[across.indexOf(item)] && !excused.has(`${item.text}#${item.row}`)) excused.set(`${item.text}#${item.row}`, { ...item, y }); });
@@ -162,7 +165,8 @@ export async function rests(page, { scroll, size }) {
     suspects.forEach((item, index) => { if (over.includes(item) && !hides[over.indexOf(item)]) whole.add(`${item.text}#${item.row}`); else if (seen[index]) wrong.push([item.code, item.text, item.by, item.row]); else if (item.code !== 'half-shown' && !under.has(`${item.text}#${item.row}`)) under.set(`${item.text}#${item.row}`, { ...item, y }); });
     if ([...under.values()].some(item => item.y === y)) await keep(y);
     await page.run(() => { for (const el of document.querySelectorAll('[data-palate-suspect],[data-palate-cover]')) { el.removeAttribute('data-palate-suspect'); el.removeAttribute('data-palate-cover'); } });
-    for (const picture of state.pictures) { const all = pictures.get(picture.index) || []; all.push({ ...picture, y }); pictures.set(picture.index, all); }
+    if (!wordsOnly) for (const picture of state.pictures) { const all = pictures.get(picture.index) || []; all.push({ ...picture, y }); pictures.set(picture.index, all); }
+    if (wordsOnly) return wrong;
     const empty = emptiest(decode(await page.shot())); if (empty.share > EMPTY) wrong.push(['empty-screen', `${Math.round(empty.share * 100)}%`]);
     return wrong;
   };
@@ -172,8 +176,8 @@ export async function rests(page, { scroll, size }) {
     const y = (last * i) / count, from = i ? (last * (i - 1)) / count : 0;
     for (let step = 1; step <= 5; step++) { await page.run(scroll, from + ((y - from) * step) / 5); await wait(16); }
     // Somebody who has stopped: whatever stopping set off is allowed to finish, an opening longest of all.
-    await wait(400);
-    if (restless < 2) restless += (await settled(page, i ? 2500 : 7000)) ? 0 : 1; else await wait(1000); // some pages never stop: a loop, a clock
+    await wait(wordsOnly ? 1000 : 400);
+    if (wordsOnly); else if (restless < 2) restless += (await settled(page, i ? 2500 : 7000)) ? 0 : 1; else await wait(1000); // some pages never stop: a loop, a clock
     // Something still passing through isn't a fault, so anything found has to be there a moment later too.
     const first = await look(y); if (!first.length) continue;
     let left = first; const same = (a, b) => a[0] === b[0] && (a[0] === 'empty-screen' || (a[1] === b[1] && a[3] === b[3]));
@@ -194,9 +198,9 @@ export async function rests(page, { scroll, size }) {
   }
   // Out of sight at one stop is fine if it can be read at another. Never readable anywhere is not.
   for (const [line, item] of under) if (!whole.has(line)) note(item.code, item.text, item.y, item.by, item.row);
-  // A bar, a band sliding past, something that scrolls sideways or the edge of a wide drawing may cut words that can be read at another moment. If there's no such
-  // moment, somebody has to look.
-  for (const [line, item] of excused) if (!whole.has(line) && !faults.has(`${item.code}|${item.text}`)) { await visitAgain(item.y); note(item.code, item.text, item.y, '', 'excused'); }
+  // A bar, a band sliding past, something that scrolls sideways or the edge of a wide drawing may cut words that
+  // can be read at another moment. If there's no such moment, a headline or a sentence is lost, and for a label somebody has to look.
+  for (const [line, item] of excused) if (!whole.has(line) && !faults.has(`${item.code}|${item.text}`)) { await visitAgain(item.y); note(item.code, item.text, item.y, '', item.told && item.code === 'cut-words' ? item.row : 'excused'); }
   // Sure only when it never comes right. Something that is whole at one stop and not at another may be the
   // design, so that goes back with a picture of the stop for somebody to look at.
   const sure = ({ code, text, rows, y }) => (code === 'half-picture' || rows.has('excused') ? false : code === 'empty-screen' ? parseInt(text, 10) > BARE * 100 : triedBothWays.has(y) && [...rows].some(row => !whole.has(`${text}#${row}`)));
