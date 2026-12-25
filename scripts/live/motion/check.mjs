@@ -174,19 +174,29 @@ const RESTS = {
   'half-picture': [text => `Someone who stops here sees part of a picture still covered (${text}).`, 'Use data-motion="uncover", which opens the whole picture once it is due.'],
   'empty-screen': [text => `Someone who stops here sees an almost empty screen (${text} of it is blank).`, 'Shorten the scene, or give the space back once it has finished. A phone needs its own shorter version: pin() takes one.'],
 };
+/** Two pages at a time, because most of the time goes on waiting. What was found is still gone through in order. */
+async function inPairs(list, act, then) {
+  const jobs = []; let going = 0; const queue = [];
+  const slot = () => new Promise(resolve => { if (going < 2) { going += 1; resolve(); } else queue.push(resolve); }), free = () => { const next = queue.shift(); if (next) next(); else going -= 1; };
+  for (const item of list) jobs.push(slot().then(() => act(item)).finally(free));
+  jobs.forEach(job => job.catch(() => {})); for (const [index, item] of list.entries()) await then(item, await jobs[index]);
+}
 export async function motionCheck(project, options = {}) {
   try { return await measure(project, options); } catch (error) {
     if (error.code !== 'CHECK_FAILED' || !/did not answer|browser closed/.test(error.message)) throw error;
     return measure(project, options); // the browser itself stalled: one fresh one, and then it's a failure
   }
 }
-/** `parts` is for this check's own tests: a run of only some parts never passes. */
-async function measure(project, { parts = null, tell = () => {} } = {}) {
+/** `parts` is for this check's own tests: a run of only some parts never passes. Nor does a run of one `page`. */
+async function measure(project, { parts = null, page: one = null, tell = () => {} } = {}) {
   const built = confined(project, 'dist'), doing = part => !parts || parts.includes(part);
   if (!fs.existsSync(path.join(built, 'index.html'))) fail('There is no finished site to look at yet. Build it first (npm run build), then check again.', 'NO_BUILD');
+  const found = pagesOf(built), only = one === null ? null : `/${String(one).replace(/^\/|\/$/g, '')}/`.replace('//', '/'), all = [...found.pages, ...found.unread];
+  if (only && !all.includes(only)) fail(`There's no page at ${only} in the finished site. It has ${all.slice(0, 12).join(', ')}${all.length > 12 ? ` and ${all.length - 12} more` : ''}.`, 'NO_PAGE');
+  const pages = only ? [only] : found.pages, unread = only ? all.filter(page => page !== only) : found.unread;
   // A copy, so building again while this runs can't change the site underneath it. It's kept with the browser's own files, which are deleted however this ends.
-  const browser = await openBrowser(), dist = path.join(fs.realpathSync(browser.folder), 'dist'); let pages, unread, site;
-  try { fs.cpSync(built, dist, { recursive: true }); ({ pages, unread } = pagesOf(dist)); site = await serve(dist); } catch (error) { await browser.close(); throw error; }
+  const browser = await openBrowser(), dist = path.join(fs.realpathSync(browser.folder), 'dist'); let site;
+  try { fs.cpSync(built, dist, { recursive: true }); site = await serve(dist); } catch (error) { await browser.close(); throw error; }
   const problems = [], unsure = [], notes = [], measured = { pages: {} };
   const problem = (code, says, fix, page) => problems.push({ code, page, says, fix });
   // Pictures of the stops it found something at, so nobody has to go and find them.
@@ -220,7 +230,7 @@ async function measure(project, { parts = null, tell = () => {} } = {}) {
     // The signature moment.
     if (doing('moment')) tell('Trying the signature moment with a mouse, a finger and the keyboard.');
     let home = null; if (doing('moment')) for (const url of pages) { const found = await visit(desk, url, page => page.run(inPage.signature)); if (found) { home = url; break; } }
-    if (!home) { if (doing('moment')) problem('no-signature', 'There is no signature moment: nothing marked as the one thing people will remember.', 'Find it from the subject (references/interactive-motion.md), build it, and put data-signature="what it is" on it.'); }
+    if (!home) { if (only) notes.push({ code: 'no-signature', page: only, says: 'The signature moment is on another page, or nowhere. Check the whole site to know.' }); else if (doing('moment')) problem('no-signature', 'There is no signature moment: nothing marked as the one thing people will remember.', 'Find it from the subject (references/interactive-motion.md), build it, and put data-signature="what it is" on it.'); }
     else {
       const [wide, small] = await Promise.all([visit(desk, home, page => moment(page, false)), visit(phone, home, page => moment(page, true))]);
       measured.signature = { page: home, name: wide.name, computer: wide.ways, phone: small?.ways };
@@ -231,36 +241,42 @@ async function measure(project, { parts = null, tell = () => {} } = {}) {
     }
 
     // The words are never lost: with the script blocked, with scripting off, or once everything has run.
-    const told = new Set(); if (doing('words')) for (const url of pages) {
+    const who = { small: phone, wide: desk, blocked: { ...phone, block: ['*.js', '*.mjs', '*.js?*'] }, off: { ...phone, script: false }, calm: { ...phone, reduced: true } }, told = new Set();
+    if (doing('words')) await inPairs(pages, async url => {
       tell(`Reading ${url} with and without scripts, and with less movement.`);
-      const who = { small: phone, wide: desk, blocked: { ...phone, block: ['*.js', '*.mjs', '*.js?*'] }, off: { ...phone, script: false }, calm: { ...phone, reduced: true } };
-      const [small, wide, blocked, off, calm] = await Promise.all(Object.entries(who).map(([name, options]) => visit(options, url, name === 'calm' ? less : page => visitor(page, !['blocked', 'off'].includes(name)))));
-      const said = judge({ small, wide, blocked, off, calm }, told); notes.push(...said.notes.map(note => ({ page: url, ...note })));
+      return Object.fromEntries(await Promise.all(Object.entries(who).map(async ([name, options]) => [name, await visit(options, url, name === 'calm' ? less : page => visitor(page, !['blocked', 'off'].includes(name)))])));
+    }, async (url, visitors) => {
+      const { calm } = visitors;
+      const said = judge(visitors, told); notes.push(...said.notes.map(note => ({ page: url, ...note })));
       // A picture of each place, with a box round what's meant. For something that has gone, the page that still has it as well.
       await Promise.all(said.found.map(async item => {
         const spots = []; for (const one of item.wanted) if (spots.length < 3 && !spots.some(spot => Math.abs(spot.y - one.y) < 600)) spots.push({ y: one.y, near: item.wanted.filter(other => Math.abs(other.y - one.y) < 600) });
-        const look = []; for (const { y, near } of spots) for (const name of [item.who, item.beside].filter(Boolean)) look.push(frame(await visit(who[name], url, page => pointAt(page, near, y)), url, `${{ small: 'phone', wide: 'computer', blocked: 'phone-script-blocked', off: 'phone-no-script', calm: 'phone-less-movement' }[name]}-${item.sure ? 'fault' : 'look'}-${item.code}`));
-        (item.sure ? problems : unsure).push({ code: item.code, page: url, says: item.says, fix: item.fix, look });
+        const look = []; let guess = false; for (const { y, near } of spots) for (const name of [item.who, item.beside].filter(Boolean)) { const shot = await visit(who[name], url, page => pointAt(page, near, y)); if (name === item.who && shot.guess) guess = true; look.push(frame(shot, url, `${{ small: 'phone', wide: 'computer', blocked: 'phone-script-blocked', off: 'phone-no-script', calm: 'phone-less-movement' }[name]}-${item.sure ? 'fault' : 'look'}-${item.code}`)); }
+        (item.sure ? problems : unsure).push({ code: item.code, page: url, says: `${item.says}${guess ? ' It has no place of its own here, so the picture shows about where it would be.' : ''}`, fix: item.fix, look });
       }));
       if (calm.restless > SEEN / 2 || calm.playing) problem('ignores-reduced-motion', 'Someone who has asked their device for less movement still gets things moving by themselves.', 'Wrap it in @media (prefers-reduced-motion: no-preference), or use the parts in src/motion/motion.ts, which already do this. Show the finished state instead.', url);
       if (calm.sign && calm.sign.height < 40) problem('reduced-motion-loses-content', 'Someone who asked for less movement loses the signature moment altogether.', 'Give them its finished state, not an empty space.', url);
-    }
+    });
 
     // Where people stop, and the first thing a phone shows before anything has run or loaded.
-    if (doing('rest')) for (const url of pages) {
-      tell(`Stopping all the way down ${url}, on a phone and a computer.`);
-      const sizes = [[phone, 'on a phone'], [{ width: 1440, height: 900 }, 'on a computer']];
+    // Small phones are still sold and still handed down. Words are what gets cut on them, so that's all they're asked.
+    const sizes = [[phone, 'on a phone', 'phone'], [{ width: 1440, height: 900 }, 'on a computer', 'computer'], [{ width: 360, height: 640, touch: true }, 'on a phone 360 wide', 'phone-360'], [{ width: 320, height: 568, touch: true }, 'on a small phone, 320 wide', 'phone-320']];
+    if (doing('rest')) await inPairs(pages, async url => {
+      tell(`Stopping all the way down ${url}, on three phones and a computer.`);
       // Before any script has run, which is also what a slow connection shows for a while.
-      const [first, ...stops] = await Promise.all([visit({ ...phone, block: ['*.js', '*.mjs', '*.js?*'] }, url, async page => { const frame = await page.shot(); return { ...emptiest(decode(frame)), frame, y: 0 }; }), ...sizes.map(([size]) => visit(size, url, page => rests(page, inPage)))]);
+      return Promise.all([visit({ ...phone, block: ['*.js', '*.mjs', '*.js?*'] }, url, async page => { const frame = await page.shot(); return { ...emptiest(decode(frame)), frame, y: 0 }; }), ...sizes.map(([size], index) => visit(size, url, page => rests(page, inPage, { wordsOnly: index > 1 })))]);
+    }, (url, [first, ...stops]) => {
+      const before = new Set();
       measured.pages[url].firstFrameEmpty = `${Math.round(first.share * 100)}%`;
       if (first.share > EMPTY) (first.share > BARE ? problems : unsure).push({ code: 'blank-first-frame', page: url, says: `The first thing a phone shows is nearly blank (${Math.round(first.share * 100)}% empty) while the opening waits to start.`, fix: 'The opening has to be a finished picture before any script runs. Let the movement start from that, not from nothing.', look: [frame(first, url, 'phone-first')] });
       const built = stops.flatMap(faults => faults.built); if (built.length) notes.push({ code: 'pictures-in-layers', page: url, says: `Some pictures are mostly behind other pictures at every stop, such as ${built[0]}. That's how a drawing is built up, so they aren't counted.` });
       stops.forEach((faults, index) => { for (const code of Object.keys(RESTS)) for (const sure of [true, false]) {
-        const same = faults.filter(item => item.code === code && item.sure === sure); if (!same.length) continue;
+        const same = faults.filter(item => item.code === code && item.sure === sure && !(index > 1 && before.has(`${code}|${item.text}`))); if (!same.length) continue; // said once, on the widest phone it happens on
+        if (index !== 1) for (const item of same) before.add(`${code}|${item.text}`);
         const says = `${RESTS[code][0](same[0].text).replace(/\.$/, '')}, ${sizes[index][1]}, ${same[0].y} pixels down${same.length > 1 ? `, and ${same.length - 1} more like it` : ''}.`;
-        (sure ? problems : unsure).push({ code, page: url, says, fix: `${RESTS[code][1]}${same[0].by ? ` What covers it is ${same[0].by}.` : ''}`, look: [...new Set(same.slice(0, 6).map(item => frame(item, url, index ? 'computer' : 'phone')).filter(Boolean))] });
+        (sure ? problems : unsure).push({ code, page: url, says, fix: `${RESTS[code][1]}${same[0].by ? ` What covers it is ${same[0].by}.` : ''}`, look: [...new Set(same.slice(0, 6).map(item => frame(item, url, sizes[index][2])).filter(Boolean))] });
       } });
-    }
+    });
 
     // A mid-range phone: this computer slowed four times, scrolled with a finger. The best of up to three
     // runs, so a busy computer isn't mistaken for a slow site.
@@ -292,7 +308,7 @@ async function measure(project, { parts = null, tell = () => {} } = {}) {
     fail(`The motion check stopped partway, so it has not passed: ${error.message}`, 'CHECK_FAILED');
   } finally { site.close(); await browser.close(); }
   // Three answers. `ok` is null when it couldn't tell, which is neither a pass nor a fail.
-  const verdict = problems.length ? 'fail' : unsure.length ? 'could not tell' : parts ? 'only part of it was checked' : 'pass';
-  const next = unsure.length ? `It couldn't tell about ${unsure.length === 1 ? 'one thing' : `${unsure.length} things`}. Look at each one, starting with the pictures under "look", and decide: if a visitor who stopped there would think it was finished, it's fine, and if not, use the fix. Say what you saw. Don't report this as a pass until you've looked.` : undefined;
-  return { ok: problems.length || (parts && !unsure.length) ? false : unsure.length ? null : true, verdict, next, scope: 'motion', pages, notLookedAt: unread, problems, unsure, notes, measured, judge: measured.signature ? `This measured that "${measured.signature.name}" works. It can't say whether it's worth remembering. Ask: could a different business use it unchanged? If so, it isn't the moment yet.` : undefined };
+  const verdict = problems.length ? 'fail' : unsure.length ? 'could not tell' : parts ? 'only part of it was checked' : only ? `nothing wrong on ${only}, and the rest was not checked` : 'pass';
+  const next = unsure.length ? `It couldn't tell about ${unsure.length === 1 ? 'one thing' : `${unsure.length} things`}. Look at each one, starting with the pictures under "look", and decide: if a visitor who stopped there would think it was finished, it's fine, and if not, use the fix. Say what you saw. Don't report this as a pass until you've looked.${only ? ` Then check the whole site, without --page.` : ''}` : only && !problems.length ? `That was one page. Before you call the site done, run it once more without --page.` : undefined;
+  return { ok: problems.length || (parts && !unsure.length) ? false : unsure.length || only ? null : true, verdict, next, scope: 'motion', pages, notLookedAt: unread, problems, unsure, notes, measured, judge: measured.signature ? `This measured that "${measured.signature.name}" works. It can't say whether it's worth remembering. Ask: could a different business use it unchanged? If so, it isn't the moment yet.` : undefined };
 }

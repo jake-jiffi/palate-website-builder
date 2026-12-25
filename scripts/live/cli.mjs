@@ -299,7 +299,7 @@ export async function execute(args) {
     return audit(at, { preview: args.action === 'preview', details: args.action === 'details' }); }
   if (args.command === 'facts') { if (args.action !== 'check') fail('Use facts check.'); return factsCheck(resolveProject(args.project)); }
   if (args.command === 'look') return look(resolveProject(args.project), { page: args.page, tell: line => process.stderr.write(`${line}\n`) });
-  if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return motionCheck(resolveProject(args.project), { tell: line => process.stderr.write(`${line}\n`) }); }
+  if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return motionCheck(resolveProject(args.project), { page: args.page ?? null, tell: line => process.stderr.write(`${line}\n`) }); }
   if (args.command === 'palette') return palette(resolveProject(args.project), input);
   if (args.command === 'status') { const status = readStatus(resolveProject(args.project)); return { ok: true, finished: wasFinished(status.state), ...status }; }
   if (args.command === 'verify' && args.check) {

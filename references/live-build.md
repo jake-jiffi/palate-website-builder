@@ -59,7 +59,7 @@ A later change to shared source or to the profile makes the chosen option's reco
 
 ## 5. Prove it
 
-Build, then start three things together, because each works on its own copy or only reads: `look`, whose pictures you check yourself at every stop; `motion check`, about three minutes in the background, which finds words covered, cut off or caught halfway; and the **final-site pass** by a fresh critic, with those pictures. Fix everything they find in one go, within the shared rounds, then run `look` and `motion check` once more. `verify` runs neither.
+Build, then start three things together, because each works on its own copy or only reads: `look`, whose pictures you check yourself at every stop; `motion check`, about three minutes in the background, which finds words covered, cut off or caught halfway; and the **final-site pass** by a fresh critic, with those pictures. Fix everything they find in one go, within the shared rounds (`--page` checks one page as you go), then run `look` and `motion check` once more. `verify` runs neither.
 
 Then run `node scripts/palate.mjs verify` with its input. It needs all of these on the current build:
 

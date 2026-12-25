@@ -25,7 +25,7 @@ ${run} audit           the site audit alone; "audit details" names every page an
 {"claims":[{"page":"/about/","quote":"verbatim from the page","source":"client URL or profile fact","verdict":"supported"}],"opening":{"fact":"the one a rival could not claim","source":"client URL or profile fact","words":"verbatim from the home page headline or the line under it"}}
 Where the site gives two values for one thing, fix it or explain it under "disagreements".`],
   [['look'], `${run} look    pictures of every stop on every built page, on a computer and two phones. --page takes one page, or a preview's address`],
-  [['motion'], `${run} motion check    the built site in a real browser, about three minutes. Exit 2 means it couldn't tell: look at the pictures it names`],
+  [['motion'], `${run} motion check    the built site in a real browser, about three minutes. Exit 2 means it couldn't tell: look at the pictures it names. --page /repairs/ checks one page, and never counts as a pass for the site`],
   [['verify'], `verify: after npm run build. All seven are required, and the five commands are exactly these.
 {"commands":[{"scope":"check","argv":["npm","run","check"]},{"scope":"build","argv":["npm","run","build"]},{"scope":"system","argv":["node","scripts/palate.mjs","system","check"]},{"scope":"seo","argv":["node","scripts/palate.mjs","seo","check"]},{"scope":"facts","argv":["node","scripts/palate.mjs","facts","check"]}],"reviews":[{"scope":"browser","path":".palate/evidence/browser.json","result":"passed"},{"scope":"taste","path":".palate/grade/local-grade.json","result":"passed"}]}
 browser.json: {"cases":[{"name":"enquiry journey","result":"passed"}]}, one for each journey walked.
