@@ -14,6 +14,8 @@ const skip = !findBrowser() && 'no browser on this computer', root = fs.mkdtempS
 test.before(async () => {
   if (skip) return; project = await finished(root); edit(project, 'src/site.ts', "state: ''", "state: 'NSW'"); edit(project, 'src/pages/index.astro', 'import Enquire', "import EnquiryForm from '../launch/EnquiryForm.astro';\nimport PhoneBar from '../launch/PhoneBar.astro';\nimport Enquire");
   edit(project, 'src/pages/index.astro', '</main>', '<section class="padding-global padding-section-large"><h2>Tell us about the chair</h2><EnquiryForm><label>Who would you like? <select name="who"><option>Nell</option><option>Arlo</option></select></label></EnquiryForm></section></main>'); edit(project, 'src/pages/index.astro', '<SiteFooter />', '<SiteFooter /><PhoneBar />'); write(project, 'enquiries.json', JSON.stringify({ to: INBOX, from: '' }));
+  // A list of hours with no "open now" beside it, and a day that differs. The page is built before the day has gone.
+  const soon = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10); edit(project, 'src/site.ts', 'prices: []', `otherDays: ['${soon} closed'] as string[], prices: []`); write(project, 'src/pages/when/index.astro', `---\nimport Hours from '../../launch/Hours.astro';\nimport BaseLayout from '../../layouts/BaseLayout.astro';\n---\n<BaseLayout title="When | Wattle" description="Hours."><main><h1>When</h1><Hours only="list" /></main></BaseLayout>\n`);
   link(project); build(project); browser = await openBrowser(); inbox = standInInbox(INBOX);
 });
 test.after(async () => { inbox?.restore(); await browser?.close(); fs.rmSync(root, { recursive: true, force: true }); });
@@ -28,6 +30,21 @@ test('the bar waits while the opening has its own link to the form, and says how
     const tall = p => p.run(() => { const probe = document.body.appendChild(document.createElement('div')); probe.style.height = 'var(--phone-bar)'; const { height } = probe.getBoundingClientRect(); probe.remove(); return height; }); assert.equal(await tall(page), 56); await page.close();
     const wide = await open(host, { width: 1280, height: 800, touch: false }); assert.equal(await tall(wide), 0); await wide.close();
   } finally { await host.close(); fs.writeFileSync(file, page_); }
+});
+test('a one-off day comes down by itself, with or without an "open now" line or a time zone', { skip }, async () => {
+  const file = path.join(project, 'dist/when/index.html'), built = fs.readFileSync(file, 'utf8'); assert.doesNotMatch(built, /data-hours-now=/); const gone = days => new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const host = await standInHost(project); try {
+    for (const [day, zone, hidden] of [[gone(4), 'Australia/Sydney', true], [gone(4), '', true], [gone(-3), 'Australia/Sydney', false], [gone(-3), '', false], [gone(0), '', false]]) {
+      fs.writeFileSync(file, built.replace(/data-hours-day="[^"]*"/, `data-hours-day="${day}"`).replace(/data-hours-zone="[^"]*"/, `data-hours-zone="${zone}"`)); const page = await browser.newPage({ width: 390, height: 844 }); await page.goto(`${host.origin}/when/`); await wait(400);
+      assert.equal(await page.run(() => document.querySelector('[data-hours-day]').getBoundingClientRect().height === 0), hidden, `${day} ${zone || 'no zone'}`); await page.close();
+    }
+  } finally { fs.writeFileSync(file, built); await host.close(); }
+});
+test('with no script at all, the form asks for one more press and the message arrives', { skip }, async () => {
+  const file = path.join(project, 'dist/index.html'), built = fs.readFileSync(file, 'utf8'); fs.writeFileSync(file, built.replace(/<script type="module"[^]*?<\/script>/g, '')); const host = await standInHost(project, { env: { RESEND_API_KEY: 're_stand_in' } }), page = await browser.newPage({ width: 390, height: 844 }), before = inbox.length; try {
+    await page.goto(`${host.origin}/`); await page.run(() => { const form = document.querySelector('#enquire'); form.elements.name.value = 'Ash'; form.elements['phone or email'].value = 'ash@example.com'; form.elements.message.value = 'No script here.'; form.submit(); }).catch(() => {}); await wait(900);
+    assert.match(await page.run(() => document.body.innerText), /One more press to send your message/); assert.equal(inbox.length, before); await page.run(() => document.querySelector('form').submit()).catch(() => {}); await wait(900); assert.match(await page.run(() => document.body.innerText), /has been sent/); assert.equal(inbox.length, before + 1); inbox.empty();
+  } finally { await page.close(); await host.close(); fs.writeFileSync(file, built); }
 });
 test('on a phone the bar is there until the form is, big enough for a thumb, and never on a computer', { skip }, async () => {
   const host = await standInHost(project); try {
