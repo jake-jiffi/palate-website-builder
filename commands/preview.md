@@ -5,7 +5,7 @@ argument-hint: "[path to the site] [--routes /,/blog] [--full]"
 
 For a project with `palate.project.json` (including a parent directory), use the live-design route below. If the marker is corrupt or unsupported, report it and leave state unchanged.
 
-Use the live-build preview command to open the development gallery or selected page. Check that its owned server is still responding after the command returns. Show the first useful option as soon as it is ready. Read `../references/live-build.md` for the exact commands, then finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
+Run `npm run preview:live` in the project to open the development gallery or selected page. `npm run preview:live -- status` says whether it's still up. Check that its owned server is still responding after the command returns. Show the first useful option as soon as it is ready. Then finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
 
 
 # /palate-website-builder:preview

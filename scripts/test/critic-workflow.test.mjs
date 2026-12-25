@@ -126,6 +126,15 @@ test('references, product identity, evidence and project-state boundaries surviv
   assert.match(read('commands/jury.md'), /preview URL without editable source permits critique only/);
 });
 
+test('commands send people to where the commands are', () => {
+  for (const name of ['adopt', 'edit', 'handover', 'page', 'pick', 'preview', 'publish', 'rollback', 'status']) {
+    const route = read(`commands/${name}.md`).split('\n# ')[0];
+    assert.doesNotMatch(route, /live-build\.md` for the exact commands/, `${name}: that page no longer lists them`);
+  }
+  for (const name of ['adopt', 'handover', 'pick', 'rollback', 'status']) assert.match(read(`commands/${name}.md`), /palate\.mjs --help/, name);
+  assert.match(read('commands/preview.md'), /npm run preview:live/); assert.match(read('commands/publish.md'), /references\/release\.md/);
+});
+
 // What a normal new build loads, held to a number. A rule added to one of these pages has to take
 // the place of another. The figures are words, and each has a little room and no more.
 const ROOM = { [entry]: 620, 'references/live-build.md': 1500, 'references/site-system.md': 800, 'references/critic-review.md': 650, 'agents/palate-critic.md': 850, 'references/local-grade.md': 420, 'references/release.md': 260 };

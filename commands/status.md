@@ -5,7 +5,7 @@ argument-hint: "[path to the site] [--live to probe whether the deployed origin 
 
 For a project with `palate.project.json` (including a parent directory), use the live-design route below. If the marker is corrupt or unsupported, report it and leave state unchanged.
 
-Run `node scripts/palate.mjs status --project <site>` and report current options, selection and stale evidence. Do not infer an absent legacy manifest means that nothing has been recorded. Read `../references/live-build.md` for the exact commands, then finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
+Run `node scripts/palate.mjs status --project <site>` and report current options, selection and stale evidence. Do not infer an absent legacy manifest means that nothing has been recorded. `node scripts/palate.mjs --help` in the project has the exact commands and what they take. Then finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
 
 
 # /palate-website-builder:status
