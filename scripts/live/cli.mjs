@@ -15,6 +15,7 @@ import { auditFinished, heldToIt } from './audit/publish.mjs';
 import { wasFinished } from './drift/check.mjs';
 import { palette } from './palette/index.mjs';
 import { motionCheck } from './motion/check.mjs';
+import { look } from './look.mjs';
 import { help } from './help.mjs';
 
 const runtimeRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -297,6 +298,7 @@ export async function execute(args) {
     if (args.action !== 'preview' && !fs.existsSync(path.join(runtimeRoot, 'digest.json')) && !heldToIt(at) && wasFinished(readState(at))) return auditFinished(at, { details });
     return audit(at, { preview: args.action === 'preview', details: args.action === 'details' }); }
   if (args.command === 'facts') { if (args.action !== 'check') fail('Use facts check.'); return factsCheck(resolveProject(args.project)); }
+  if (args.command === 'look') return look(resolveProject(args.project), { page: args.page, tell: line => process.stderr.write(`${line}\n`) });
   if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return motionCheck(resolveProject(args.project), { tell: line => process.stderr.write(`${line}\n`) }); }
   if (args.command === 'palette') return palette(resolveProject(args.project), input);
   if (args.command === 'status') return { ok: true, ...readStatus(resolveProject(args.project)) };
