@@ -5,12 +5,22 @@ import path from 'node:path';
 import { fail, listFiles, readState } from '../project.mjs';
 import { lineAt } from './parse.mjs';
 import { scanSource, routeOf, isPage } from './source.mjs';
+import { around, tell } from '../open/shown.mjs';
+import { changeDay, changeHours, changePrice, asHours } from '../open/change.mjs';
 
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const digits = text => { const plain = text.replace(/\D/g, ''); return /^\s*\+/.test(text) ? { country: plain.slice(0, 2), rest: plain.slice(2) } : { country: '61', rest: plain.replace(/^0/, '') }; };
 const isPhone = text => /^[\s+()\d.-]+$/.test(text) && text.replace(/\D/g, '').length >= 8;
 
-export function changeFact(project, input) {
+/** Opening hours, a one-off day and a price have a line of their own in the record. Anything else is changed by its words. */
+export async function changeFact(project, input) {
+  if (input.hours !== undefined) return changeHours(project, input.hours);
+  if (input.day !== undefined) return changeDay(project, input.day);
+  if (input.price !== undefined) return changePrice(project, input.price, input.to);
+  const times = input.to !== undefined && await asHours(project, input); if (times) return changeHours(project, times);
+  return changeWords(project, input);
+}
+function changeWords(project, input) {
   const from = String(input.from || '').trim(), to = input.to === undefined ? null : String(input.to).trim();
   if (!from) fail('Say which fact: {"from":"02 5550 0100","to":"02 5550 0199"}. Leave "to" out to see where it appears.');
   if (to !== null && !to) fail('The new value is empty. To remove a fact, edit the page that shows it.');
@@ -22,7 +32,7 @@ export function changeFact(project, input) {
   const pattern = phone
     ? new RegExp(`(?<![\\d+])\\(?(?:\\+?${old.country}[\\s().-]*0?|0)?[\\s().-]*?${[...old.rest].join('[\\s().-]*')}(?!\\d)`, 'g')
     : new RegExp(`(?<![\\w@.$-])(?:${escape(from)}|${escape(from.replace(/&/g, '&amp;'))})(?![\\w@])`, 'g');
-  const chosen = readState(project).selection?.optionId, files = [
+  const finish = to === null ? null : around(project), chosen = readState(project).selection?.optionId, files = [
     ...listFiles(path.join(project, 'src'), 'src').filter(file => !(file.startsWith('src/directions/') && !file.startsWith(`src/directions/${chosen}/`))),
     ...listFiles(path.join(project, 'public'), 'public'),
   ].filter(file => /\.(?:astro|[cm]?[jt]sx?|mdx?|json|ya?ml|html|txt|xml|webmanifest|css|svg|vcf|ics)$/.test(file));
@@ -47,5 +57,6 @@ export function changeFact(project, input) {
   // A fact baked into a picture is the one place this cannot reach.
   const pictures = files.length && listFiles(path.join(project, 'public'), 'public').filter(file => /(?:og|social|share)[^/]*\.(?:png|jpe?g|webp)$/i.test(file));
   if (to !== null && places.length && pictures.length) say.push('If the old one is printed inside a picture, that picture still needs replacing.');
-  return { ok: places.length > 0, changed: [...changed], places, routes, say, next: to !== null && changed.size ? 'Rebuild, then open each route to check nothing wrapped or overflowed.' : undefined };
+  const built = changed.size ? finish?.() : null;
+  return { ok: places.length > 0, changed: [...changed], places, routes, say, ...(built?.shows && { shows: tell(project, built.shows) }), next: to !== null && changed.size ? `${built?.failed ? `The site didn't build: ${built.failed} Put that right, then` : built ? 'Show the owner each line in `shows`, then' : 'Rebuild, then'} open each route to check nothing wrapped or overflowed.` : undefined };
 }

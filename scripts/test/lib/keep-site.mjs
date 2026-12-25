@@ -47,7 +47,7 @@ export function build(project) {
 }
 // Packages are shared, but each site keeps its own node_modules folder: builds cache in there, and two
 // suites running at once would trip over one another's.
-function link(project) { const to = path.join(project, 'node_modules'); fs.mkdirSync(to); for (const name of fs.readdirSync(modules())) if (!/^\.(?:astro|vite)/.test(name)) fs.symlinkSync(path.join(modules(), name), path.join(to, name)); }
+export function link(project) { const to = path.join(project, 'node_modules'); fs.mkdirSync(to); for (const name of fs.readdirSync(modules())) if (!/^\.(?:astro|vite)/.test(name)) fs.symlinkSync(path.join(modules(), name), path.join(to, name)); }
 export async function built(root) { const project = await finished(root); link(project); build(project); return project; }
 /** A second copy of a built site, so each fault starts from the same good one. */
 export function copy(project, root, name) { const to = path.join(root, name); fs.cpSync(project, to, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true }); return to; }
