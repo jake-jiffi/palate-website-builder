@@ -1,5 +1,6 @@
 // Drives a browser this computer already has, over its own debugging connection, with nothing to
 // install: Chrome, Edge, Brave or Chromium, or one a test tool left behind.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,10 +33,11 @@ export async function openBrowser() {
   if (!binary) fail('This check needs Chrome, Edge or Brave on this computer, and none was found. Nothing was measured.', 'NO_BROWSER');
   sweep();
   // Its own throwaway profile and no keychain: it never touches the person's tabs, sign-ins, passwords or history.
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX)); fs.writeFileSync(path.join(folder, 'owner'), String(process.pid));
-  // Before the browser, so there's no moment when it could be left behind.
+  const folder = path.join(os.tmpdir(), `${PREFIX}${crypto.randomBytes(6).toString('hex')}`);
+  // The watcher first, before there's a folder or a browser, so there's no moment when either could be left behind.
   const watcher = spawn(process.execPath, [fileURLToPath(new URL('./watcher.mjs', import.meta.url)), folder], { detached: true, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
   watcher.on('error', () => {}); watcher.stdin.on('error', () => {}); watcher.unref(); watcher.stdin.unref?.();
+  fs.mkdirSync(folder, { mode: 0o700 }); fs.writeFileSync(path.join(folder, 'owner'), String(process.pid));
   const child = spawn(binary, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${path.join(folder, 'profile')}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--use-mock-keychain', '--password-store=basic', '--mute-audio', '--hide-scrollbars', '--disable-background-networking', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
   if (child.pid) watcher.stdin.write(`browser ${child.pid}\n`);
   const gone = new Promise(resolve => { child.once('exit', resolve); child.once('error', resolve); });

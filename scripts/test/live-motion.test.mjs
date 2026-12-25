@@ -12,7 +12,7 @@ import { motionCheck } from '../live/motion/check.mjs';
 import { decode, difference } from '../live/motion/pixels.mjs';
 import { findBrowser, openBrowser } from '../live/motion/browser.mjs';
 import { alive, PREFIX, sweep } from '../live/motion/leftovers.mjs';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 const source = fileURLToPath(new URL('../../templates/live-astro-project/src/motion/', import.meta.url));
 const css = fs.readFileSync(path.join(source, 'motion.css'), 'utf8'), js = stripTypeScriptTypes(fs.readFileSync(path.join(source, 'motion.ts'), 'utf8'));
@@ -249,6 +249,18 @@ for (const signal of ['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGHUP']) test(`a check s
   check.kill(signal); await ended;
   for (let i = 0; i < 100 && (alive(browser) || folder()); i++) await pause(100);
   assert.equal(alive(browser), false, 'the browser has gone'); assert.deepEqual(fs.readdirSync(root).filter(name => name.startsWith('palate-')), [], 'and so have its files');
+});
+test('a check stopped in the instant its browser starts leaves nothing either', { skip: process.platform === 'win32' }, async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'palate-motion-'))); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const running = () => spawnSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1 << 26 }).stdout.split('\n').filter(line => line.includes(`${root}/${PREFIX}`) && !line.includes('watcher.mjs'));
+  t.after(() => { for (const line of running()) try { process.kill(parseInt(line, 10), 'SIGKILL'); } catch {} });
+  for (const later of [0, 2, 5, 10, 20, 40, 80, 160]) {
+    const check = spawn(process.execPath, ['-e', `import(${JSON.stringify(new URL('../live/motion/browser.mjs', import.meta.url).href)}).then(m => m.openBrowser())`], { stdio: 'ignore', env: { ...process.env, TMPDIR: root } }), ended = new Promise(resolve => check.once('exit', resolve));
+    while (!fs.readdirSync(root).some(name => name.startsWith(PREFIX))) await new Promise(resolve => setImmediate(resolve));
+    if (later) await pause(later); check.kill('SIGKILL'); await ended;
+  }
+  for (let i = 0; i < 150 && (running().length || fs.readdirSync(root).some(name => name.startsWith(PREFIX))); i++) await pause(100);
+  assert.deepEqual([running().map(line => line.slice(0, 120)), fs.readdirSync(root).filter(name => name.startsWith(PREFIX))], [[], []]);
 });
 test('an ordinary finish leaves nothing', async () => {
   const browser = await openBrowser(); assert.ok(fs.existsSync(browser.folder)); await browser.close(); assert.equal(fs.existsSync(browser.folder), false);
