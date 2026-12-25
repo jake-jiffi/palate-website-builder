@@ -52,8 +52,8 @@ test('a site made before the shared wording is left as it is', async t => {
 });
 test('a page with its own use of the name, or a number that dials somewhere else, is left as it is', async t => {
   const project = await finished(room(t)); edit(project, about, "import Enquire", "const facts = ['Two people'];\nimport Enquire"); edit(project, about, 'Nell cuts', '{facts[0]} Open until 5pm. Nell cuts');
-  // A record with no country says nothing about how to dial from abroad, and a London number isn't an Australian one.
-  const london = { name: 'x', business: { ...business, telephone: '020 7946 0120', address: { street: '', suburb: '', state: '', postcode: '', country: '' } } }; edit(project, 'src/components/Enquire.astro', 'tel:+61255500120', 'tel:+442079460120');
-  swapTyped(project, london); assert.match(read(project, 'src/components/Enquire.astro'), /tel:\+442079460120/);
   const text = read(project, about); swapTyped(project, site); assert.equal(read(project, about), text, 'facts already means something here');
+  // A record with no country says nothing about how to dial from abroad, and a London number isn't an Australian one.
+  const london = { name: 'x', business: { ...business, telephone: '020 7946 0120', address: { street: '', suburb: '', state: '', postcode: '', country: '' } } }; write(project, 'src/components/Enquire.astro', read(project, 'src/components/Enquire.astro').replace(/href=(?:"tel:[^"]*"|\{[^}]*\})/, 'href="tel:+442079460120"'));
+  swapTyped(project, london); assert.match(read(project, 'src/components/Enquire.astro'), /tel:\+442079460120/);
 });
