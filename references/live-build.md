@@ -30,7 +30,7 @@ If a call says the reads are used up, stop making calls that cost one. In your n
 
 Decide these before drawing anything:
 
-- **The strongest fact:** the one thing in the client's material a rival couldn't say. It goes in the headline or the line under it, in plain words.
+- **The strongest fact in the client's material.** It goes in the headline or the line under it, in plain words.
 - **The one action:** what a ready visitor does next. It's the button in the header and the first button in the opening, worded the same everywhere, and one press from the form. A second way to get in touch is plainer. Anything playful looks like part of the picture, not another button.
 
 **Colour is decided here, before you have any in mind.** Run `node scripts/palate.mjs palette --input <file>` with the client's own colours, a photo, or two or three real things from their work and what colour each is. Open the picture it makes, then choose: each direction takes its own palette, at the shares it gives.
@@ -42,8 +42,6 @@ Each direction lives in `src/directions/<id>/index.astro` with its own parts. Th
 `npm run preview:live` opens the gallery at `/_palate/`. Before you register an option as ready with `option`, photograph it with `look --page <its preview address>` (a computer, a phone and a small phone, every stop down the page), use it by touch and keyboard, and check it with reduced motion and with no JavaScript. Everything has to be readable at every stop, above all beside or under a scene that holds still on a phone. **Share the first link as soon as it's ready**, within about ten minutes, and carry on with the others. Then ask which one, or a mix.
 
 With agreed generated media, follow [generated-media.md](generated-media.md).
-
-These give a machine-made page away: a small label above a heading, a heading in two colours or with one italic word, gradient text, purple or neon glows, rows of matching icon cards, strips of numbers nobody can source, everything in rounded boxes, the same fade on every section, and lines a rival could use unchanged.
 
 **A link or button takes its name from the words on it.** Leave `aria-label` off when there are words, and put a real space between stacked words.
 

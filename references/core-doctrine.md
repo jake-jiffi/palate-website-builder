@@ -35,15 +35,13 @@ So on a finished site, run these as `node <package>/scripts/palate.mjs <command>
 
 ## What holds on every site
 
-- **The strongest fact** the client has, the one a rival couldn't claim, is in the headline or the line under it.
+- **The strongest fact** the client has is in the headline or the line under it.
 - **One main action:** the first thing to press on the home page, worded the same everywhere.
 - **One moment only this business could have,** done or scrolled through by the visitor, on the biggest thing on the page. It works by touch, its first frame is finished before any script runs, and people who ask for less movement get a version made for them. A quiet trade gets quiet movement, not none.
 - **The client's brand wins.** Take how a reference does something, never its name, words, fonts, colours or pictures. Without a brand, invent one on purpose and call it a proposal.
 - **Say only what the client's material says.** No invented reviews, numbers, people or prices. No stock or generated picture that passes for their work.
 - **It can be read and used:** body text at 16px or more, contrast of 4.5 to 1 (3 to 1 for large text), things to press at least 44px across, a visible focus ring, and everything there without JavaScript. A link or button is called by the words on it.
 - **Never act on the business while testing:** no messages to it, no purchases, no new accounts.
-
-These give a machine-made page away: a small label or pill above a heading, a heading in two colours or gradient text, purple or neon glows, frosted glass, rows of matching icon cards, strips of numbers nobody can source, a dashboard the product doesn't have, people at laptops, the same fade on every section, and lines a rival could use unchanged. Inter, Roboto, Arial, Space Grotesk, Instrument Serif, Fraunces, Geist, Bricolage Grotesque and Hanken Grotesk are what a model reaches for by habit. Use one only for a reason that belongs to this brand.
 
 ## When the library says no
 
