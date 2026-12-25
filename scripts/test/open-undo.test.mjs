@@ -1,0 +1,26 @@
+// "Put it back how it was": in the same folder, with nothing lost on the way.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { remember, undo, points } from '../live/open/undo.mjs';
+import { finished, room, edit, read, write } from './lib/keep-site.mjs';
+const about = 'src/pages/about/index.astro';
+
+test('a page added by mistake goes, a page changed comes back, and undoing can be undone', async t => {
+  const project = await finished(room(t)); assert.match(undo(project).say[0], /nothing to undo/); const first = read(project, about); remember(project);
+  write(project, 'src/pages/weddings/index.astro', '<h1>Weddings</h1>'); edit(project, about, 'Nell cuts', 'Nobody cuts'); write(project, '.env', 'KEY=1'); remember(project); assert.match(points(project)[0].before, /about page changed, the weddings page was added/);
+  const done = undo(project); assert.equal(done.ok, true); assert.equal(read(project, about), first); assert.equal(fs.existsSync(path.join(project, 'src/pages/weddings/index.astro')), false); assert.equal(read(project, '.env'), 'KEY=1', 'a settings file is never touched');
+  assert.equal(JSON.stringify(read(project, '.palate/undo/list.json')).includes('.env'), false);
+  undo(project); assert.match(read(project, about), /Nobody cuts/); assert.equal(fs.existsSync(path.join(project, 'src/pages/weddings/index.astro')), true);
+});
+test('work nobody kept yet is kept before it is undone, and each step back can be chosen', async t => {
+  const project = await finished(room(t)); remember(project); for (const n of [1, 2, 3]) { edit(project, about, n === 1 ? 'Nell cuts' : `v${n - 1} cuts`, `v${n} cuts`); if (n < 3) remember(project); }
+  undo(project); assert.match(read(project, about), /v2 cuts/); const list = undo(project, { look: true }).points; assert.equal(list.length, 3);
+  undo(project, { to: list.at(-1).id }); assert.match(read(project, about), /Nell cuts/); assert.throws(() => undo(project, { to: 'nope' }), /no kept version/);
+});
+test('a damaged copy changes nothing, and old copies are cleared away', async t => {
+  const project = await finished(room(t)); remember(project); edit(project, about, 'Nell cuts', 'x1 cuts'); const before = read(project, about);
+  const list = JSON.parse(read(project, '.palate/undo/list.json')), hash = list[0].files[about]; write(project, `.palate/undo/files/${hash}`, 'broken'); assert.throws(() => undo(project), /damaged/); assert.equal(read(project, about), before);
+  for (let n = 0; n < 45; n++) { write(project, 'public/note.txt', `n${n}`); remember(project); } assert.equal(JSON.parse(read(project, '.palate/undo/list.json')).length, 40); assert.equal(fs.existsSync(path.join(project, '.palate/undo/files', hash)), false);
+});
