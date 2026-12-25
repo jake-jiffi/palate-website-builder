@@ -5,18 +5,20 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { SCHEMA, RUNTIME_VERSION, MARKER, sha256, stable, json, fail, noSymlinks, confined, listFiles, atomicJson, resolveProject, readState, validateState, fingerprint, buildFingerprint, readStatus, acquireLock } from './project.mjs';
 import { allowedArtefact, emptyTarget, stagingDirectory, activate, createCheckpoint, restoreCheckpoint, discardStaging } from './checkpoint.mjs';
-import { detect, readBudget, summary, consent, quote, generate, record } from './media.mjs';
+import { detect, readBudget, summary, consent, quote, generate, record, connector } from './media.mjs';
 import { system } from './system.mjs';
 import { keep } from './drift/keep.mjs';
 import { changeFact } from './drift/fact.mjs';
 import { seoCheck, factsCheck, tasteEvidence, probeRelease } from './gates.mjs';
 import { audit } from './audit/index.mjs';
+import { palette } from './palette/index.mjs';
+import { motionCheck } from './motion/check.mjs';
 
 const runtimeRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 function options(args) {
   const parsed = { command: args.shift() || 'status' };
   if (parsed.command === '--help') return { command: 'help' };
-  if (['checkpoint', 'media', 'system', 'seo', 'facts'].includes(parsed.command)) parsed.action = args.shift();
+  if (['checkpoint', 'media', 'system', 'seo', 'facts', 'motion'].includes(parsed.command)) parsed.action = args.shift();
   if (parsed.command === 'audit' && args[0] && !args[0].startsWith('--')) parsed.action = args.shift();
   while (args.length) {
     const flag = args.shift();
@@ -264,8 +266,9 @@ async function media(args, input) {
   if (args.action === 'consent') return consent(project, input, args.op);
   if (args.action === 'quote') return quote(project, input);
   if (args.action === 'generate') return generate(project, input, args.op);
+  if (args.action === 'connector') return connector(project, input, args.op);
   if (args.action === 'record') return record(project, input, args.op);
-  fail('Use media detect, status, consent, quote, generate or record.');
+  fail('Use media detect, status, consent, quote, generate, connector or record.');
 }
 export async function execute(args) {
   const input = args.input ? json(noSymlinks(path.resolve(args.input))) : {};
@@ -276,6 +279,8 @@ export async function execute(args) {
   if (args.command === 'seo') { if (args.action !== 'check') fail('Use seo check.'); return seoCheck(resolveProject(args.project)); }
   if (args.command === 'audit') { if (args.action && !['preview', 'details'].includes(args.action)) fail('Use audit, audit details or audit preview.'); return audit(resolveProject(args.project), { preview: args.action === 'preview', details: args.action === 'details' }); }
   if (args.command === 'facts') { if (args.action !== 'check') fail('Use facts check.'); return factsCheck(resolveProject(args.project)); }
+  if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return motionCheck(resolveProject(args.project), { tell: line => process.stderr.write(`${line}\n`) }); }
+  if (args.command === 'palette') return palette(resolveProject(args.project), input);
   if (args.command === 'status') return { ok: true, ...readStatus(resolveProject(args.project)) };
   if (args.command === 'verify' && args.check) {
     const status = readStatus(resolveProject(args.project));
@@ -378,6 +383,8 @@ node scripts/palate.mjs keep --event start|edit|publish    a finished site: wher
 node scripts/palate.mjs seo check       gate-seo over dist: sitemap, robots, canonicals, structured data, llms.txt
 node scripts/palate.mjs audit           the whole finished site, in plain words; "audit details" lists every page and the name an exception needs. seo check runs it too
 node scripts/palate.mjs facts check     gate-facts over dist, plus the claims in .palate/evidence/facts.json
+node scripts/palate.mjs palette --input FILE   colours to choose from, as pages: {"brand":["#00B2A9"]} or "photo":"src/shop.jpg" or "word":"waratah" or "subject":[{"name":"hammer felt","hex":"#C81E3A"}] or nothing; plus "name", "line", "action", "items", "object" (a cut-out), "count", "seed"
+node scripts/palate.mjs motion check           measures the built site in a real browser: the signature moment, touch, less movement, hidden words, half-finished stops, slow phones, jumps. Where it can't tell, it says so (exit 2) and gives pictures to look at
 node scripts/palate.mjs verify --check is read-only and refuses stale source/build evidence.
 release input, after deploying the verified build: {"url":"https://example.com/","host":"vercel","production":true}
 node scripts/palate.mjs release --input FILE --expect REV --op ID   needs current verification; opens the live site and refuses one that hides from search or names another address. "production":false records a preview
@@ -395,10 +402,12 @@ node scripts/palate.mjs media quote --input FILE              free: which model 
 node scripts/palate.mjs media generate --input FILE --op ID
   {"need":"still","args":["--prompt","...","--aspect_ratio","16:9"],"purpose":"Opening scene","direction":"a","dest":"src/directions/a/media/opening.png"}
   Needs and their models: scripts/live/media-models.json. Later film legs add "chain":"<first leg op>".
-node scripts/palate.mjs media record --input FILE --op ID      {"model":"...","credits":15,"purpose":"...","file":"src/..."}
+node scripts/palate.mjs media connector --input FILE --op ID   the same input for the Higgsfield connector: what to price, then ("quoted":N) the one call to make
+node scripts/palate.mjs media record --input FILE --op ID      {"credits":2,"url":"https://..."} for a connector job, or {"model":"...","credits":15,"purpose":"...","file":"src/..."}
 node scripts/palate.mjs media status
 `); return; }
     const result = await execute(args); process.stdout.write(args.command === 'audit' ? `${result.output}\n` : `${JSON.stringify(result)}\n`);
     if (result.verification?.result === 'failed' || result.ok === false) process.exitCode = 1;
+    else if (result.ok === null) process.exitCode = 2; // it couldn't tell, which isn't a pass
   } catch (error) { process.stderr.write(`${JSON.stringify({ ok: false, code: error.code || 'ERROR', message: error.message })}\n`); process.exitCode = 1; }
 }

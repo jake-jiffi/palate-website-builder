@@ -13,6 +13,7 @@ dist/
 .palate/checkpoints/
 .palate/submissions/
 .palate/cart/
+.palate/motion/
 .palate/media/raw/
 .palate/media/work/
 .vercel/

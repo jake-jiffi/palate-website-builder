@@ -1,0 +1,61 @@
+/* The site's motion system. Everything that moves uses these times and curves, so the site has one
+   way of moving. Change the values in src/styles/system.css to suit the direction: heavy things settle
+   slowly, light things snap. Nothing here hides content: with no script, no support for scroll
+   animation, or a visitor who asked for less movement, every element is simply in its place. */
+:root {
+  --motion-quick: 140ms;   /* an answer to a touch: buttons, links, fields */
+  --motion-settle: 420ms;  /* a thing changing place or shape */
+  --motion-slow: 900ms;    /* the signature moment, and nothing else */
+  --motion-ease: cubic-bezier(0.2, 0.7, 0.1, 1);        /* arriving: quick, then settles */
+  --motion-ease-in-out: cubic-bezier(0.65, 0, 0.25, 1); /* moving from one place to another */
+  --motion-travel: 2.5rem; /* the furthest an ordinary element moves */
+  --motion-stagger: 60ms;
+}
+:where(a, button, summary, input, select, textarea, [role="button"]) { transition: color var(--motion-quick) var(--motion-ease), background-color var(--motion-quick) var(--motion-ease), border-color var(--motion-quick) var(--motion-ease), text-decoration-color var(--motion-quick) var(--motion-ease), transform var(--motion-quick) var(--motion-ease); }
+
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--motion-settle); animation-timing-function: var(--motion-ease-in-out); }
+
+  /* Tied to the scroll itself, so they run off the main thread and stop when the visitor stops. They
+     move or uncover; they never fade, because a fade is the one entrance every template already has. */
+  @supports (animation-timeline: view()) {
+    /* Written out in full on purpose: the build folds "animation: ..." and a timeline into one shorthand
+       that browsers reject, and the motion quietly disappears from the finished site. */
+    [data-motion="arrive"], [data-motion="gather"] > *, [data-motion="uncover"], [data-motion="drift"] { animation-duration: auto; animation-fill-mode: both; animation-timing-function: linear; animation-timeline: view(); }
+    /* arrive: slides up into its place. The ordinary choice for a section. Readable wherever it's stopped. */
+    [data-motion="arrive"] { animation-name: motion-arrive; animation-range: entry 0% entry 90%; animation-timing-function: var(--motion-ease); }
+    /* gather: a group that starts a little spread out and closes up. Later ones start lower, so they never overlap. */
+    [data-motion="gather"] > * { animation-name: motion-arrive; animation-range: entry 0% entry 110%; animation-timing-function: var(--motion-ease); --travel: calc(var(--motion-travel) * 0.5); }
+    [data-motion="gather"] > :nth-child(2) { --travel: calc(var(--motion-travel) * 0.8); }
+    [data-motion="gather"] > :nth-child(n + 3) { --travel: calc(var(--motion-travel) * 1.1); }
+    /* uncover: wrap one picture in it. The scroll only says when; the picture then opens by itself, so nobody
+       ever stops on half of one. */
+    [data-motion="uncover"] { animation-name: motion-seen; animation-range: entry 0% entry 20%; animation-timing-function: step-end; }
+    [data-motion="uncover"] > * { clip-path: inset(0 calc((1 - var(--motion-seen, 1)) * 100%) 0 0); transition: clip-path var(--motion-settle) var(--motion-ease-in-out); }
+    /* drift: a picture that travels slower than the page. Never words. Keep it inside something with overflow: clip. */
+    [data-motion="drift"] { animation-name: motion-drift; animation-range: cover; }
+    /* draw: an SVG line drawn as it's scrolled past. Give each path pathLength="1", and keep it clear of words:
+       half a line across a sentence reads as crossed out. Put a faint
+       copy of the line underneath, so its place is never empty. */
+    [data-motion="draw"] { view-timeline-name: --drawing; }
+    [data-motion="draw"] [pathLength="1"] { stroke-dasharray: 1; animation-name: motion-draw; animation-duration: auto; animation-fill-mode: both; animation-timing-function: linear; animation-timeline: --drawing; animation-range: entry 40% cover 60%; }
+  }
+}
+@property --motion-seen { syntax: "<integer>"; inherits: true; initial-value: 1; }
+@keyframes motion-seen { from { --motion-seen: 0; } to { --motion-seen: 1; } }
+@keyframes motion-arrive { from { translate: 0 var(--travel, var(--motion-travel)); } }
+@keyframes motion-drift { from { translate: 0 calc(var(--motion-travel) * -1); } to { translate: 0 var(--motion-travel); } }
+@keyframes motion-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+/* A stage that stays put while its section scrolls past: pin() in motion.ts tells it how far along it is, and
+   takes the extra height away again on a phone that gets the stacked version. */
+[data-motion="pin"]:not([data-stacked]) > [data-stage] { position: sticky; top: 0; min-height: 100vh; min-height: 100svh; }
+/* Stacked, it still holds whatever is laid out inside it, or that would spread over the sections below. */
+[data-motion="pin"][data-stacked] > [data-stage] { position: relative; }
+/* A thing the visitor moves: handle() in motion.ts. Sideways drags leave the page free to scroll. */
+[data-motion="handle"] { touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
+[data-motion="handle"][data-axis="y"] { touch-action: none; }
+[data-motion="handle"][data-held] { cursor: grabbing; }
+/* One warning for your own CSS: the build drops `translate` from a rule that also has `transform`. Use one or the other. */
+.motion-piece { display: inline-block; white-space: pre; }
