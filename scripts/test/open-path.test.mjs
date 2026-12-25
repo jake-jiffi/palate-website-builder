@@ -1,0 +1,54 @@
+// From "not open yet" to "you're open", with a stand-in host and a stand-in inbox. The site, its form and
+// the file that answers it are the real ones, in a real browser. Nothing leaves this computer.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execute } from '../live/cli.mjs';
+import { findBrowser } from '../live/motion/browser.mjs';
+import { standInHost, standInInbox } from './lib/stand-in-host.mjs';
+import { finished, build, link, read, write, edit } from './lib/keep-site.mjs';
+
+const INBOX = 'nell@wattlestreet.example', root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'palate-open-')); let turn = 0, project, inbox, host;
+const run = (command, action, input) => { const args = { command, action, project }; if (input) { args.input = path.join(root, `in-${turn++}.json`); fs.writeFileSync(args.input, JSON.stringify(input)); } return execute(args); };
+const state = change => { const file = path.join(project, 'palate.project.json'); fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...change })); };
+test.before(async () => {
+  project = await finished(root); edit(project, 'src/site.ts', "state: ''", "state: 'NSW'"); edit(project, 'src/pages/index.astro', 'import Enquire', "import Enquiry from '../launch/Enquiry.astro';\nimport Enquire");
+  edit(project, 'src/pages/index.astro', '</main>', '<Enquiry class="ask"><label>Your name <input name="name" autocomplete="name" required /></label><label>Email <input type="email" name="email" autocomplete="email" required /></label><label>What needs doing? <textarea name="message" required></textarea></label><button class="button">Send it</button></Enquiry></main>');
+  link(project); build(project); inbox = standInInbox(INBOX); process.env.PALATE_STAND_IN = '1';
+});
+test.after(async () => { await host?.close(); inbox?.restore(); delete process.env.PALATE_STAND_IN; fs.rmSync(root, { recursive: true, force: true }); });
+
+test('a new site says enquiries reach nobody, and what to do first', async () => {
+  const told = await run('open'); assert.equal(told.open, false); assert.match(told.say.join(' '), /Not open yet\. Three things are left.*Enquiries aren't reaching anyone yet\..*Next: put it online\./);
+  assert.match(read(project, 'GUIDE.md'), /Enquiries aren't reaching anyone yet/); assert.match(read(project, 'GUIDE.html'), /Not open yet/); assert.equal(read(project, 'CLAUDE.md'), '@GUIDE.md\n');
+  assert.equal(JSON.stringify(told).includes('undefined'), false);
+});
+test('no test leaves before the owner says yes, or before there is a live site', async () => {
+  await assert.rejects(run('open', 'test', {}), /Ask the owner first/); assert.match((await run('open', 'test', { agreed: 'yes' })).say[0], /isn't online yet/); assert.equal(inbox.length, 0);
+  delete process.env.PALATE_STAND_IN; await assert.rejects(run('open', 'test', { agreed: 'yes', url: 'http://127.0.0.1:9' }), /only opens on this computer/); process.env.PALATE_STAND_IN = '1';
+});
+test('a form with no key behind it is never called proven', { skip: !findBrowser() && 'no browser on this computer' }, async () => {
+  await assert.rejects(run('open', 'inbox', { to: 'nell' }), /isn't an email address/); await run('open', 'inbox', { to: INBOX });
+  host = await standInHost(project); state({ release: { url: host.origin, host: 'vercel', production: true, waitingFor: 'https://wattlestreet.example', at: new Date().toISOString() } });
+  const none = await run('open', 'test', { agreed: 'yes, go on' }); assert.equal(none.ok, false); assert.match(none.say.join(' '), /Enquiries aren't reaching anyone yet\..*isn't connected to an inbox yet/); assert.match(none.next, /the key/); assert.equal(inbox.length, 0); await host.close();
+});
+test('the test goes through the live form, and only the word in the email proves it', { skip: !findBrowser() && 'no browser on this computer' }, async () => {
+  host = await standInHost(project, { env: { RESEND_API_KEY: 're_stand_in' } }); state({ release: { url: host.origin, host: 'vercel', production: true, waitingFor: 'https://wattlestreet.example', at: new Date().toISOString() } });
+  const sent = await run('open', 'test', { agreed: 'yes, go on' }); assert.equal(sent.ok, true, JSON.stringify(sent)); assert.equal(inbox.length, 1); assert.deepEqual(inbox[0].to, [INBOX]);
+  const word = /The word is ([A-Z]+)\./.exec(inbox[0].text)[1]; assert.equal(JSON.stringify(sent).includes(word) || read(project, '.palate/open.json').includes(word), false, 'whoever ran it can\'t read the word');
+  assert.equal((await run('open')).open, false); assert.match(read(project, 'GUIDE.md'), /Tell Claude the word in it/);
+  assert.equal((await run('open', 'arrived', { word: 'yes' })).ok, false); assert.match((await run('open', 'arrived', { arrived: false })).say[0], /Enquiries aren't reaching anyone yet/);
+  await assert.rejects(run('open', 'arrived', {}), /Give the word/);
+  await run('open', 'test', { agreed: 'yes, try again' }); const again = /The word is ([A-Z]+)\./.exec(inbox.at(-1).text)[1], done = await run('open', 'arrived', { word: ` ${again.toLowerCase()} ` }); assert.equal(done.ok, true); assert.match(done.say.join(' '), /Enquiries reach you\. You saw one arrive at nell@.*Next: use your own web address/);
+});
+test('with the address connected, it says you\'re open, and what is proven and what isn\'t', { skip: !findBrowser() && 'no browser on this computer' }, async () => {
+  state({ stage: 'released', release: { url: 'https://wattlestreet.example/', host: 'vercel', production: true, at: new Date().toISOString() } });
+  const told = await run('open'); assert.equal(told.open, true); assert.match(told.say[0], /You're open\. Wattle Street Upholstery is online at wattlestreet\.example, and enquiries reach you\./); assert.match(told.say.join(' '), /An enquiry reached nell@/);
+  assert.doesNotMatch(read(project, 'GUIDE.md'), /Enquiries aren't reaching/); await assert.rejects(run('open', 'done', { step: 'google' }), /owner's words/); await assert.rejects(run('open', 'done', { step: 'inbox', said: 'done' }), /proven by the site itself/);
+  await run('open', 'done', { step: 'google', said: 'all done' }); assert.match(read(project, 'GUIDE.md'), /You told Google on/);
+  // A new inbox has proven nothing.
+  await run('open', 'inbox', { to: 'arlo@wattlestreet.example' }); assert.equal((await run('open')).open, false); assert.match(read(project, 'GUIDE.md'), /Enquiries aren't reaching anyone yet/);
+});
+test('a CLAUDE.md somebody wrote is left alone', async () => { write(project, 'CLAUDE.md', 'mine'); await run('open', 'guide'); assert.equal(read(project, 'CLAUDE.md'), 'mine'); });

@@ -36,7 +36,23 @@ const MORE = [
   [['system'], `${run} system guide    what the site is made of: read it before adding a page, section or part
 ${run} system compare    what the finished pages have, before adding one; --page /weddings/ holds a new page against them
 ${run} system add --input FILE    {"name":"Red","colour":"#c8102e"} or {"name":"Poster","size":"8rem","once":"why"}`],
-  [['fact'], `${run} fact --input FILE    {"from":"02 5550 0100","to":"02 5550 0199"}: one fact, every place; no "to" only looks`],
+  [['fact'], `${run} fact --input FILE    one fact, every place, and it says which places changed
+{"from":"02 5550 0100","to":"02 5550 0199"}    a phone number, an address, a name; no "to" only looks
+{"hours":["Mo-Th 07:00-17:00","Fr 07:00-15:00"]}    the whole week as it is now
+{"day":"2026-12-24 07:00-12:00 Christmas Eve"}    one day that differs: "closed" for closed, "usual" to put it back
+{"price":"Blocked drain","to":"$195"}`],
+  [['open'], `From a finished site to one a business can run on. Each answer has "say", for the owner in those words, and what you do.
+${run} open    where it stands, the next step with its clicks, and GUIDE.html for the owner
+${run} open inbox --input FILE    {"to":"hello@example.com"}: where enquiries go. "from" once their own domain sends
+${run} open test --input FILE    {"agreed":"<the owner's yes>"}: one marked message through the live form
+${run} open arrived --input FILE    {"word":"<the word they read in it>"} or {"arrived":false}
+${run} open done --input FILE    {"step":"google","said":"<their words>"}, or "phone"
+${run} open guide    writes GUIDE.md and GUIDE.html again`],
+  [['old-site'], `${run} old-site --input FILE    a rebuild: {"url":"https://old.example"} reads its pages and forwards each to the nearest new one
+{"send":{"/old/":"/new/"},"drop":["/gone/"]}    the owner's answers; {"pages":["/a/"]} adds some by hand; {"none":"<why>"} when there never was one
+Run it again with nothing once every page is built.`],
+  [['undo'], `${run} undo    puts the site back to before the last change, in this folder. Run it again to undo that
+${run} undo --input FILE    {"look":true} lists what it can go back to; {"to":"<id>"} goes there`],
   [['keep'], `${run} keep --event start|edit|publish    a finished site: where it's up to, after an edit, before going live`],
   [['release'], `${run} release --input FILE --expect REVISION --op UNIQUE_ID    after deploying the verified build
 {"url":"https://example.com/","host":"vercel","production":true}
@@ -62,5 +78,5 @@ const about = topic => [...PARTS, ...MORE].filter(([names]) => names.includes(to
 export function help(topic) {
   const only = topic ? about(topic) : [];
   if (only.length) return `${only.join('\n')}\n`;
-  return `${PARTS.map(([, text]) => text).join('\n\n')}\n\nAdd --help to one for its own part. For later: system guide, fact, keep, release, checkpoint, media.\n`;
+  return `${PARTS.map(([, text]) => text).join('\n\n')}\n\nAdd --help to one for its own part. For later: system guide, open, undo, fact, keep, release, media.\n`;
 }

@@ -17,6 +17,9 @@ import { palette } from './palette/index.mjs';
 import { motionCheck } from './motion/check.mjs';
 import { look } from './look.mjs';
 import { help } from './help.mjs';
+import { open } from './open/index.mjs';
+import { oldSite } from './open/old-site.mjs';
+import { remember, undo } from './open/undo.mjs';
 
 const runtimeRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 function options(args) {
@@ -24,7 +27,7 @@ function options(args) {
   if (['--help', 'help'].includes(parsed.command)) return { command: 'help', topic: args[0] };
   if (args.includes('--help')) return { command: 'help', topic: parsed.command };
   if (['checkpoint', 'media', 'system', 'seo', 'facts', 'motion'].includes(parsed.command)) parsed.action = args.shift();
-  if (parsed.command === 'audit' && args[0] && !args[0].startsWith('--')) parsed.action = args.shift();
+  if (['audit', 'open'].includes(parsed.command) && args[0] && !args[0].startsWith('--')) parsed.action = args.shift();
   while (args.length) {
     const flag = args.shift();
     if (!['--project', '--input', '--expect', '--op', '--id', '--into', '--event', '--page', '--check'].includes(flag)) fail(`Unknown argument: ${flag}`);
@@ -291,7 +294,10 @@ export async function execute(args) {
   if (args.command === 'media') return media(args, input);
   if (args.command === 'system') return system(args.action, resolveProject(args.project), input, args.page);
   if (args.command === 'keep') return keep(resolveProject(args.project), args.event);
-  if (args.command === 'fact') return changeFact(resolveProject(args.project), input);
+  if (args.command === 'fact') { const at = resolveProject(args.project), before = Object.keys(input).some(key => key !== 'from'); if (before) remember(at, 'before a fact changed'); const done = await changeFact(at, input); if (before) remember(at, 'after a fact changed'); return done; }
+  if (args.command === 'open') return open(args.action, resolveProject(args.project), input);
+  if (args.command === 'old-site') return oldSite(resolveProject(args.project), input);
+  if (args.command === 'undo') return undo(resolveProject(args.project), input);
   if (args.command === 'seo') { if (args.action !== 'check') fail('Use seo check.'); return seoCheck(resolveProject(args.project)); }
   if (args.command === 'audit') { if (args.action && !['preview', 'details'].includes(args.action)) fail('Use audit, audit details or audit preview.'); const at = resolveProject(args.project), details = args.action === 'details';
     // From the plugin, a finished site is told what is new to it apart from what stops it. Its own copy only knows its own rules.
