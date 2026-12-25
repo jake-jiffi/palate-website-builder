@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execute } from '../live/cli.mjs';
 import { answer, note, settle } from '../live/open/lines.mjs';
 import { setRecord } from '../live/open/record.mjs';
+import { remember, undo } from '../live/open/undo.mjs';
 import { finished, room, edit, read, write } from './lib/keep-site.mjs';
 
 const about = 'src/pages/about/index.astro', visit = 'src/pages/visit/index.astro', other = 'src/pages/mittagong/index.astro', shops = 'src/data/shops.json', md = 'src/pages/shops.md';
@@ -57,6 +58,13 @@ test('a no lasts through an edit beside the line, and ends when it could be abou
   let project = await refused(); write(project, visit, body('The second shop.', 'By the library.')); assert.equal(await open(project), undefined, 'a typo put right'); await move(project, '4pm', '3pm'); await fact(project, { lines: 'all', said: 'yes' }).catch(() => {}); assert.match(read(project, visit), /Open until 5pm/);
   write(project, visit, body('Our own shop.', 'By the bridge.')); assert.match(await open(project) || '', /Open until 5pm/, 'nothing round it is what it was'); project = await refused(); write(project, visit, body('Teh second shop.', 'By the library.', 'Berrima')); assert.match(await open(project) || '', /Berrima/, 'another shop\'s name is over it'); project = await refused(); write(project, visit, body('Teh second shop.', 'By the library.').replace('<p>Open until 5pm.</p>', '<p>Open until 5pm.</p>'.repeat(2))); assert.match(await open(project) || '', /^2 lines/, 'and now either could be the one');
 });
+test('an undo puts the words back and keeps every no', async t => {
+  const body = page('Visit', '<h1>Visit</h1><h2>Berrima</h2><p>Open until 5pm.</p><h2>Mittagong</h2><p>Open until 5pm.</p><h2>Bowral</h2><p>Open until 5pm.</p>'), project = await studio(t, { [visit]: body }), at = name => /<\/h2><p>(.*?)<\/p>/.exec(read(project, visit).slice(read(project, visit).indexOf(`>${name}<`)))[1], { ask } = await move(project, '5pm', '4pm'), no = ask.find(line => line.under === 'Mittagong').id;
+  await fact(project, { lines: 'all', leave: [no], said: 'Not Mittagong' }); await run(project, 'undo'); assert.equal(read(project, visit), body, 'the words are back'); assert.match((await run(project, 'status')).unanswered, /^2 lines/); const again = await fact(project, { lines: 'all', said: 'Yes' }); assert.equal(at('Mittagong'), 'Open until 5pm.'); assert.match(at('Berrima'), /facts/); assert.match(again.say.join(' '), /2 lines changed\. 1 stays, because you said it isn't yours/);
+  // Back past the change of hours itself, and round again.
+  while ((await run(project, 'undo', { look: true })).points.length && !/09:00-17:00/.test(read(project, 'src/site.ts'))) await run(project, 'undo', { to: (await run(project, 'undo', { look: true })).points.at(-1).id }); assert.equal(read(project, visit), body); const round = await move(project, '5pm', '3pm'), said = round.say.join('\n'); assert.deepEqual(round.ask.map(line => line.under), ['Berrima', 'Bowral']); assert.match(said, /You said this isn't yours, so it stays: .*under "Mittagong": "Open until 5pm\."/); await fact(project, { lines: 'all', said: 'Yes' }); assert.equal(at('Mittagong'), 'Open until 5pm.');
+  await run(project, 'undo'); const named = await move(project, '3pm', '2pm'); await fact(project, { lines: [named.theirs[0].id], said: 'Mittagong too now' }); assert.match(at('Mittagong'), /facts/, 'naming it changes it'); assert.equal(at('Berrima'), 'Open until 5pm.');
+});
 test('an old phone number is a slip on any page, whenever it was written', async t => {
   const project = await studio(t, {}); await move(project, '02 5550 0120', '02 5550 0199'); await fact(project, { lines: 'all', said: 'yes' }); write(project, other, page('Mittagong', '<h1>Mittagong</h1><p>Ring 02 5550 0120.</p>')); assert.match((await run(project, 'status')).unanswered, /Ring 02 5550 0120/);
 });
@@ -74,30 +82,35 @@ const KINDS = {
 };
 test('hundreds of random edits between the question and the answer never let an answer reach the wrong line', async t => {
   t.mock.method(fs, 'fsyncSync', () => {}); // waiting for the disk at every save is most of the time this would take
-  const project = await studio(t, {}), roll = dice(20261226), below = n => Math.floor(roll() * n), pick = list => list[below(list.length)], began = Date.now(); let ids = 0, changed = 0, refused = 0, held = 0, edits = 0;
+  const project = await studio(t, {}), roll = dice(20261226), below = n => Math.floor(roll() * n), pick = list => list[below(list.length)], began = Date.now(); let ids = 0, changed = 0, refused = 0, held = 0, edits = 0, undone = 0;
   const row = (shop = pick(NAMES), text = pick(SAYS)) => ({ shop, text, id: ids++ }), name = one => KINDS[one.kind].file(one.n), draw = one => KINDS[one.kind].draw(one.rows), save = one => write(project, name(one), draw(one));
   // What each row says now, and the row a line of the file holds. A tied row says whatever the record does.
   const lines = one => read(project, name(one)).split('\n'), says = (one, at) => lines(one).flatMap(line => KINDS[one.kind].row.exec(line)?.[1].replace(/\{facts\.hours\.closes\([^)]*\)\}/, at) ?? []), rowAt = (one, line) => one.rows[lines(one).slice(0, line).filter(text => KINDS[one.kind].row.test(text)).length - 1];
   for (let round = 0; round < 200; round++) {
     let n = 0; const fresh = () => ({ kind: pick(Object.keys(KINDS)), n: n++, rows: Array.from({ length: 1 + below(3) }, () => row()) }), pages = Array.from({ length: 1 + below(3) }, fresh), hours = at => [`Tu-Fr 09:00-${CLOSE[at]}:00`];
-    fs.rmSync(path.join(project, '.palate/facts.json'), { force: true }); setRecord(project, 'hours', hours('5pm')); pages.forEach(save);
+    fs.rmSync(path.join(project, '.palate/facts.json'), { force: true }); fs.rmSync(path.join(project, '.palate/undo'), { recursive: true, force: true }); setRecord(project, 'hours', hours('5pm')); pages.forEach(save);
     for (const [step, at] of TIMES.slice(1).entries()) {
       const before = pages.map(one => read(project, name(one))); setRecord(project, 'hours', hours(at)); note(project, { hours: hours(TIMES[step]) }); const { ask } = await settle(project); assert.deepEqual(pages.map(one => read(project, name(one))), before, 'asking changes nothing');
-      const rowOf = line => rowAt(pages.find(one => name(one) === line.file), line.line).id, clear = ask.filter(line => !line.twin), leave = clear.filter(() => roll() < 0.35), yes = new Map(clear.filter(line => !leave.includes(line)).map(line => [rowOf(line), line])), stood = new Map(pages.map(one => [one, { file: name(one), text: read(project, name(one)), order: one.rows.map(each => each.id) }]));
+      const rowIds = new Map(ask.map(line => [line, rowAt(pages.find(one => name(one) === line.file), line.line).id])), rowOf = line => rowAt(pages.find(one => name(one) === line.file), line.line).id, clear = ask.filter(line => !line.twin), leave = clear.filter(() => roll() < 0.35), yes = new Map(clear.filter(line => !leave.includes(line)).map(line => [rowOf(line), line])), stood = new Map(pages.map(one => [one, { file: name(one), text: read(project, name(one)), order: one.rows.map(each => each.id) }]));
       for (let left = below(4); left > 0; left--) {
         const one = pick(pages), { rows } = one, i = below(rows.length); if (one.tied) continue; edits++;
         const what = { add: () => rows.splice(i, 0, row()), copy: () => rows.length && rows.splice(below(rows.length + 1), 0, row(rows[i].shop, rows[i].text)), move: () => { const [moved] = rows.splice(i, 1); if (moved) rows.splice(below(rows.length + 1), 0, moved); }, delete: () => rows.splice(i, 1), rename: () => { fs.rmSync(path.join(project, name(one))); one.n = n++; }, page: () => { const more = fresh(); if (rows[i]) more.rows = [row(rows[i].shop, rows[i].text)]; pages.push(more); save(more); } };
         pick(Object.values(what))(); save(one);
       }
-      const old = pages.map(one => says(one, at)), same = pages.map(one => stood.get(one)?.file === name(one) && stood.get(one).text === read(project, name(one))); await answer(project, { lines: 'all', leave: leave.map(line => line.id), said: 'All but those' });
+      const old = pages.map(one => says(one, at)), same = pages.map(one => stood.get(one)?.file === name(one) && stood.get(one).text === read(project, name(one))); const point = remember(project), noOf = new Map(leave.map(line => [line, rowIds.get(line)])); await answer(project, { lines: 'all', leave: leave.map(line => line.id), said: 'All but those' });
       for (const [i, one] of pages.entries()) for (const [j, now] of says(one, at).entries()) {
         // Edited and put back word for word, it's the page they answered for, place for place.
         const each = one.rows[j], id = same[i] ? stood.get(one).order[j] : each.id; if (now === old[i][j]) { if (yes.has(id)) held++; continue; }
         const why = `round ${round}.${step}: ${name(one)}, ${each.shop}, "${old[i][j]}" became "${now}"`; changed++; assert.ok(yes.has(id), `never shown, or refused. ${why}`); assert.equal(now, yes.get(id).becomes, why); each.text = now; one.tied ||= one.kind === 'astro';
       }
       refused += leave.length;
+      // Half the time it's undone and answered again with a bare yes. A no outlasts both.
+      if (roll() < 0.5) {
+        const model = pages.map(one => ({ one, texts: says(one, at) })); remember(project); if (!undo(project, { to: point }).ok) continue; undone++; const were = pages.map(one => says(one, at)); await answer(project, { lines: 'all', said: 'Yes' }); const nos = new Set(leave.map(line => noOf.get(line)));
+        for (const { one } of model) for (const [j, now] of says(one, at).entries()) { const i = pages.indexOf(one), id = same[i] ? stood.get(one).order[j] : one.rows[j].id; if (now !== were[i][j]) { assert.ok(!nos.has(id), `round ${round}.${step}: undone, and the no went with it: ${name(one)}, "${were[i][j]}" became "${now}"`); assert.ok(yes.has(id), `round ${round}.${step}: never shown`); one.tied ||= one.kind === 'astro'; } one.rows[j].text = now; }
+      }
     }
     for (const one of pages) fs.rmSync(path.join(project, name(one)), { force: true });
   }
-  assert.ok(changed > 300 && refused > 300 && held > 150, `it has to be a real test: ${changed} changed, ${refused} refused, ${held} held back, ${edits} edits`); assert.ok(Date.now() - began < 60_000, `${Date.now() - began}ms`); t.diagnostic(`${changed} changed, ${refused} refused, ${held} held back after ${edits} edits, in ${Date.now() - began}ms`);
+  assert.ok(changed > 300 && refused > 300 && held > 150 && undone > 50, `it has to be a real test: ${changed} changed, ${refused} refused, ${held} held back, ${edits} edits, ${undone} undone`); assert.ok(Date.now() - began < 60_000, `${Date.now() - began}ms`); t.diagnostic(`${changed} changed, ${refused} refused, ${held} held back after ${edits} edits and ${undone} undos, in ${Date.now() - began}ms`);
 });

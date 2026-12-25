@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { atomicJson, confined, fail, fingerprint, listFiles, readState, sha256, sourceFiles, stable } from '../project.mjs';
 import { isPage, partName, routeOf, words } from '../drift/source.mjs';
 import { around, tell } from './shown.mjs';
+import { keepNos, readLedger } from './lines.mjs';
 
 const FOLDER = '.palate/undo', KEEP = 40;
 const secret = name => /(?:^|\/)\.env|\.(?:pem|key)$|(?:^|\/)\.npmrc$/i.test(name);
@@ -49,9 +50,10 @@ export function undo(project, input = {}) {
   const names = [...new Set([...Object.keys(target.files), ...Object.keys(now)])].filter(name => target.files[name] !== now[name]), loose = kinds(target.files, now); if (input.only) for (const name of input.only) if (!names.includes(name)) fail(`${name} hasn't changed since then, so there's nothing to undo in it.`);
   if (!input.to && !input.all && !input.only && loose.length > 1 && !list.some(entry => stable(entry.files) === stable(now))) return { ok: false, say: [`${['Two', 'Three', 'Four', 'Five'][loose.length - 2] || loose.length} things have changed since the last copy I kept: ${loose.slice(0, -1).join(', ')}, and ${loose.at(-1)}. Shall I undo ${loose.length === 2 ? 'both' : 'them all'}, or just one?`], changed: names.sort(), next: 'Ask the owner. Then run it with {"all":true}, or with {"only":[...]} and the files in "changed" that belong to the one they mean.' };
   const back = input.only ? { ...now, ...Object.fromEntries(input.only.filter(name => name in target.files).map(name => [name, target.files[name]])) } : target.files; for (const name of input.only || []) if (!(name in target.files)) delete back[name];
-  const live = readState(project).release, wasLive = live && live.production !== false && live.sourceFingerprint === fingerprint(project), said = between(back, now), finish = around(project); remember(project, 'just before undoing');
+  const live = readState(project).release, wasLive = live && live.production !== false && live.sourceFingerprint === fingerprint(project), said = between(back, now), finish = around(project), ledger = readLedger(project); remember(project, 'just before undoing');
   for (const [name, hash] of Object.entries(back)) if (now[name] !== hash) { const at = confined(project, name); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.copyFileSync(path.join(store, hash), at); }
   for (const name of Object.keys(now)) if (!(name in back)) fs.rmSync(confined(project, name));
+  keepNos(project, ledger);
   // Kept as it now stands, so the next change is measured from here and not from what was just undone.
   const built = finish(); remember(project, 'after undoing'); let shows; if (built?.shows) shows = tell(project, built.shows);
   return { ok: !built?.failed, say: [input.only ? `That part is back to how it was on ${when(target.at)}, before ${said}. Nothing else moved.` : `Your site is back to how it was on ${when(target.at)}, before ${said}.`, ...(wasLive ? ['The live site still has the change until this is published.'] : [])], ...(shows && { shows }), earlier: points(project).slice(0, 6), next: `${built?.failed ? `The site didn't build: ${built.failed} ` : built ? '' : 'Build the site. '}Show the owner the page. To go back further, run it with {"to":"<id>"} from "earlier". To undo the undo, run it again.` };
