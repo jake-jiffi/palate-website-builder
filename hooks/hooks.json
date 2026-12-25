@@ -36,6 +36,12 @@
     ],
     "PreToolUse": [
       {
+        "matcher": "^mcp__.+__palate_guide$",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-guide.mjs\"" }
+        ]
+      },
+      {
         "matcher": "^mcp__.+__palate_(taste_score|grade_pack)$",
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-lookups.mjs\"" }

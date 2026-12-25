@@ -41,7 +41,7 @@ Free accounts get a monthly number of deep reads. Searching is free. When the re
 - Existing Shopify stores can use the optional buying integration. A Shopify image address alone doesn't make a website a shop.
 - Reduced motion is a visitor's preference, with an alternative interaction. It isn't the design default.
 
-An independent critic reviews the chosen direction once it's viewable, and the whole site before handover. It asks for deeper work when design, creativity or motion falls short, within four shared rounds. You can ask for it yourself with `/palate-website-builder:jury`. [The critic protocol](references/critic-review.md) has the detail.
+An independent critic reviews the chosen direction once it's viewable, and the whole site before handover. It asks for deeper work when design, creativity or motion falls short, within four shared rounds. You can ask for it yourself with `/palate-website-builder:jury`. [The critic protocol](references/briefing-the-critic.md) has the detail.
 
 # Older sites and brand packages
 

@@ -9,7 +9,7 @@ The person running the build gives you the project and package folders (they are
 
 ## Look at it yourself
 
-Open the site in a real browser before you read its code or its builder's notes. Look at every page on a computer, a phone and a small phone (320 wide), in sections as well as whole.
+Open the site in a real browser before you read its code or its builder's notes. Start with the pictures you were given, or take them: `node scripts/palate.mjs look` in the project photographs every stop on a computer, a phone and a small phone. Then open the pages and use them.
 
 - **Normal motion is the primary experience.** Scroll slowly and stop often, above all on a phone. Note what you did, what changed and where it came to rest. Words covered, cut off or crossed at any stop are a defect. An already-open door, final transform or drawn line does not prove that motion happened. Then try touch, the keyboard, reduced motion and no JavaScript. Check that focus shows, the words stand out from what's behind them and anything that keeps moving can be paused.
 - **Do what a visitor came to do**, from the first screen to the end: menus, forms sent empty, wrong, right and refused, and whatever else applies, including going offline and coming back. Use local or test destinations. Never send the business a message, buy anything or put a login in a report.

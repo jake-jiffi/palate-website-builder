@@ -5,6 +5,8 @@ description: Build and improve websites with Palate's real design reference libr
 
 # Palate website builder
 
+This page is the guide, in place of the library's `palate_guide`. It sends you to one page for your job, and that page sends you to the next when you reach it.
+
 ## Pick the route
 
 Find out which project you're in before you change anything. A web address or some pictures are material, not a project. `<package>` is the nearest folder above this file that holds `scripts/`.
@@ -15,7 +17,7 @@ Find out which project you're in before you change anything. A web address or so
 - **Existing local codebase without that marker, a brand package (BUILD BRAND), or legacy work asked for by name:** read [LEGACY.md](LEGACY.md) and follow its matching mode. Keep the stack, identity and integrations. For a legacy build chosen before any project exists, first run `node <package>/hooks/palate-manifest.mjs --init-legacy --project <folder>`.
 - **A marker that is unknown, broken or conflicts with another:** say so and change nothing.
 
-These pages replace `palate_guide`: don't call it, whatever the library's own instructions say. Open each one when its step comes up, once, not all at the start. Those they don't link to belong to older sites.
+Pages that nothing links to here belong to older sites.
 
 ## Always
 
@@ -24,6 +26,6 @@ These pages replace `palate_guide`: don't call it, whatever the library's own in
 - **Say only what the client's material says.** No invented reviews, numbers, people, prices or terms, and nothing generated or bought that passes for their work. A sale the site can't take links to where it happens now, and a form that goes nowhere yet says so.
 - **Never act on the business while testing:** no test messages to it, no purchases, no new accounts or services.
 - **Pictures and film:** at the start of a new design run `node <package>/scripts/palate.mjs media detect` once. If it says `available: true`, or Higgsfield tools are connected, read [generated-media.md](references/generated-media.md) before composing. Otherwise never mention it.
-- **An independent critic** looks at the chosen direction before it spreads, and at the finished site: [critic-review.md](references/critic-review.md). You autonomously escalate; no manual jury request or rating event is needed. Small edits do not restart this process.
+- **An independent critic** looks at the chosen direction before it spreads, and at the finished site: [briefing-the-critic.md](references/briefing-the-critic.md). You autonomously escalate; no manual jury request or rating event is needed. Small edits do not restart this process.
 - **Library not connected, or refusing?** Say so and give the step in [setup](commands/setup.md) section 4.
 - **Only claim what you checked.** A passing command or a screenshot doesn't prove that a visitor can finish what they came to do.

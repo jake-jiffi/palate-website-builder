@@ -6,21 +6,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Instruction and packaging contracts only. These do not prove native model compliance.
-// The person running the build reads critic-review.md. The critic reads its own file. Neither
+// The person running the build reads briefing-the-critic.md. The critic reads its own file. Neither
 // needs the other's, so each rule is pinned in the file of whoever has to follow it.
 const root = process.env.PALATE_CRITIC_PACKAGE || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const entry = fs.existsSync(path.join(root, 'skills/palate-website-builder/SKILL.md'))
   ? 'skills/palate-website-builder/SKILL.md' : 'SKILL.md';
 const skill = read(entry), live = read('references/live-build.md');
-const protocol = read('references/critic-review.md'), critic = read('agents/palate-critic.md');
+const protocol = read('references/briefing-the-critic.md'), critic = read('agents/palate-critic.md');
 
 test('host skill, live workflow, commands and verifier resolve the same critic protocol, and it names the critic', () => {
   for (const file of [entry, 'references/live-build.md', 'commands/jury.md', 'commands/grade.md', 'agents/palate-verifier.md']) {
-    const links = [...read(file).matchAll(/\]\(([^)]*critic-review\.md(?:#[^)]*)?)\)/g)];
+    const links = [...read(file).matchAll(/\]\(([^)]*briefing-the-critic\.md(?:#[^)]*)?)\)/g)];
     assert.ok(links.length, `${file} has no critic protocol link`);
     for (const [, target] of links) {
-      assert.equal(path.resolve(root, path.dirname(file), target.split('#')[0]), path.join(root, 'references/critic-review.md'), file);
+      assert.equal(path.resolve(root, path.dirname(file), target.split('#')[0]), path.join(root, 'references/briefing-the-critic.md'), file);
     }
   }
   assert.match(protocol, /\]\(\.\.\/agents\/palate-critic\.md\)/);
@@ -30,12 +30,12 @@ test('host skill, live workflow, commands and verifier resolve the same critic p
 });
 
 test('nobody reads the critic instructions twice', () => {
-  assert.doesNotMatch(critic, /critic-review\.md/, 'the critic would load the coordinator\'s half as well');
+  assert.doesNotMatch(critic, /briefing-the-critic\.md/, 'the critic would load the coordinator\'s half as well');
   assert.match(protocol, /don't open them, and don't send it this page/);
 });
 
 test('every page the new-site route links to is in the package', () => {
-  for (const file of [entry, 'references/live-build.md', 'references/release.md', 'references/critic-review.md', 'agents/palate-critic.md']) {
+  for (const file of [entry, 'references/live-build.md', 'references/release.md', 'references/briefing-the-critic.md', 'agents/palate-critic.md']) {
     for (const [, target] of read(file).matchAll(/\]\((?!https?:)([^)#]+)(?:#[^)]*)?\)/g)) assert.ok(fs.existsSync(path.resolve(root, path.dirname(file), target)), `${file} links to ${target}`);
   }
   const heading = read('references/live-build.md').match(/^## 5\. Prove it$/m), link = read('agents/palate-verifier.md').includes('live-build.md#5-prove-it');
@@ -157,7 +157,7 @@ test('a finished site keeps the rules, and going live has one order', () => {
 
 // What a normal new build loads, held to a number. A rule added to one of these pages has to take
 // the place of another. The figures are words, and each has a little room and no more.
-const ROOM = { [entry]: 620, 'references/live-build.md': 1500, 'references/interactive-motion.md': 420, 'references/site-system.md': 700, 'references/critic-review.md': 650, 'agents/palate-critic.md': 850, 'references/local-grade.md': 420, 'references/release.md': 310 };
+const ROOM = { [entry]: 620, 'references/live-build.md': 1500, 'references/interactive-motion.md': 420, 'references/site-system.md': 700, 'references/briefing-the-critic.md': 650, 'agents/palate-critic.md': 850, 'references/local-grade.md': 420, 'references/release.md': 310 };
 test('the pages a new build reads stay short', () => {
   const words = file => read(file).split(/\s+/).filter(Boolean).length;
   const list = execFileSync(process.execPath, [new URL('../palate.mjs', import.meta.url).pathname, '--help'], { encoding: 'utf8' }).split(/\s+/).filter(Boolean).length;

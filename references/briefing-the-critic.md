@@ -26,7 +26,7 @@ Respect review-only requests and explicit limits on testing or changes.
 
 ## Run a round
 
-1. **Review.** Start `palate-critic` with the host's own agent tool. In Codex, or without a registered agent, start a general agent and tell it to follow [palate-critic.md](../agents/palate-critic.md). Give it the package and project folders, the preview address and how to restart it, the pass, the brief, the chosen direction, the references used and any earlier report. The rest it finds for itself.
+1. **Review.** Start `palate-critic` with the host's own agent tool. In Codex, or without a registered agent, start a general agent and tell it to follow [palate-critic.md](../agents/palate-critic.md). Give it the package and project folders, the preview address and how to restart it, the pass, the brief, the chosen direction, the references used, any earlier report and the pictures `look` has just taken, so it doesn't start by taking its own. The rest it finds for itself. Meanwhile, carry on with work that doesn't rebuild what it's looking at, such as the facts and browser evidence for `verify`.
 2. **Fix.** Give its brief to a separate builder, one worker on the site at a time. Say what should be true afterwards, not every line of CSS. Wait for it: the task isn't finished when you delegate it.
 3. **Recheck.** Send the result back to the same critic, which marks each finding resolved, unresolved or regressed. The final-site pass and a jury's last review use a fresh one.
 4. After a change to shared files, refresh the chosen option with `option`.

@@ -35,11 +35,13 @@ pairing of words and background is checked so people can read it.
 **One moment worth telling someone about.** Each design is built around something only your business
 could have, that a visitor does or scrolls through. It works by touch, phones get their own version, and
 people who ask for less movement get one made for them. A new check opens the site in a real browser and
-finds words that get covered, cut off or caught halfway.
+finds words that get covered, cut off or caught halfway. Another photographs every page all the way down,
+on a computer and two sizes of phone, so whoever builds or reviews your site sees it the way you will.
 
 **It leads with your strongest fact.** The one thing a rival couldn't say has to be in the headline or
-the line under it. The first thing to press on the home page has to be the way to reach you, and every
-button is called by the words on it, so people who steer by voice can use it.
+the line under it. The first thing to press on the home page has to be the way to reach you, the button in
+the header has to ask for the same thing, and every button is called by the words on it, so people who
+steer by voice can use it.
 
 **Ready to be found.** Each new site ships with its own sharing picture for every page, the right labels
 for search engines, a not-found page, a full list of pages, forwards from your old addresses, safety
