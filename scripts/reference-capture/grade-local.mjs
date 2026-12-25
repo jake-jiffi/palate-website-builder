@@ -56,7 +56,6 @@
  * has a long history of silent skips reporting clean results while measuring nothing.
  */
 import { readLookups, writeVector } from '../../hooks/palate-lookups.mjs';
-import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { createRequire } from 'node:module';
@@ -322,6 +321,9 @@ async function phaseRequest() {
   }
 
   mkdirSync(OUT_DIR, { recursive: true });
+  let chromium;
+  try { ({ chromium } = await import('playwright')); }
+  catch { die('Playwright is not installed, so nothing can open the page to grade it.', 'Run scripts/reference-capture/setup.sh, then grade again.'); }
   const axeSource = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 
   const browser = await chromium.launch({ headless: true, channel: 'chromium', args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'] });

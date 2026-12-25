@@ -27,7 +27,6 @@
  * Usage:
  *   node screenshot-build.mjs --url <http://localhost:PORT> --out <dir> [--label v1] [--sections]
  */
-import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync, readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -337,8 +336,11 @@ async function main() {
   writeManifest(args.out, manifest);
 
   let webgl = false;
-  let browser;
+  let browser, chromium;
   try {
+    // Loaded here and not at the top of the file: a missing package failed before the record
+    // above was written, which is the one failure this script promises to write down.
+    ({ chromium } = await import('playwright'));
     browser = await chromium.launch(makeLaunch(webgl));
   } catch (e) {
     // A CAPTURE THAT DID NOT HAPPEN MUST NOT LOOK LIKE ONE THAT DID. This exited 0 under a

@@ -25,13 +25,24 @@ SLOW="verify-rendered-forms.test.mjs hygiene-loop.test.sh verify-rendered-a11y.t
 for s in $SLOW; do
   [ -e "$DIR/$s" ] || echo "  WARNING: the slow list names $s, which does not exist"
 done
-pass=0; fail=0; skipped=0; failed_names=""
+pass=0; fail=0; skipped=0; failed_names=""; missing=""
 
 run() { # label  command...
   local label="$1"; shift
   if out="$("$@" 2>&1)"; then
     [ -z "$LOG_DIR" ] || printf '%s\n' "$out" > "$LOG_DIR/$label-${1##*/}.log"
-    printf '  %-34s PASS\n' "$label"; pass=$((pass+1))
+    # A suite that ran nothing is not a pass, and one that ran part of itself says which part.
+    # Shell suites print a line starting "SKIP:"; node prints a reason after each skipped test.
+    why="$(printf '%s\n' "$out" | sed -n -e 's/^SKIP: *//p' -e 's/^﹣ .*([0-9.]*ms) # //p' | sort -u | head -3 | paste -sd ';' -)"
+    ran="$(printf '%s\n' "$out" | sed -n 's/^ℹ pass //p')"
+    n="$(printf '%s\n' "$out" | sed -n 's/^ℹ skipped //p')"
+    if [ -n "$why" ] && [ "${ran:-0}" = "0" ]; then
+      printf '  %-34s NOT RUN: %s\n' "$label" "$why"; skipped=$((skipped+1)); missing="$missing\n  $label: $why"
+    elif [ -n "$why" ]; then
+      printf '  %-34s PASS, but %s of its tests did not run: %s\n' "$label" "$n" "$why"; pass=$((pass+1)); missing="$missing\n  $label ($n tests): $why"
+    else
+      printf '  %-34s PASS\n' "$label"; pass=$((pass+1))
+    fi
   else
     [ -z "$LOG_DIR" ] || printf '%s\n' "$out" > "$LOG_DIR/$label-${1##*/}.log"
     printf '  %-34s *** FAIL ***\n' "$label"; fail=$((fail+1)); failed_names="$failed_names $label"
@@ -57,4 +68,5 @@ done
 
 echo "---"
 echo "passed=$pass failed=$fail skipped=$skipped"
+[ -z "$missing" ] || printf 'not run on this machine, so not counted as passed:%b\n' "$missing"
 [ "$fail" -eq 0 ] || { echo "failed:$failed_names"; exit 1; }
