@@ -1,78 +1,113 @@
 ---
-// Renders the site system straight from src/styles/system.css (and src/styles/system/**), so the
-// style guide cannot fall behind it: a token or class added to the system appears here on reload.
-// The site's own components go in the default slot, from src/style-guide/index.astro.
-const files = import.meta.glob(['/src/styles/system.css', '/src/styles/system/**/*.css'], { query: '?raw', import: 'default', eager: true });
-const raw = Object.values(files).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
-const tokens = new Map();
-for (const match of raw.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) if (!tokens.has(match[1])) tokens.set(match[1], match[2].trim());
+// The site's style guide, drawn from what the site really uses: its system files, its live pages and
+// its parts. Nothing here is typed in twice, so it cannot fall behind the site. Local preview only.
+// The site's own parts go in the default slot, from src/style-guide/index.astro.
+const files = import.meta.glob(['/src/motion/motion.css', '/src/styles/system/**/*.css', '/src/styles/system.css'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+const source = Object.entries(import.meta.glob(['/src/**/*.{astro,css,ts,tsx,js}', '!/src/style-guide/**', '!/src/directions/**'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>).map(([, text]) => text).join('\n');
+const notes = Object.values(import.meta.glob('/.palate/brain/voice.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)[0];
+const routes = Object.keys(import.meta.glob('/src/pages/**/*.astro')).filter(name => !/\[|\/_|\/(?:404|500)\.astro$/.test(name)).map(name => name.replace(/^\/src\/pages/, '').replace(/(?:\/index)?\.astro$/, '/').replace('//', '/'));
+
+const css = Object.entries(files).sort(([a], [b]) => Number(a.endsWith('system.css')) - Number(b.endsWith('system.css'))).map(([, text]) => text).join('\n');
+const reasons = new Map([...css.matchAll(/(--once-[\w-]+)\s*:[^;]*;\s*\/\*\s*once:\s*([^*]+)\*\//g)].map(match => [match[1], match[2].trim()]));
+const raw = css.replace(/\/\*[\s\S]*?\*\//g, '');
+const tokens = new Map<string, string>();
+for (const match of raw.matchAll(/(--[\w-]+)\s*:\s*([^;}]+)/g)) tokens.set(match[1], match[2].trim());
 const classes = [...new Set([...raw.matchAll(/\.((?:heading-style|text-size|text-weight|text-style|text-color|background-color|container|padding-section|button)[\w-]*)/g)].map(match => match[1]))];
 const pick = (pattern: RegExp) => classes.filter(name => pattern.test(name));
-const colours = [...tokens].filter(([name, value]) => /colou?r/i.test(name) || /^(?:#|rgb|hsl|oklch|oklab|lab|lch|color\()/i.test(value));
+const uses = (name: string) => source.split(`var(${name}`).length - 1;
+const spoken = (name: string) => { const words = name.replace(/^--(?:[a-z]{1,2}-(?=[a-z]))?/, '').split('-').filter(word => word && !/^(?:colou?rs?|clr|base|brand|palette|text|size|font|heading|style|once|bg|background)$/i.test(word)).join(' ') || name.replace(/^--/, '').replace(/-/g, ' '); return words[0].toUpperCase() + words.slice(1); };
+const alias = (value: string) => /^var\(\s*(--[\w-]+)\s*\)$/.exec(value)?.[1];
+const isColour = (value: string) => /^(?:#[\da-f]{3,8}|(?:rgba?|hsla?|oklch|oklab|lab|lch|color|color-mix)\(.*\)|white|black)$/i.test(value);
+const colours = [...tokens].filter(([name, value]) => isColour(value) && !name.startsWith('--once-')).map(([name, value]) => ({ name, value, jobs: [...tokens].filter(([, other]) => alias(other) === name).map(([job]) => job.replace(/^--/, '').replace(/-/g, ' ')), used: uses(name) }));
+const once = [...tokens].filter(([name]) => name.startsWith('--once-')).map(([name, value]) => ({ name, value, colour: isColour(value), why: reasons.get(name) || 'No reason was written down.' }));
 const spaces = [...tokens].filter(([name]) => /space|padding|gap|margin|gutter/i.test(name));
-const type = [...tokens].filter(([name]) => /font|heading|text-size|line-height|letter|weight/i.test(name));
-const sample = 'Every page reads from one system, so titles and spacing agree';
-const missing = !Object.keys(files).length;
+const motion = [...tokens].filter(([name]) => name.startsWith('--motion-'));
+const headings = pick(/^heading-style/), text = pick(/^text-(?:size|weight|style|color)/), buttons = pick(/^button/), grounds = pick(/^background-color/);
+const moving = [...new Set([...source.matchAll(/data-motion="([\w-]+)"/g)].map(match => match[1]))];
+const job = (name: string) => /text|ink/.test(name) ? 'words' : /background|surface|ground/.test(name) ? 'backgrounds' : /border|line|rule/.test(name) ? 'lines' : /button|action|accent/.test(name) ? 'buttons' : spoken(name).toLowerCase();
+const purpose = (colour: { jobs: string[]; used: number }) => colour.jobs.length ? `For ${[...new Set(colour.jobs.map(job))].slice(0, 3).join(' and ')}` : colour.used ? `Used in ${colour.used} ${colour.used === 1 ? 'place' : 'places'}` : 'Not used yet';
+const missing = !tokens.size;
 ---
-<div class="palate-sg">
-  <p class="palate-sg__note">Style guide, local preview only. Generated from src/styles/system.css; change the system there and this page follows. Not published.</p>
-  {missing && <p class="palate-sg__note">No src/styles/system.css yet. Codify the chosen direction first (references/site-system.md).</p>}
+<div class="palate-sg" data-routes={JSON.stringify(routes)}>
+  <div class="palate-sg__top">
+    <h1>Style guide</h1>
+    <p>Everything your site is made of. It's drawn from the site itself, so it's always up to date. Only you can see it: it isn't published.</p>
+    {missing && <p>There's nothing here yet. The guide fills in once a design is chosen.</p>}
+  </div>
 
-  <section><p class="palate-sg__label">Heading tags, their default size</p>
-    <h1>Heading 1: {sample}</h1><h2>Heading 2: {sample}</h2><h3>Heading 3: {sample}</h3>
-    <h4>Heading 4: {sample}</h4><h5>Heading 5: {sample}</h5><h6>Heading 6: {sample}</h6>
+  {colours.length > 0 && <section><h2>Colours</h2>
+    <div class="palate-sg__swatches">{colours.map(colour => <figure><span style={`background: var(${colour.name})`}></span><figcaption><strong>{spoken(colour.name)}</strong><span>{purpose(colour)}</span><code>{colour.name}: {colour.value}</code></figcaption></figure>)}</div>
+  </section>}
+
+  <section><h2>Headings</h2>
+    <div class="palate-sg__stack"><h1>The largest heading</h1><h2>The second heading</h2><h3>The third heading</h3><h4>The fourth heading</h4><h5>The fifth heading</h5><h6>The smallest heading</h6></div>
+    {headings.length > 0 && <details><summary>The same looks as classes</summary>{headings.map(name => <div class="palate-sg__row"><code>.{name}</code><p class={name}>How this one looks</p></div>)}</details>}
   </section>
 
-  {pick(/^heading-style/).length > 0 && <section><p class="palate-sg__label">Heading styles (a class, independent of the tag)</p>
-    {pick(/^heading-style/).map(name => <div class="palate-sg__row"><code>.{name}</code><p class={name}>{sample}</p></div>)}
+  {text.length > 0 && <section><h2>Text</h2>
+    <div class="palate-sg__row"><span>Ordinary text</span><p>Most of what people read on your site is set like this, at this size and in this colour.</p></div>
+    {text.map(name => <div class="palate-sg__row"><code>.{name}</code><p class={name}>How this one looks in a sentence.</p></div>)}
   </section>}
 
-  {pick(/^text-(?:size|weight|style|color)/).length > 0 && <section><p class="palate-sg__label">Text</p>
-    <div class="palate-sg__row"><code>p (default)</code><p>{sample}.</p></div>
-    {pick(/^text-(?:size|weight|style|color)/).map(name => <div class="palate-sg__row"><code>.{name}</code><p class={name}>{sample}.</p></div>)}
+  {buttons.length > 0 && <section><h2>Buttons</h2>
+    <p>Choose a state to see every button, link and field below as it looks then.</p>
+    <div class="palate-sg__states" role="group" aria-label="State"></div>
+    <div class="palate-sg__buttons">{buttons.map(name => <a href="#" class={name === 'button' ? name : `button ${name}`}>{spoken(name)}</a>)}</div>
   </section>}
 
-  {colours.length > 0 && <section><p class="palate-sg__label">Colour</p>
-    <div class="palate-sg__swatches">{colours.map(([name, value]) => <div class="palate-sg__swatch"><span style={`background: var(${name})`}></span><code>{name}</code><code>{value}</code></div>)}</div>
+  {grounds.length > 0 && <section><h2>Backgrounds</h2>
+    {grounds.map(name => <div class={`palate-sg__panel ${name}`}><p>Words on this background.</p><code>.{name}</code></div>)}
   </section>}
 
-  {pick(/^background-color/).length > 0 && <section><p class="palate-sg__label">Backgrounds</p>
-    {pick(/^background-color/).map(name => <div class={`palate-sg__panel ${name}`}><code>.{name}</code><p>{sample}.</p></div>)}
+  <section class="palate-sg__parts"><h2>Parts</h2>
+    <p>The pieces your pages are built from, as they look on your site now.</p>
+    <slot />
+  </section>
+
+  {(motion.length > 0 || moving.length > 0) && <section><h2>Movement</h2>
+    {moving.length > 0 && <p>In use on your pages: {moving.join(', ')}.</p>}
+    {motion.filter(([, value]) => /^[\d.]+m?s$/.test(value)).map(([name, value]) => <div class="palate-sg__row"><span>{spoken(name.replace('motion-', ''))}, {value}</span><span class="palate-sg__runner"><i style={`animation-duration: calc(var(${name}) + 1.2s)`}></i></span></div>)}
   </section>}
 
-  {spaces.length > 0 && <section><p class="palate-sg__label">Spacing</p>
+  <section class="palate-sg__voice"><h2>How it talks</h2>
+    {notes ? <pre>{notes.trim()}</pre> : <p>New pages should sound like these, taken from your pages.</p>}
+    <ul></ul>
+  </section>
+
+  {once.length > 0 && <section><h2>Used in one place only</h2>
+    {once.map(item => <div class="palate-sg__row"><span>{item.colour && <b style={`background: var(${item.name})`}></b>}{spoken(item.name)}</span><span>{item.why} <code>{item.name}: {item.value}</code></span></div>)}
+  </section>}
+
+  <details class="palate-sg__more"><summary>Spacing and layout, for whoever edits the site</summary>
     {spaces.map(([name, value]) => <div class="palate-sg__row"><code>{name}: {value}</code><span class="palate-sg__bar" style={`width: var(${name})`}></span></div>)}
-  </section>}
-
-  {pick(/^(?:container|padding-section)/).length > 0 && <section><p class="palate-sg__label">Structure: page gutter, content width, section spacing</p>
     {pick(/^container/).map(name => <div class="padding-global"><div class={`${name} palate-sg__outline`}><code>.padding-global &gt; .{name}</code></div></div>)}
-    {pick(/^padding-section/).map(name => <div class={`${name} palate-sg__band`}><code>.{name}</code></div>)}
-  </section>}
-
-  {pick(/^button/).length > 0 && <section><p class="palate-sg__label">Buttons</p>
-    <div class="palate-sg__buttons">{pick(/^button/).map(name => <a href="#" class={name}>{name}</a>)}</div>
-  </section>}
-
-  {type.length > 0 && <section><p class="palate-sg__label">Type tokens</p>
-    {type.map(([name, value]) => <div class="palate-sg__row"><code>{name}</code><code>{value}</code></div>)}
-  </section>}
-
-  <section><p class="palate-sg__label">Site components</p><slot /></section>
+    {pick(/^padding-section/).map(name => <div class={`${name} palate-sg__outline`}><code>.{name}</code></div>)}
+  </details>
 </div>
+<script>import './guide-client.js';</script>
 <style>
-  .palate-sg { display: grid; gap: 4rem; padding: 3rem clamp(1rem, 4vw, 3rem) 6rem; }
-  .palate-sg > section { display: grid; gap: 1.25rem; }
-  .palate-sg__label, .palate-sg__note, .palate-sg code { font: 500 0.75rem/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0; text-transform: none; }
-  .palate-sg__label { border-top: 1px solid currentColor; padding-top: 0.5rem; opacity: 0.7; }
-  .palate-sg__note { opacity: 0.7; }
-  .palate-sg__row { display: grid; grid-template-columns: minmax(10rem, 16rem) 1fr; gap: 1.5rem; align-items: baseline; }
-  .palate-sg__swatches { display: flex; flex-wrap: wrap; gap: 1rem; }
-  .palate-sg__swatch { display: grid; gap: 0.25rem; width: 9rem; }
-  .palate-sg__swatch span { display: block; height: 4rem; border: 1px solid rgb(128 128 128 / 0.35); }
-  .palate-sg__bar { display: block; height: 0.75rem; background: rgb(128 128 128 / 0.45); }
-  .palate-sg__outline { outline: 1px dashed rgb(128 128 128 / 0.7); padding-block: 0.75rem; }
-  .palate-sg__band { outline: 1px dashed rgb(128 128 128 / 0.7); background: rgb(128 128 128 / 0.08); }
-  .palate-sg__panel { padding: 1.5rem; }
-  .palate-sg__buttons { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+  .palate-sg { --sg-line: color-mix(in srgb, currentColor 22%, transparent); display: grid; gap: clamp(4rem, 9vw, 7rem); padding: clamp(3rem, 8vw, 6rem) clamp(1.25rem, 5vw, 5rem); }
+  .palate-sg > * { min-width: 0; }
+  .palate-sg__top { display: grid; gap: 1rem; } .palate-sg__top p, section > p { max-width: 60ch; margin: 0; }
+  .palate-sg > section, .palate-sg details { display: grid; gap: 1.5rem; }
+  .palate-sg > section > h2 { margin: 0; } .palate-sg__stack :is(h1, h2, h3, h4, h5, h6) { margin: 0 0 0.6em; }
+  .palate-sg code { font: 0.8125rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0; text-transform: none; overflow-wrap: anywhere; }
+  .palate-sg summary { cursor: pointer; padding-block: 0.75rem; min-height: 2.75rem; }
+  .palate-sg__swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: 2rem 1.25rem; }
+  .palate-sg__swatches figure { margin: 0; display: grid; gap: 0.75rem; align-content: start; } .palate-sg__swatches figure > span { height: 9rem; box-shadow: inset 0 0 0 1px var(--sg-line); }
+  .palate-sg__swatches figcaption { display: grid; gap: 0.125rem; }
+  .palate-sg__row { display: grid; grid-template-columns: minmax(10rem, 18rem) minmax(0, 1fr); gap: 1.5rem; align-items: baseline; padding-block: 0.75rem; border-top: 1px solid var(--sg-line); } .palate-sg__row p { margin: 0; }
+  .palate-sg__row b { display: inline-block; width: 1.25em; height: 1.25em; margin-right: 0.5em; vertical-align: -0.25em; box-shadow: inset 0 0 0 1px var(--sg-line); }
+  .palate-sg__buttons, .palate-sg__states { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+  .palate-sg__states { gap: 0.25rem; }
+  .palate-sg__states :global(button) { font: inherit; color: inherit; background: none; border: 1px solid var(--sg-line); padding: 0.5rem 0.9rem; min-height: 2.75rem; cursor: pointer; }
+  .palate-sg__states :global(button[aria-pressed='true']) { border-color: currentColor; box-shadow: inset 0 -3px 0 currentColor; }
+  .palate-sg__panel { padding: 2rem; display: grid; gap: 0.5rem; } .palate-sg__panel p { margin: 0; }
+  .palate-sg__parts { gap: 3rem; }
+  .palate-sg__runner { display: block; overflow: hidden; } .palate-sg__runner i { display: block; width: 3rem; height: 0.75rem; background: currentColor; animation: sg-run 2s var(--motion-ease, ease-out) infinite alternate; }
+  .palate-sg__voice ul { margin: 0; padding: 0; list-style: none; } .palate-sg__voice :global(li) { padding-block: 0.75rem; border-top: 1px solid var(--sg-line); } .palate-sg__voice pre { white-space: pre-wrap; font: inherit; max-width: 65ch; margin: 0; }
+  .palate-sg__bar { display: block; height: 0.75rem; max-width: 100%; background: currentColor; opacity: 0.5; } .palate-sg__outline { outline: 1px dashed var(--sg-line); }
+  @keyframes sg-run { to { translate: calc(min(60vw, 24rem) - 3rem) 0; } }
   @media (max-width: 40rem) { .palate-sg__row { grid-template-columns: 1fr; gap: 0.25rem; } }
+  @media (prefers-reduced-motion: reduce) { .palate-sg__runner i { animation: none; } }
 </style>

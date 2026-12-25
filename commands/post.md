@@ -3,6 +3,15 @@ description: Write a post into src/content/posts, validate it, heal it, and publ
 argument-hint: "[what the post is about, or a path to notes]"
 ---
 
+For a project with `palate.project.json` (including a parent directory), use the live-design route below, then finish this command without executing the legacy instructions under it. If the marker is corrupt or unsupported, report it and leave state unchanged. `PALATE` stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs"`, and every command takes `--project <site>`. Speak to the owner in plain words: no file names, no token names.
+
+1. Run `PALATE system guide`. Its `voice` is how this site talks; `.palate/brain/voice.md` and `constraints.md` win where they exist. Use only facts from `src/site.ts`, the site or the owner's notes, and ask for anything missing.
+2. **If there is no `src/content.config.ts`, this is the site's first post: set it up now, without sending the owner away.** Define a `posts` collection with `glob({ pattern: '**/*.md', base: './src/content/posts' })` from `astro/loaders`, and a schema of `title` (up to 70 characters), `description` (up to 160), `publishedAt` (`z.coerce.date()`), `draft` (default `false`), and an optional `image` with `imageAlt`. Add `src/pages/news/index.astro` and `src/pages/news/[slug].astro`, composed from parts the guide lists and the site's own layout, giving each post its own title, description and sharing picture. Leave drafts out of both when `import.meta.env.PROD` is true. Link News from the navigation or the footer. Call it what this business would call it.
+3. Write the post in `src/content/posts/<slug>.md`. If the owner asked for it to go up, it is `draft: false`: nothing reaches visitors until the site is published, so holding it back as well only leaves an empty page. Use `draft: true` when they asked for a draft, or when something in it needs their answer first.
+4. Show it in the local preview, and make the news page look whole with one post on it. When it is done, run `PALATE keep --event edit`, tell the owner anything it says to tell them, fix what it lists, and show them the page in the local preview.
+
+Projects without the new marker retain the following workflow.
+
 Write one entry into the `posts` collection. A post is a CONTENT diff: it is never judged on
 originality or signature move, because those were decided at build time. It is judged on the
 schema, the voice, the facts, and whether the two routes it touches still render.
@@ -15,13 +24,13 @@ question and stop until answered.
 1. Resolve the project dir (the argument, else the cwd). Confirm `src/pages` and
    `src/content.config.ts` exist. If there is no `posts` collection, say so and stop: adding a
    collection is a structural change, not a post.
-2. Probe the MCP once: `mcp__palate__refs_list_verticals`. If the tools are absent or it errors,
+2. Probe the MCP once: Palate's `refs_list_verticals`. If the tools are absent or it errors,
    state ONCE that the taste layer is unreachable, give the recovery line
-   `claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp`,
+   "In the Claude app: Plugins, open Palate, Connect. In a terminal: type /mcp, choose palate, then Authenticate.",
    and carry on. A post can be written without the library. Do not mention it again this session.
 3. **When the MCP is up, pull the voice of the site's own lineage.** Read `.palate/donors.json`
    (written when the build passed its gates: the library references this site's craft actually
-   came from). If it exists, `mcp__palate__refs_get { slug: <spine>, layer: "copy_voice" }`, and
+   came from). If it exists, Palate's `refs_get { slug: <spine>, layer: "copy_voice" }`, and
    hold what comes back the way the whole skill holds a donor: it is the REGISTER the site
    already speaks (sentence length, headline anchoring, what the donor refuses to say), never
    copy to lift. A post written cold drifts toward blog-generic in a way nobody can name from one

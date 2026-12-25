@@ -5,7 +5,7 @@ argument-hint: "[what to change, e.g. \"the homepage hero should lead with the 2
 
 For a project with `palate.project.json` (including a parent directory), use the live-design route below. If the marker is corrupt or unsupported, report it and leave state unchanged.
 
-Continue the selected site using its source profile and pinned runtime. Preserve working journeys, normal motion and source identity. Refresh affected option and build evidence after edits. Read `../references/live-build.md` for the exact commands, then finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
+Make the change where the words or the look really live, and nowhere else. For anything beyond words, run `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs" system guide --project <site>` first and use what it lists, keeping to what `everyPage` says the pages share. A colour or size the owner asks for by name ("can the button be red") is theirs to have: if the site has a close one, use it and say so; if they want a new one, add it with `system add` and change it where the style guide sets it, so every button follows. When you finish, run the same script with `keep --event edit`, tell the owner anything it says to tell them, and fix the rest yourself. Preserve working journeys and normal motion. Read `../references/live-build.md` only if you need the verification commands, then finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
 
 
 Change words that are already on the site. Say what you want in plain language and this finds

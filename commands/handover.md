@@ -231,7 +231,7 @@ Handed over <date> to <owner>.
   `curl -fsSL https://raw.githubusercontent.com/jake-jiffi/palate-website-builder/main/scripts/palate-verify.sh | bash -s -- ./`
 
 ## What still needs Palate
-Nothing. The taste library (`mcp__palate__refs_*`) makes new pages better and is a paid
+Nothing. The taste library (Palate's `refs_*` tools) makes new pages better and is a paid
 subscription, but the site builds, deploys and is maintainable without it.
 ```
 
