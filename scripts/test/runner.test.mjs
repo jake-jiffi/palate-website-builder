@@ -23,6 +23,8 @@ test('a suite skipped whole is not a pass, whichever way node prints it', t => {
   for (const reporter of ['', 'tap', 'spec']) { const { out, line } = suites(t, { 'a.test.mjs': allSkipped, 'z.test.mjs': good }, reporter ? { NODE_OPTIONS: `--test-reporter=${reporter}` } : {}); assert.match(line('a '), /NOT RUN: no browser/, `${reporter}: ${out}`); assert.match(out, /passed=1 failed=0 skipped=1/); }
   const quiet = suites(t, { 'a.test.mjs': allSkipped.replaceAll("'no browser'", 'true'), 'z.test.mjs': good }); assert.match(quiet.line('a '), /NOT RUN/, 'skipped without a reason');
   assert.match(suites(t, { 'a.test.mjs': '', 'z.test.mjs': good }).line('a '), /NOT RUN|FAIL/, 'a file with no tests in it');
+  assert.match(suites(t, { 'a.test.mjs': "console.log('passed=21 failed=0')", 'z.test.mjs': good }).line('a '), /PASS$/, 'one that keeps its own count');
+  assert.match(suites(t, { 'a.test.mjs': "console.log('passed=0 failed=0')", 'z.test.mjs': good }).line('a '), /NOT RUN/, 'and counted none');
 });
 test('a suite that never ends is stopped, with everything it started, and fails', t => {
   const mark = path.join(os.tmpdir(), `palate-hang-${process.pid}`); t.after(() => fs.rmSync(mark, { force: true }));

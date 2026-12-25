@@ -41,8 +41,9 @@ run() { # label  command...
     why="$(printf '%s\n' "$out" | sed -n -e 's/^SKIP: *//p' -e 's/^﹣ .*([0-9.]*ms) # //p' | sort -u | head -3 | paste -sd ';' -)"
     ran="$(printf '%s\n' "$out" | sed -n 's/^ℹ pass //p')"
     n="$(printf '%s\n' "$out" | sed -n 's/^ℹ skipped //p')"
-    # Node calls a file with no tests in it one pass, under the file's own name.
-    ! printf '%s\n' "$out" | grep -qE "^✔ .*$(basename "${@: -1}") \\(" || ran=0
+    # Node calls a file with no tests in it one pass, under the file's own name. A file that keeps its
+    # own count says so, as "passed=21".
+    if printf '%s\n' "$out" | grep -qE "^✔ .*$(basename "${@: -1}") \\(" && ! printf '%s\n' "$out" | grep -qE '^passed=[1-9]'; then ran=0; fi
     # A node suite says how many it ran. None at all is not a pass, whatever the reason.
     case "$*" in *"node --test"*) [ "${ran:-0}" != "0" ] || why="${why:-nothing in it ran}";; esac
     if [ -n "$why" ] && [ "${ran:-0}" = "0" ]; then
