@@ -73,6 +73,10 @@ for (const [name, turn] of Object.entries(COVERS)) test(`a real press is where t
   const body = form() + SENDER, project = await site(t, { '/': body }); release(project, LIVE); await prove(project); assert.equal((await reaching(project)).answer, 'yes'); write(project, 'dist/index.html', html(turn(body)));
   const now = await reaching(project), audited = await audit(project); assert.equal(now.answer, 'not proven', now.say); assert.match(now.say, /something is in the way of its button|none of its boxes can be seen/); assert.notEqual(audited.enquiries, 'yes');
 });
+test('a pop-up is closed as a visitor would, or said to be in the way', { skip: !findBrowser() && 'no browser on this computer' }, async t => {
+  const body = form() + SENDER, pop = inside => `${body}<dialog><p>Ten per cent off</p>${inside}</dialog><script>const box = document.querySelector('dialog'); box.showModal(); box.querySelector('button')?.addEventListener('click', () => box.close())</script>`, project = await site(t, { '/': body }); release(project, LIVE); await prove(project);
+  write(project, 'dist/index.html', html(pop('<button type="button" aria-label="Close">×</button>'))); const open = await reaching(project); assert.equal(open.answer, 'yes', open.say); write(project, 'dist/index.html', html(pop(''))); const shut = await reaching(project); assert.equal(shut.answer, 'not proven'); assert.match(shut.say, /a pop-up is in the way of its button/);
+});
 test('a browser that starts and never answers is given up on, and never counts as a pass', async t => {
   const body = form() + SENDER, project = await site(t, { '/': body }); release(project, LIVE); await prove(project); write(project, 'dist/index.html', html(`<style>form { color: red }</style>${body}`));
   const dead = path.join(path.dirname(project), 'browser.mjs'); fs.writeFileSync(dead, `#!${process.execPath}\nimport net from 'node:net'; const server = net.createServer(() => {}); server.listen(0, '127.0.0.1', () => process.stderr.write('DevTools listening on ws://127.0.0.1:' + server.address().port + '/x\\n')); setTimeout(() => process.exit(), 120000);\n`, { mode: 0o755 });
