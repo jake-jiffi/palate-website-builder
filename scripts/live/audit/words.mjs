@@ -24,6 +24,7 @@ export const WORDS = {
   hidden_from_search: w('This site is telling Google to stay away.', HIDDEN, "I'll build it as the real site, so search engines are invited in.", true),
   local_address: w('Part of the site points at an address only this computer can open.', 'Visitors and Google would be sent somewhere that does not exist for them.', "I'll put the site's real address in and build it again.", true),
   address_unknown: w("The site doesn't know its own web address yet.", 'Google and shared links need the full address, and without it the site hides itself from search.', "I'll ask you for the address if I don't have it, put it in, and build again.", true),
+  script_calls_here: w('A script on the site asks this computer for something.', "On anyone else's computer there is nothing there to answer, so that part won't work.", "I'll point it at the real address and build again."),
   address_mismatch: w('A page says it belongs to a different web address.', 'Google would give the credit to that other address.', "I'll point every page at the site's own address and build again.", true),
   preview_index_review: w('This preview copy does not ask search engines to stay away.', 'An unfinished copy could turn up in search.', "I'll mark the preview as private to search engines.", true),
   index_exclusion_review: w('A page asks not to be listed in search.', "Nobody will find it by searching. That's right for a thank-you page and wrong for almost anything else.", "I'll let it be listed, or write down why it should stay hidden."),

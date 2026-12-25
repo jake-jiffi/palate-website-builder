@@ -56,7 +56,7 @@ const FAULTS = [
   ['the site was built for another address', 'address_mismatch', '/about/', () => {}, { SITE_URL: 'https://harbour-drain-co.netlify.example' }],
   ['a page is hidden and nobody said why', 'index_exclusion_review', '/services/blocked-drains/', () => swap('src/pages/services/blocked-drains.astro', '<Page ', '<Page noindex '), {}],
   ['a folder is closed to crawlers', 'crawler_exclusion_review', '/services/', () => swap('dist/robots.txt', 'Allow: /', 'Allow: /\nDisallow: /services/'), false],
-  ['a script still calls this computer', 'local_address', null, () => write('dist/_astro/enquiry.js', "fetch('http://localhost:3000/api')"), false],
+  ['a script still calls this computer', 'script_calls_here', null, () => write('dist/_astro/enquiry.js', "fetch('http://localhost:3000/api')"), false],
   ['a page tells Google to show no words', 'snippet_restricted', '/about/', () => swap('dist/about/index.html', '<head>', '<head><meta name="robots" content="max-snippet:0">'), false],
   ['a page tells Google to ignore its links', 'nofollow_review', '/about/', () => swap('dist/about/index.html', '<head>', '<head><meta name="robots" content="nofollow">'), false],
 
@@ -169,7 +169,7 @@ const FAULTS = [
   ['a script from a stranger', 'policy_blocks_content', '/about/', () => about('<script is:inline src="https://cdn.example/slider.js"></script>'), {}],
   ['design options in the finished site', 'draft_published', null, () => write('public/directions/a/index.html', read('dist/about/index.html')), {}],
   ['a settings file in the finished site', 'draft_published', null, () => write('public/.env', 'X=1'), {}],
-  ['a private key in a script', 'secret_published', null, () => about(`<script is:inline>const key = 'sk_live_${'0'.repeat(24)}';</script>`), {}],
+  ['a private key in a script', 'secret_published', null, () => about(`<script is:inline>const key = 'sk_live_${'4eC39HqLyjWDarjtT1zdp7dc'}';</script>`), {}],
   ['tracking that asks nobody', 'tracking_without_consent', '/', () => swap('src/layouts/BaseLayout.astro', '<slot name="head" />', '<script is:inline async src="https://www.googletagmanager.com/gtag/js?id=G-TEST0000"></script>'), {}],
   ['a visitor-counting ID with a typo', 'measurement_id_wrong', null, () => swap('src/site.ts', "ga4Id: ''", "ga4Id: 'UA-12345'"), {}],
   ['a picture over a connection that is not secure', 'mixed_content_review', '/about/', () => about('<img src="http://pictures.example/van.jpg" alt="Van" width="800" height="500" />'), {}],

@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { audit, say } from './index.mjs';
 import { readSite } from './site.mjs';
 import { WORDS } from './words.mjs';
-import { keyIn } from './checks.mjs';
+import { privateIn } from './secrets.mjs';
 import { menuWords, isPlain } from '../drift/built.mjs';
 
 const ADDRESS = new Set(['address_unknown', 'address_mismatch', 'local_address']);
@@ -32,12 +32,13 @@ export async function judge(project, { asLive = false, address = null, details =
   return { result, stops, newer: findings.filter(item => !stops.includes(item)).sort((a, b) => rank(a) - rank(b)), unsure: findings.length < result.findings.length };
 }
 
-/** Private keys in the finished copy, asked on its own so that nothing else going wrong can hide one. */
+/** Private keys and settings files in what goes online, asked on its own so that nothing else going wrong can hide one. */
 export function keysIn(project) {
-  const root = path.join(project, 'dist'); if (!fs.existsSync(root)) return [];
-  return fs.readdirSync(root, { recursive: true }).map(String).filter(name => /\.(?:html?|m?js|json|txt|css|xml|map|svg)$/i.test(name)).flatMap(name => { const file = path.join(root, name); if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return []; const key = keyIn(fs.readFileSync(file, 'utf8')); return key ? [{ code: 'secret_published', page: null, detail: `${key} in ${name}` }] : []; });
+  // What the host puts online: the pages, not the code a server keeps to itself.
+  const client = path.join(project, 'dist/client'), roots = [fs.existsSync(client) ? client : path.join(project, 'dist'), path.join(project, '.vercel/output/static')];
+  return [...new Set(roots.flatMap(privateIn))].map(detail => ({ code: 'secret_published', page: null, detail }));
 }
-export const keyWords = items => `There's a private key in the finished site (${[...new Set(items.map(item => item.detail))].slice(0, 4).join('; ')}). Anyone could use it. Take it out, and replace it with the service that issued it, because it can't be trusted now.`;
+export const keyWords = items => `There's a private key or a settings file in the finished site (${[...new Set(items.map(item => item.detail))].slice(0, 4).join('; ')}). Anyone could use it. Take it out, and replace it with the service that issued it, because it can't be trusted now.`;
 
 const listed = (items, result, head) => say({ ...result, left: items, excused: [], notes: [], ok: false, details: true }).replace(/^[^\n]*/, head);
 /** `audit` on a finished site that came from an older copy: the same words, with what stops it first. */

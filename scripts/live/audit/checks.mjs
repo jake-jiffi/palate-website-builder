@@ -5,12 +5,11 @@ import { gzipSync } from 'node:zlib';
 import { all, walk, words, inside } from './html.mjs';
 import { samePage, isLocal, sha } from './site.mjs';
 import { drawnAsButton } from './drawn.mjs';
+import { privateIn } from './secrets.mjs';
+import { isPlain } from '../drift/built.mjs';
 import { allowed, readSitemap, everyPageHeaders, policyAllows, forwards } from './rules.mjs';
 
 const TAGS = [/googletagmanager\.com\/gt(?:ag|m)/i, /\bgtag\s*\(/, /google-analytics\.com/i, /connect\.facebook\.net|\bfbq\s*\(/i, /clarity\.ms\/tag/i, /snap\.licdn\.com/i, /bat\.bing\.com/i, /analytics\.tiktok\.com/i, /static\.hotjar\.com/i, /plausible\.io\/js/i, /cdn\.segment\.com/i];
-const SECRETS = [['a Stripe', /\b[sr]k_live_\w{8,}/], ['an Amazon Web Services', /\bAKIA[0-9A-Z]{16}\b/], ['a GitHub', /\bghp_\w{30,}/], ['a Slack', /\bxox[bp]-[\w-]{20,}/], ['an Anthropic', /\bsk-ant-[\w-]{20,}/], ['a Resend', /\bre_[A-Za-z0-9]{8,}_[A-Za-z0-9]{12,}/], ['a server\'s', /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/]];
-/** What kind of private key a file holds, as "a Stripe key". Never the key. */
-export const keyIn = text => { const found = SECRETS.find(([, pattern]) => pattern.test(text || '')); return found ? `${found[0]} key` : null; };
 const PLACEHOLDER = /[Ll]orem ipsum|\{\{|\}\}|\bWebsite project\b|The project is ready for design|\[(?:[Ii]nsert|[Yy]our|[Aa]dd)\b[^\]]*\]|\[object Object\]|\b[Yy]our text here\b/;
 /** Fine inside a sentence ("date TBC"), unfinished as a heading or on its own. */
 const UNFINISHED = /\b(?:TBC|TBD|TODO)\b|^(?:coming soon|untitled|your text here)$/i;
@@ -87,11 +86,14 @@ export function check(site, { preview = false } = {}) {
   // Any address only this computer can open.
   const hostIn = text => { for (const [, host] of text.matchAll(/https?:\/\/(\[[\da-f:]+\]|[\w.-]+)/gi)) if (isLocal(host)) return host; return null; };
   for (const page of pages) {
-    const spots = page.elements.flatMap(item => ['href', 'src', 'action', 'content', 'poster', 'srcset'].map(name => item.attrs[name]).filter(Boolean)).concat(page.jsonLd.map(item => JSON.stringify(item.value ?? '')), page.of('script').filter(item => !item.attrs.src && !/json/.test(item.attrs.type || '')).map(item => item.raw));
+    const spots = page.elements.flatMap(item => ['href', 'src', 'action', 'content', 'poster', 'srcset'].map(name => item.attrs[name]).filter(Boolean)).concat(page.jsonLd.map(item => JSON.stringify(item.value ?? '')));
     const host = spots.map(hostIn).find(Boolean); if (host) add('local_address', page, host);
   }
   for (const name of site.names.filter(one => /^(?:robots\.txt|llms\.txt|sitemap[^/]*\.xml|[^/]+\.webmanifest)$/i.test(one))) { const host = hostIn(site.text(`/${name}`) || ''); if (host) add('local_address', null, host); }
-  for (const name of site.names.filter(one => /\.m?js$/.test(one))) { const text = site.text(`/${name}`) || ''; if (/https?:\/\/(?:localhost|127\.0\.0\.1):\d+/.test(text)) add('local_address', null, 'a script the pages load'); }
+  // A library can mention this computer without ever using it, so a script counts only where it asks it for something.
+  const CALLS = /(?:\b(?:fetch|import|sendBeacon|WebSocket|EventSource|Worker|open)\s*\(|\.(?:get|post|put|ajax)\s*\(|\.(?:src|action|href)\s*=)\s*(?:["'][A-Z]+["']\s*,\s*)?["'`](?:https?|wss?):\/\/(?:localhost|127\.0\.0\.1|\[::1\])/;
+  for (const name of site.names.filter(one => /\.m?js$/.test(one))) if (CALLS.test(site.text(`/${name}`) || '')) add('script_calls_here', null, name);
+  for (const page of pages) if (page.of('script').some(item => !item.attrs.src && !/json/.test(item.attrs.type || '') && CALLS.test(item.raw || ''))) add('script_calls_here', page);
 
   // ---------------------------------------------------------------- the sitemap
   const mapped = new Set(), maps = site.names.filter(name => /^sitemap[^/]*\.xml$/i.test(name)).map(name => `/${name}`);
@@ -207,7 +209,8 @@ export function check(site, { preview = false } = {}) {
     const mark = ['robots', 'googlebot', 'bingbot'].flatMap(meta).join(',');
     page.hidden = hides(page);
     if (page.hidden && page !== home) add('index_exclusion_review', page);
-    if (!closed && blocked(page.address).length) add('crawler_exclusion_review', page, blocked(page.address).join(' and '));
+    // Keeping a thank-you or privacy page out is ordinary. Keeping a page people look for out is not.
+    if (!closed && !isPlain(page.key) && blocked(page.address).length) add('crawler_exclusion_review', page, blocked(page.address).join(' and '));
     if (/\bnosnippet\b|max-snippet\s*:\s*0\b/i.test(mark)) add('snippet_restricted', page);
     if (/\bnofollow\b/i.test(mark)) add('nofollow_review', page);
     for (const [name, value] of [['title', page.title[0]], ['description', meta('description')[0]], ['canonical', own[0]]]) { const key = plain(name === 'canonical' && value ? samePage(value) : value); if (key && !page.hidden) groups[name].set(key, [...(groups[name].get(key) || []), page]); }
@@ -302,24 +305,32 @@ export function check(site, { preview = false } = {}) {
     const asks = node => all(node, 'form').some(form => form.attrs.role !== 'search' && all(form, 'input', 'textarea', 'select').some(field => !['hidden', 'submit', 'search'].includes(field.attrs.type)));
     const parts = [...walk(home.main)], top = parts.findIndex(item => item.tag === 'h1'), next = parts.findIndex((item, index) => index > top && item.tag === 'h2');
     const opening = next < 0 ? parts : parts.slice(0, next);
-    const reaches = href => {
+    // A page to get in touch on, without a form: a phone number or an email in its own words, or a calendar put there.
+    const TOUCH = /\b(?:contact|call|ring|phone|book(?:ing|ings)?|enquir\w*|inquir\w*|quotes?|appointments?|reserv\w*|touch|ask|talk|speak|visit|find us|get started|hire|write to|email)\b/i;
+    const touches = target => target.main && (all(target.main, 'a').some(item => /^(?:tel|mailto|sms):/i.test(item.attrs.href || '')) || all(target.main, 'iframe').some(item => /^https?:/.test(item.attrs.src || '') && !/google\.[a-z.]+\/maps|maps\.google|openstreetmap|youtube|youtu\.be|vimeo|wistia|spotify|soundcloud/i.test(item.attrs.src)) || target.of('script', 'div').some(item => /calendly|cal\.com|acuityscheduling|squareup|setmore|simplybook|fresha|bookwhen|tidycal|savvycal|hsforms|typeform|jotform|tally\.so/i.test(`${item.attrs.src || ''} ${item.attrs['data-url'] || ''} ${item.attrs['data-tf-live'] ? 'typeform' : ''}`)));
+    const reaches = (href, name = '') => {
       if (/^(?:tel|mailto|sms):/i.test(href)) return true;
       const url = local(href, home); if (!url) return /^https?:/i.test(href);
-      const target = keys.get(samePage(url.pathname)), spot = url.hash.length > 1 && target?.byId.get(safeDecode(url.hash.slice(1)));
+      const target = keys.get(samePage(url.pathname)), about = `${url.pathname} ${name} ${target?.of('h1').map(item => target.name(item)).join(' ') || ''}`, spot = url.hash.length > 1 && target?.byId.get(safeDecode(url.hash.slice(1)));
       if (url.hash.length > 1 && target === home) return Boolean(spot && (spot.tag === 'form' || asks(spot) || inside(spot, item => item.tag === 'form')));
-      return Boolean(target && asks(target.tree));
+      return Boolean(target && (asks(target.tree) || (TOUCH.test(about.replace(/[-_/]/g, ' ')) && touches(target))));
     };
     const presses = opening.filter(item => item.tag === 'a' && item.attrs.href?.trim() && !('hidden' in item.attrs) && home.name(item));
     const possible = live.some(page => asks(page.tree) || page.of('a').some(item => /^(?:tel|mailto):/i.test(item.attrs.href || '')));
-    if ((possible || presses.length) && !opening.some(item => item.tag === 'form' && asks({ children: [item] })) && !(presses[0] && reaches(presses[0].attrs.href.trim()))) add('action_not_first', home, presses[0] ? `the first one is "${home.name(presses[0]).slice(0, 60)}"` : 'there is nothing to press');
     // What looks like a button says what the site wants. A big phone number can come first in the code and
     // still not look like something to press, so compare what is drawn as one: the header's, and the opening's first.
     const pressed = item => !all(item, 'h1', 'h2', 'h3', 'h4', 'p', 'img').length && drawnAsButton(home, item);
-    const place = item => { const href = item.attrs.href.trim(); if (/^(?:tel|sms):/i.test(href)) return href.replace(/\D/g, ''); const url = local(href, home); return url ? samePage(url.pathname) + url.hash : href.split('?')[0].toLowerCase(); };
+    // The first thing drawn as a button, or the first link when nothing is. A line of news above it doesn't count.
+    const lead = presses.find(pressed) || presses[0];
+    // A real button that opens the form: it names what it opens, or the only thing that could open is a dialog holding one.
+    const opens = item => { const id = item.attrs['aria-controls'] || item.attrs.popovertarget || item.attrs.commandfor, target = id && home.byId.get(id); return target ? target.tag === 'form' || asks(target) : /\b(?:ask|enquir|inquir|contact|book|quote|touch|call)/i.test(home.name(item)) && home.of('dialog').some(asks); };
+    const opener = opening.some(item => item.tag === 'button' && opens(item));
+    if ((possible || presses.length) && !opener && !opening.some(item => item.tag === 'form' && asks({ children: [item] })) && !(lead && reaches(lead.attrs.href.trim(), home.name(lead)))) add('action_not_first', home, lead ? `the first one is "${home.name(lead).slice(0, 60)}"` : 'there is nothing to press');
+    const place = item => { const href = item.attrs.href.trim(); if (/^(?:tel|sms):/i.test(href)) return href.replace(/\D/g, '').slice(-8); const url = local(href, home); return url ? samePage(url.pathname) : href.split('?')[0].toLowerCase(); };
     const button = presses.find(pressed), menu = item => inside(item, up => up.tag === 'nav');
     const boxed = home.of('header').filter(item => !inside(item, up => up.tag === 'main')).flatMap(item => all(item, 'a')).filter(item => item.attrs.href?.trim() && !('hidden' in item.attrs) && pressed(item));
     // A menu whose every link sits in a box is a menu.
-    const header = boxed.filter(item => { const nav = menu(item), links = nav ? all(nav, 'a') : []; return reaches(item.attrs.href.trim()) && !(links.length > 2 && links.every(link => boxed.includes(link))); });
+    const header = boxed.filter(item => { const nav = menu(item), links = nav ? all(nav, 'a') : []; return reaches(item.attrs.href.trim(), home.name(item)) && !(links.length > 2 && links.every(link => boxed.includes(link))); });
     if (button && header.length && !header.some(item => place(item) === place(button))) add('action_split', home, `"${home.name(header[0]).slice(0, 60)}" in the header, "${home.name(button).slice(0, 60)}" in the opening`);
   }
 
@@ -399,7 +410,7 @@ export function check(site, { preview = false } = {}) {
 
   // ---------------------------------------------------------------- what must never be published
   const drafts = site.names.filter(name => /^(?:_palate|directions|style-guide|\.palate|src)\/|(?:^|\/)\.env|palate\.project\.json$|\.map$|(?:^|\/)\.git\//.test(name)); if (drafts.length) add('draft_published', null, drafts.slice(0, 5).join(', '));
-  for (const name of site.names.filter(one => /\.(?:html?|m?js|json|txt|css|xml)$/i.test(one))) { const key = keyIn(site.text(`/${name}`)); if (key) add('secret_published', null, `${key} in ${name}`); }
+  for (const found of privateIn(site.root)) add('secret_published', null, found);
   const ids = facts.measurement || {};
   if ((ids.gtmId && (ids.ga4Id || ids.metaPixelId)) || (ids.ga4Id && !/^G-[A-Z0-9]+$/.test(ids.ga4Id)) || (ids.metaPixelId && !/^[1-9]\d+$/.test(ids.metaPixelId)) || (ids.gtmId && !/^GTM-[A-Z0-9]+$/.test(ids.gtmId))) add('measurement_id_wrong');
   for (const page of pages) if (page.of('script', 'noscript', 'iframe', 'img').some(item => { const text = `${item.attrs.src || ''} ${item.raw || ''}`; return !/privacy-choice/.test(text) && !/json/.test(item.attrs.type || '') && TAGS.some(tag => tag.test(text)); })) add('tracking_without_consent', page);

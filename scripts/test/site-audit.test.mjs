@@ -226,6 +226,18 @@ test('the first thing to press on the home page is the way to get in touch', asy
   assert.equal(await says(shop('<a href="https://app.drains.example/start">Start a trial</a>', { kind: 'saas-marketing' })), false);
   assert.equal(await says(shop('<a href="/story/">Our story</a>', { release: { url: 'https://www.harbourdrainco.example/' } })), false, 'a site already live keeps the opening its owner chose');
   assert.equal(await says(shop('<a href="/story/">Our story</a>', { kind: 'editorial' })), false, 'a magazine has no such action');
+  // Ways to get in touch that aren't a form.
+  const to = (route, body, opening) => { const project = shop(opening); fs.mkdirSync(path.join(project, 'dist', route), { recursive: true }); fs.writeFileSync(path.join(project, 'dist', route, 'index.html'), fs.readFileSync(path.join(project, 'dist/story/index.html'), 'utf8').replace('<p>Our story.</p>', body)); return project; };
+  const lines = '<p><a href="tel:0255500142">02 5550 0142</a> or <a href="mailto:hello@harbourdrainco.example">email us</a></p>';
+  assert.equal(await says(to('contact', lines, '<a href="/contact/">Contact us</a>')), false, 'a page with a phone number and an email');
+  assert.equal(await says(to('book', '<iframe title="Pick a time" src="https://calendly.example/drains"></iframe>', '<a href="/book/">Book a visit</a>')), false, 'a calendar on the page');
+  assert.equal(await says(to('book', '<div class="calendly-inline-widget" data-url="https://calendly.com/drains"></div><script src="https://assets.calendly.com/assets/external/widget.js"></script>', '<a href="/book/">Book a visit</a>')), false, 'a calendar put there by a script');
+  assert.equal(await says(to('history', lines, '<a href="/history/">Our story</a>')), true, 'a page about something else that happens to have a phone number');
+  assert.equal(await says(to('contact', '<iframe title="Map" src="https://www.google.com/maps/embed?pb=1"></iframe>', '<a href="/contact/">Contact us</a>')), true, 'a map is not a way to get in touch');
+  assert.equal(await says(shop('<button aria-controls="ask">Ask us</button>', { extra: `<dialog id="ask">${form}</dialog>` })), false, 'a button that opens the form');
+  assert.equal(await says(shop('<button class="play">Play the tune</button><a href="/story/">Our story</a>')), true, 'a button that does something else');
+  const boxed = '<style>.b{display:inline-block;padding:1rem;background:#123}</style>';
+  assert.equal(await says(shop(`${boxed}<p><a href="/story/">New: we have moved</a></p><a class="b" href="/enquire/">Book a visit</a>`)), false, 'a line of news above the button');
 });
 test('the button in the header and the one in the opening go to the same place', async t => {
   const page = (header, opening, more = {}) => {
@@ -241,6 +253,8 @@ test('the button in the header and the one in the opening go to the same place',
   assert.equal(await says(ring, `${ring}${write}`), false, 'the same first, then another way');
   assert.equal(await says('<a class="button" href="tel:02 5550 0142">Ring</a>', ring), false, 'one number written two ways');
   assert.equal(await says(`${write}${ring}`, ring), false, 'the header offers both');
+  assert.equal(await says(ring, '<a class="button" href="tel:+61255500142">Ring us</a>'), false, 'one number, with and without the country');
+  assert.equal(await says('<a class="button" href="/">Ask us</a>', '<a class="button" href="/#ask">Ask us</a>'), false, 'one page, and a spot on it');
   assert.equal(await says('<a href="/about/">About</a>', write), false, 'plain links in the header are a menu');
   assert.equal(await says(ring, '<a href="/about/">About</a>'), false, 'no button in the opening to disagree');
   // What counts is what is drawn: a filled or outlined box, whatever it's called and wherever the style is written.

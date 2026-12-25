@@ -47,6 +47,8 @@ test('a long list is kept short, and the whole of it is there for whoever fixes 
   assert.ok(answer.live.split(/\s+/).length < 110, answer.live); assert.match(answer.live, /There are \d+ smaller ones too\./); assert.doesNotMatch(answer.live, JARGON); assert.ok(answer.context.split('\n').length > 3);
 });
 
+// Put together here so no key-shaped text sits in this file.
+const KEY = ['sk', 'live', 'a1B2'.repeat(6)].join('_'), leaky = (route, html) => route === '/about/' ? html.replace('</main>', `<script>const k='${KEY}'</script></main>`) : html;
 const HARM = {
   'the whole site tells Google to stay away': [undefined, 'User-agent: *\nDisallow: /\n', /telling Google to stay away/],
   'the home page asks not to be listed': [(route, html) => route === '/' ? html.replace('</head>', '<meta name="robots" content="noindex"></head>') : html, undefined, /telling Google to stay away/],
@@ -63,6 +65,22 @@ test('a form the safety settings would block stops it, and a font they would blo
   write(project, 'dist/_headers', policy); const away = (route, html) => route === '/enquire/' ? html.replace('/api/enquiry', 'https://forms.other.example/send') : html;
   assert.equal((await publish(project, away)).ok, false);
   const image = (route, html) => route === '/about/' ? html.replace('</main>', '<iframe title="Map" src="https://maps.other.example/"></iframe></main>') : html; assert.equal((await publish(project, image)).ok, true);
+});
+for (const age of ['first', 'middle', 'now']) test(`${age}: a settings file or a server's key in the finished site stops it by itself`, async t => {
+  const project = await site(t, age); if (age !== 'now') await settle(project);
+  for (const [name, text, says] of [['.env', 'ANYTHING=1\n', /private settings in \.env/], ['server.pem', ['-----BEGIN PRIVATE', ' KEY-----\n', 'a1B2'.repeat(16), '\n-----END PRIVATE', ' KEY-----'].join(''), /server's key in server\.pem/]]) {
+    const put = async at => { fs.rmSync(path.join(at, 'dist'), { recursive: true, force: true }); build(at); write(at, `dist/${name}`, text); return null; };
+    await put(project);
+    const answer = await keep(project, 'publish', { build: put, look: async () => ({ faults: [] }) }); assert.equal(answer.ok, false, name); assert.match(answer.do, says); assert.ok(!JSON.stringify(answer).includes('a1B2a1B2'));
+  }
+});
+const outside = (extra, robots) => async project => { await settle(project); const put = async at => { build(at, undefined, robots); for (const [name, text] of Object.entries(extra)) write(at, `dist/${name}`, text); return null; }; await put(project); return keep(project, 'publish', { build: put, look: async () => ({ faults: [] }) }); };
+test('a library that mentions this computer, or a thank-you page kept from Google, does not stop a site that published before', async t => {
+  for (const age of ['first', 'middle']) {
+    assert.equal((await outside({ '_astro/lib.js': 'const s={studio:"http://localhost:3333"};export default s;' })(await site(t, age))).ok, true, `${age}: mentions it`);
+    const calls = await outside({ '_astro/own.js': 'fetch("http://localhost:3000/api")' })(await site(t, age)); assert.equal(calls.ok, true, `${age}: calls it, and always has`); assert.match(calls.context, /script_calls_here/);
+    assert.equal((await outside({}, `User-agent: *\nAllow: /\nDisallow: /thanks/\n\nSitemap: ${AT}/sitemap-index.xml\n`)(await site(t, age))).ok, true, `${age}: robots.txt`);
+  }
 });
 test('a thank-you page that was meant to be hidden stops nothing', async t => { const project = await site(t, 'first'); assert.equal((await publish(project)).ok, true); });
 
@@ -99,8 +117,6 @@ test('an audit that breaks does not stop an older site, and never reads as a pas
   assert.equal(answer.ok, true); assert.match(answer.context, /couldn't be checked/i);
 });
 
-// Put together here so no key-shaped text sits in this file.
-const KEY = ['sk', 'live', 'a1B2'.repeat(6)].join('_'), leaky = (route, html) => route === '/about/' ? html.replace('</main>', `<script>const k='${KEY}'</script></main>`) : html;
 const slow = project => { const at = '.palate/keep/last.json'; write(project, at, JSON.stringify({ ...JSON.parse(read(project, at)), took: 200000 })); };
 for (const [name, extra, before] of [['on an older site', {}], ['when the look-over is skipped for time', {}, slow], ['when the look-over breaks', { inspect: async () => { throw new Error('broken'); } }]]) test(`a private key always stops it, ${name}, and is never shown`, async t => {
   const project = await site(t, 'first'); await settle(project);
