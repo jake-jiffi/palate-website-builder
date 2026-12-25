@@ -5,12 +5,12 @@ import { decode, difference } from './pixels.mjs';
 
 /** Runs inside the page: everything wrong with what is on screen right now. */
 export function inspect() {
-  const found = [], fine = [], suspects = [], words = text => text.replace(/\s+/g, ' ').trim().slice(0, 60), W = innerWidth, H = innerHeight;
+  const found = [], fine = [], excused = [], suspects = [], words = text => text.replace(/\s+/g, ' ').trim().slice(0, 60), W = innerWidth, H = innerHeight;
   // Decoration often lets clicks through, which also hides it from a hit test. Put it back while looking.
   const lens = document.createElement('style'); lens.textContent = '*{pointer-events:auto !important}svg *{pointer-events:visiblePainted !important}'; document.head.append(lens);
   const related = (a, b) => a === b || a.contains(b) || b.contains(a);
   const alpha = colour => { const parts = colour.match(/[\d.]+/g); return !parts ? 0 : /\/|rgba|hsla/.test(colour) && parts.length > 3 ? Number(parts[3]) : colour === 'transparent' ? 0 : 1; };
-  const solid = el => { const style = getComputedStyle(el); if (faded(el) < 0.35 || style.visibility !== 'visible') return false; return /^(?:img|video|canvas)$/i.test(el.tagName) || el instanceof SVGGeometryElement || alpha(style.backgroundColor) > 0.5 || /url\(/.test(style.backgroundImage); };
+  const solid = el => { const style = getComputedStyle(el); if (faded(el) < 0.35 || style.visibility !== 'visible') return false; return /^(?:img|video|canvas)$/i.test(el.tagName) || el instanceof SVGGeometryElement || alpha(style.backgroundColor) > 0.5 || /url\(/.test(style.backgroundImage) || (/gradient\(/.test(style.backgroundImage) && !/rgba\(|transparent|\/ 0/.test(style.backgroundImage)); };
   // Things that cover words on purpose, the way the edge of the screen does: a bar, a heading that sticks to
   // the top while its list goes under it, a sheet of page sliding over the last one. A pinned picture that
   // takes half a phone and slices the words going under it isn't one of them.
@@ -24,7 +24,7 @@ export function inspect() {
     return false;
   };
   // A cover is a flat block. A cut-out shape or another picture beside this one is part of the drawing.
-  const plainBlock = el => { const style = getComputedStyle(el); return !/^(?:img|video|canvas)$/i.test(el.tagName) && !(el instanceof SVGElement) && style.backgroundImage === 'none' && (style.maskImage || style.webkitMaskImage || 'none') === 'none' && !/polygon|path|url|circle|ellipse/.test(style.clipPath); };
+  const plainBlock = el => { const style = getComputedStyle(el); return !/^(?:img|video|canvas)$/i.test(el.tagName) && !(el instanceof SVGElement) && (style.maskImage || style.webkitMaskImage || 'none') === 'none' && !/polygon|path|url|circle|ellipse/.test(style.clipPath); };
   // Made to cover this picture: it lives in the same frame, and the frame is about the picture's size.
   const lid = (el, picture) => { const frame = el.parentElement; if (!frame?.contains(picture)) return false; const a = frame.getBoundingClientRect(), b = picture.getBoundingClientRect(); return a.width * a.height < b.width * b.height * 1.6; };
   const faded = el => { let opacity = 1; for (let up = el; up; up = up.parentElement) opacity *= Number(getComputedStyle(up).opacity); return opacity; };
@@ -49,7 +49,7 @@ export function inspect() {
   const walk = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT), seen = new Set();
   let letters = 0;
   // Something wrong with these words, if any of them can be seen at all. The caller looks and decides.
-  const suspect = (code, text, el, line, by = '', row = 0) => { const id = String(suspects.length); el.setAttribute('data-palate-suspect', `${el.getAttribute('data-palate-suspect') || ''} s${id}`.trim()); suspects.push({ id: `s${id}`, code, text, by, row, aside: code === 'cut-words' && line.width > W * 0.6 && (line.left < -4 || line.right > W + 4 || uncut(el, line) < 0.86), x: Math.max(0, line.left), y: Math.max(0, line.top), width: Math.min(W, line.right) - Math.max(0, line.left), height: Math.min(H, line.bottom) - Math.max(0, line.top) }); };
+  const suspect = (code, text, el, line, by = '', row = 0) => { const id = String(suspects.length); el.setAttribute('data-palate-suspect', `${el.getAttribute('data-palate-suspect') || ''} s${id}`.trim()); suspects.push({ id: `s${id}`, code, text, by, row, aside: code === 'cut-words' && !el.closest('h1,h2,h3') && line.width > W * 0.6 && (line.left < -4 || line.right > W + 4 || uncut(el, line) < 0.86), x: Math.max(0, line.left), y: Math.max(0, line.top), width: Math.min(W, line.right) - Math.max(0, line.left), height: Math.min(H, line.bottom) - Math.max(0, line.top) }); };
   while (walk.nextNode()) {
     const text = words(walk.currentNode.data), el = walk.currentNode.parentElement;
     if (!text || !el || el.closest(quiet) || el.closest('s,del') || (el.checkVisibility && !el.checkVisibility({ visibilityProperty: true }))) continue;
@@ -62,7 +62,7 @@ export function inspect() {
       if (strength < 0.1 || left < 0.12) continue; // not there at all, which is a state of its own
       letters += text.length;
       if (strength < 0.55 && !el.closest(':disabled,[aria-disabled="true"]')) found.push(['half-shown', text, '', row]);
-      if (left < 0.86 || line.right > W + 4 || line.left < -4) { if (!board(el, line)) suspect('cut-words', text, el, line, '', row); continue; }
+      if (left < 0.86 || line.right > W + 4 || line.left < -4) { if (board(el, line)) excused.push(['cut-words', text, row]); else suspect('cut-words', text, el, line, '', row); continue; }
       let covered = 0, points = 0, edge = 0, by = ''; const crossed = new Map(), across = Math.min(24, Math.max(5, Math.round(line.width / 14)));
       // Three rows through the letters: a line that only clips the tops still reads as crossed out.
       for (let i = 0; i < across * 3; i++) {
@@ -77,7 +77,7 @@ export function inspect() {
           else if (solid(hit)) { if (!under) { covered += 1; if (!by) hit.setAttribute('data-palate-cover', `${hit.getAttribute('data-palate-cover') || ''} c${suspects.length}`.trim()); by ||= `${hit.tagName.toLowerCase()}${hit.classList[0] ? `.${hit.classList[0]}` : ''}`; } break; }
         }
       }
-      if (edge / points > 0.3) continue; // going under the edge of something that stays put, as it would under the top of the screen
+      if (edge / points > 0.3) { excused.push(['covered-words', text, row]); continue; } // going under the edge of something that stays put, as it would under the top of the screen
       if (covered / points > 0.12) { suspect('covered-words', text, el, line, by, row); continue; }
       let struck = false;
       for (const [line, hits] of crossed) { const box = line.getBoundingClientRect(); if (hits / points < 0.45 || box.height <= 14) { found.push(['crossed-words', text, '', row]); struck = true; break; } }
@@ -101,7 +101,7 @@ export function inspect() {
     return points < 6 ? null : { index, name: words(picture.alt || picture.currentSrc?.split('/').pop() || 'a picture'), hidden: Math.max(hidden / points, left !== null && carried ? 1 - left : 0) };
   }).filter(Boolean);
   lens.remove();
-  return { found, fine, suspects, pictures, letters };
+  return { found, fine, excused, suspects, pictures, letters };
 }
 
 /**
@@ -120,7 +120,7 @@ export function emptiest(shot) {
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 export const EMPTY = 0.68; // the barest good screen measured was 63%
-const BARE = 0.85; // and this much blank is empty whatever the design
+export const BARE = 0.85; // and this much blank is empty whatever the design
 /**
  * Which of these put anything on the screen that a person could see: take them away, and look for a
  * difference where each one was. It doesn't matter how they were hidden: see-through, the same colour as
@@ -142,7 +142,7 @@ async function settled(page, limit) {
 }
 /** Stops down the page and collects what was wrong at each stop. */
 export async function rests(page, { scroll, size }) {
-  const { height, view } = await page.run(size), last = Math.max(0, height - view), count = Math.min(22, Math.max(1, Math.ceil(last / (view * 0.4)))), faults = new Map(), pictures = new Map(), whole = new Set(), under = new Map(), frames = new Map();
+  const { height, view } = await page.run(size), last = Math.max(0, height - view), count = Math.min(22, Math.max(1, Math.ceil(last / (view * 0.4)))), faults = new Map(), pictures = new Map(), whole = new Set(), under = new Map(), excused = new Map(), frames = new Map();
   const note = (code, text, y, by = '', row = 0) => { const key = `${code}|${text}`; if (!faults.has(key)) faults.set(key, { code, text, by, rows: new Set(), y: Math.round(y) }); faults.get(key).rows.add(row); };
   const keep = async y => { if (!frames.has(Math.round(y))) frames.set(Math.round(y), await page.shot()); };
   // A band of big words going past sideways is cut by the screen on purpose. Still words that are cut aren't.
@@ -150,6 +150,7 @@ export async function rests(page, { scroll, size }) {
   const look = async y => {
     const state = await page.run(inspect), wrong = [...state.found];
     for (const line of state.fine) whole.add(line);
+    for (const [code, text, row] of state.excused) if (!excused.has(`${text}#${row}`)) excused.set(`${text}#${row}`, { code, text, row, y });
     const known = item => faults.get(`${item.code}|${item.text}`)?.rows.has(item.row);
     const fresh = state.suspects.filter(item => !known(item)), across = fresh.filter(item => item.aside), sliding = across.length ? await slides(across, y) : [];
     // Wholly out of sight is a finished state: the cloth is down. A sliver of it showing isn't.
@@ -180,7 +181,7 @@ export async function rests(page, { scroll, size }) {
   }
   for (const all of pictures.values()) { const shares = all.map(item => item.hidden), caught = all.find(item => item.hidden > 0.1 && item.hidden < 0.9); if (caught && Math.max(...shares) - Math.min(...shares) > 0.15) { await visitAgain(caught.y); note('half-picture', caught.name, caught.y); } }
   // Before saying something is never right, scroll a little either way, as a person would to read it.
-  const doubts = () => [...[...faults.values()].flatMap(item => (/words|shown/.test(item.code) ? [...item.rows].map(row => ({ line: `${item.text}#${row}`, y: item.y })) : [])), ...[...under].map(([line, item]) => ({ line, y: item.y }))].filter(item => !whole.has(item.line));
+  const doubts = () => [...[...faults.values()].flatMap(item => (/words|shown/.test(item.code) ? [...item.rows].map(row => ({ line: `${item.text}#${row}`, y: item.y })) : [])), ...[...under, ...excused].map(([line, item]) => ({ line, y: item.y }))].filter(item => !whole.has(item.line));
   const triedBothWays = new Set([...new Set(doubts().map(item => Math.round(item.y)))].slice(0, 14));
   for (const y of triedBothWays) for (const by of [-0.15, 0.15, -0.3, 0.3, -0.5, 0.5]) {
     if (!doubts().some(item => Math.round(item.y) === y)) break;
@@ -188,8 +189,11 @@ export async function rests(page, { scroll, size }) {
   }
   // Out of sight at one stop is fine if it can be read at another. Never readable anywhere is not.
   for (const [line, item] of under) if (!whole.has(line)) note(item.code, item.text, item.y, item.by, item.row);
+  // A bar or the edge of a wide drawing may cut words that can be read at another moment. If there's no such
+  // moment, somebody has to look.
+  for (const [line, item] of excused) if (!whole.has(line) && !faults.has(`${item.code}|${item.text}`)) { await visitAgain(item.y); note(item.code, item.text, item.y, '', 'excused'); }
   // Sure only when it never comes right. Something that is whole at one stop and not at another may be the
   // design, so that goes back with a picture of the stop for somebody to look at.
-  const sure = ({ code, text, rows, y }) => (code === 'half-picture' ? false : code === 'empty-screen' ? parseInt(text, 10) > BARE * 100 : triedBothWays.has(y) && [...rows].some(row => !whole.has(`${text}#${row}`)));
+  const sure = ({ code, text, rows, y }) => (code === 'half-picture' || rows.has('excused') ? false : code === 'empty-screen' ? parseInt(text, 10) > BARE * 100 : triedBothWays.has(y) && [...rows].some(row => !whole.has(`${text}#${row}`)));
   return [...faults.values()].map(({ rows, ...item }) => ({ ...item, sure: sure({ ...item, rows }), frame: frames.get(item.y) || null }));
 }

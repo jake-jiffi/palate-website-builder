@@ -45,6 +45,13 @@ const SITES = {
     'cloth.js': "import { pin } from '/motion.js'; document.querySelectorAll('.cloth').forEach(el => pin(el, undefined, { phone: { length: 0.6 } }));",
   },
 };
+const FORM = '<section class="ask"><h2>Ask for a visit</h2><form action="/x" method="post"><label>Your name <input name="n"></label><br><label>Your email <input type="email" name="e"></label><br><label>What needs doing <textarea name="w"></textarea></label><br><button>Send it</button></form></section>';
+// An enquiry form with everything in the page from the start. The slider, its label and the bar wait for a
+// script, and the trap for robots is out of sight for good. All of that is right.
+SITES.ask = {
+  'index.html': page('Tarrant Fencing', `<section class="room" data-signature="setting the height"><h1>Tarrant Fencing</h1><div class="blind"></div><p>Pull the rail to the height you want, and see what the neighbours see.</p></section>${FORM.replace('<button>', '<div style="position:absolute;left:-9999px"><input name="website" tabindex="-1"></div><button>')}<section class="tool"><h2>How much fence?</h2><p>Most yards need between twenty and sixty metres.</p><label class="later">Metres of fence <input type="range"></label><button class="later">Work it out</button></section>${more.replace('Ring before nine', 'Ring <a href="tel:0355500100">(03) 5550 0100</a> before nine')}`, { script: '/ask.js', head: '<style>.room{background:#1d3a2f;color:#fff}.blind{height:50vh;background:linear-gradient(#e9b44c 0 0) bottom/100% calc(var(--v,1)*100%) no-repeat #dff3ff}input,textarea,button{font:inherit;border:2px solid #222;background:#fff;color:#222;padding:.6rem}.later,.bar{opacity:0}.go .later,.go .bar{opacity:1}.bar{position:fixed;bottom:0;left:0;background:#222;padding:.5rem 1rem}.bar a{color:#fff}section:last-of-type{padding-bottom:6rem}</style>' }).replace('</main>', '<div class="bar"><a href="tel:0355500100">Ring us now</a></div></main>'),
+  'ask.js': "import { handle } from '/motion.js'; handle(document.querySelector('.blind'), { label: 'Height', value: 0.3 }); document.documentElement.classList.add('go');",
+};
 const change = (site, file, from, to) => { assert.ok(site[file].includes(from), `the fault has something to change: ${from}`); return { ...site, [file]: site[file].replace(from, to) }; };
 const inHead = (site, file, html) => change(site, file, '</head>', `${html}</head>`);
 const FAULTS = [
@@ -68,9 +75,32 @@ const FAULTS = [
   ['covered-words', 'a picture sits on the words on a phone', ['rest'], () => change(SITES.blinds, 'index.html', '<p>Pull it across.', '<div class="patch"></div><style>.room{position:relative}.patch{position:absolute;right:0;bottom:2rem;width:60%;height:8rem;background:#e9b44c;pointer-events:none}@media(min-width:48rem){.patch{display:none}}</style><p>Pull it across.')],
   ['crossed-words', 'a line runs through a headline', ['rest'], () => change(SITES.survey, 'pegs/index.html', '<h2 data-motion="arrive">Finding old pegs</h2>', '<div style="position:relative"><h2>Finding old pegs</h2><svg viewBox="0 0 300 60" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"><path d="M0 40L300 24" stroke="#c8102e" stroke-width="5" fill="none"/></svg></div>')],
   ['half-shown', 'the main button wipes on with the scroll', ['rest'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<style>@keyframes wipe{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}.wipe{display:inline-block;padding:1rem 2rem;background:#c8102e;color:#fff;animation-name:wipe;animation-duration:auto;animation-fill-mode:both;animation-timing-function:linear;animation-timeline:view();animation-range:entry 0% cover 100%}</style><a class="wipe" href="/pegs/">Ask for a price</a><p>A house block is')],
-  ['half-picture', 'a block slides off a picture as you scroll', ['rest'], () => change(SITES.ferry, 'fares/index.html', '<p>Two dollars', '<style>@keyframes off{to{transform:translateX(100%)}}.pic{position:relative;overflow:clip;width:340px;height:300px}.pic div{position:absolute;inset:0;background:#111;animation-name:off;animation-duration:auto;animation-fill-mode:both;animation-timing-function:linear;animation-timeline:view();animation-range:entry 0% cover 100%}</style><div class="pic"><img alt="Six bikes" width="340" height="300" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27340%27 height=%27300%27%3E%3Crect width=%27340%27 height=%27300%27 fill=%27teal%27/%3E%3C/svg%3E"><div></div></div><p>Two dollars')],
+  ['half-picture?', 'a block slides off a picture as you scroll', ['rest'], () => change(SITES.ferry, 'fares/index.html', '<p>Two dollars', '<style>@keyframes off{to{transform:translateX(100%)}}.pic{position:relative;overflow:clip;width:340px;height:300px}.pic div{position:absolute;inset:0;background:#111;animation-name:off;animation-duration:auto;animation-fill-mode:both;animation-timing-function:linear;animation-timeline:view();animation-range:entry 0% cover 100%}</style><div class="pic"><img alt="Six bikes" width="340" height="300" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27340%27 height=%27300%27%3E%3Crect width=%27340%27 height=%27300%27 fill=%27teal%27/%3E%3C/svg%3E"><div></div></div><p>Two dollars')],
   ['empty-screen', 'the scene is over and its space is still there', ['rest'], () => inHead(SITES.ferry, 'index.html', '<style>@media(max-width:48rem){.tide{margin-bottom:120vh}}</style>')],
   ['blank-first-frame', 'the opening waits for its script', ['rest'], () => ({ ...inHead(SITES.ferry, 'index.html', '<style>.tide [data-stage] > *{visibility:hidden}.tide.go [data-stage] > *{visibility:visible}</style>'), 'tide.js': `${SITES.ferry['tide.js']}setTimeout(()=>document.querySelector('.tide').classList.add('go'),900);` })],
+  // Every rule that lets a good site through has a bad page here that has to be caught.
+  ['hidden-form', 'an enquiry form nobody can see', ['words'], () => inHead(SITES.ask, 'index.html', '<style>form{opacity:0}</style>')],
+  ['hidden-form', 'an enquiry form that waits for a script', ['words'], () => ({ ...inHead(SITES.ask, 'index.html', '<style>form{opacity:0}.go form{opacity:1}</style>') })],
+  ['hidden-form', 'an enquiry form that is not drawn until a script says so', ['words'], () => ({ ...inHead(SITES.ask, 'index.html', '<style>form{display:none}.go form{display:block}</style>') })],
+  ['hidden-form', 'an enquiry form that a script writes', ['words'], () => ({ ...change(SITES.ask, 'index.html', FORM.slice(FORM.indexOf('<form'), FORM.indexOf('<button>')), '<div id="put"></div><form hidden>'), 'ask.js': `${SITES.ask['ask.js']}document.querySelector('#put').innerHTML='<form action="/x"><input type="email" placeholder="Your email"><button>Send it</button></form>';` })],
+  ['hidden-form', 'fields with no labels that nobody can see', ['words'], () => change(SITES.ask, 'index.html', '<label>Your name <input name="n"></label><br><label>Your email <input type="email" name="e"></label><br><label>What needs doing <textarea name="w"></textarea></label>', '<input placeholder="Name" style="opacity:0"><textarea placeholder="What needs doing" style="opacity:0"></textarea>')],
+  ['hidden-form', 'an enquiry form hidden only on a phone', ['words'], () => inHead(SITES.ask, 'index.html', '<style>@media(max-width:600px){form{opacity:0}}</style>')],
+  ['hidden-form', 'an enquiry form with no visible way to send it', ['words'], () => inHead(SITES.ask, 'index.html', '<style>form button{opacity:0}</style>')],
+  ['hidden-form', 'an enquiry form lost to less movement', ['words'], () => inHead(SITES.ask, 'index.html', '<style>@media(prefers-reduced-motion:reduce){form{opacity:0}}</style>')],
+  ['hidden-form?', 'an enquiry form in a box that only a script opens', ['words'], () => change(change(SITES.ask, 'index.html', '<form action', '<dialog><form action'), 'index.html', '</form>', '</form></dialog>')],
+  ['stuck-hidden', 'a two-word headline hidden only on a phone', ['words'], () => inHead(SITES.blinds, 'index.html', '<style>@media(max-width:600px){h1{opacity:0}}</style>')],
+  ['stuck-hidden?', 'a headline the phone leaves out', ['words'], () => inHead(SITES.blinds, 'index.html', '<style>@media(max-width:600px){h1{display:none}}</style>')],
+  ['stuck-hidden?', 'a main button nobody can see', ['words'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<button style="opacity:0">Book now</button><p>A house block is')],
+  ['stuck-hidden?', 'a caption that never gets its turn', ['words'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<div style="display:grid"><p style="grid-area:1/1">We bring the pegs and the string.</p><p style="grid-area:1/1;opacity:0">You keep the plan and the field notes.</p></div><p>A house block is')],
+  ['hidden-without-script?', 'a phone number only in a bar that waits for a script', ['words'], () => change(SITES.ask, 'index.html', '<a href="tel:0355500100">(03) 5550 0100</a>', 'us')],
+  ['hidden-without-script?', 'words left out altogether until a script runs', ['words'], () => change(SITES.ask, 'index.html', '<h2>Ask for a visit</h2>', '<style>.terms{display:none}.go .terms{display:block}</style><p class="terms">We need a week of notice in summer.</p><h2>Ask for a visit</h2>')],
+  ['reduced-motion-loses-content', 'less movement loses a two-word headline', ['words'], () => inHead(SITES.blinds, 'index.html', '<style>@media(prefers-reduced-motion:reduce){h1{display:none}}</style>')],
+  ['reduced-motion-loses-content?', 'less movement loses the labels', ['words'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<style>@media(prefers-reduced-motion:reduce){.tags{display:none}}</style><ul class="tags"><li>Pegs go in the same day</li><li>The plan comes a fortnight later</li></ul><p>A house block is')],
+  ['ignores-reduced-motion', 'something sways and is back in place each time you look', ['words'], () => inHead(SITES.blinds, 'index.html', '<style>@keyframes sway{to{transform:translateX(60px)}}.blind{animation:sway .3s infinite alternate}</style>')],
+  ['cut-words?', 'a price list wider than a phone, with the prices off the edge', ['rest'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<div style="overflow:hidden"><div style="width:700px;display:grid;grid-template-columns:310px 390px;font-size:1.3rem"><span>House block</span><span>Nineteen hundred</span><span>Corner block</span><span>Twenty-three hundred</span></div></div><p>A house block is')],
+  ['cut-words', 'a headline that slides past and is always cut', ['rest'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<style>@keyframes go{to{transform:translateX(-40px)}}.goes{white-space:nowrap;animation-name:go;animation-duration:auto;animation-timing-function:linear;animation-timeline:view()}section{overflow:clip}</style><h2 class="goes">Every boundary walked twice before we sign</h2><p>A house block is')],
+  ['covered-words?', 'the last words sit under a bar at the bottom', ['rest'], () => change(SITES.survey, 'index.html', '</main>', '<div style="position:fixed;inset:auto 0 0;height:110px;background:#222"></div></main>')],
+  ['half-picture?', 'a patterned cover slides off a picture', ['rest'], () => { const site = FAULTS.find(([name]) => name === 'half-picture?')[3](); return { ...site, 'fares/index.html': site['fares/index.html'].replace('inset:0;background:#111', 'inset:0;background:linear-gradient(45deg,#111,#345)') }; }],
   ['scroll-trap', 'a finger on the moment cannot scroll the page', ['moment'], () => inHead(SITES.blinds, 'index.html', '<style>.blind{touch-action:none !important}</style>')],
 ];
 
@@ -86,13 +116,13 @@ for (const [name, site] of Object.entries(SITES)) test(`good: ${name}`, async t 
   assert.deepEqual([result.ok, result.verdict], [true, 'pass']);
   assert.match(result.judge, /could a different business use it/i, 'it says what it cannot judge');
 });
-for (const [code, what, parts, make] of FAULTS) test(`fault, ${code}: ${what}`, async t => {
+for (const [name, what, parts, make] of FAULTS) test(`fault, ${name}: ${what}`, async t => {
   const project = build(t, make()), result = await motionCheck(project, { parts });
-  // A picture that opens as you scroll can be the design, so the answer there is "couldn't tell", with a picture of it.
-  const list = code === 'half-picture' ? result.unsure : result.problems;
+  // A name with a question mark can be the design in another site, so the right answer is "couldn't tell".
+  const code = name.replace('?', ''), list = name.endsWith('?') ? result.unsure : result.problems;
   assert.ok(list.some(item => item.code === code), `found ${[...result.problems, ...result.unsure].map(item => item.code).join(', ') || 'nothing'} instead`);
   assert.equal(result.ok, result.problems.length ? false : null);
-  for (const item of [...result.problems, ...result.unsure]) { assert.ok(item.says && item.fix); if (parts[0] === 'rest' && code !== 'blank-first-frame') { assert.ok(item.look.length, 'there is a picture to look at'); for (const name of item.look) assert.ok(fs.statSync(path.join(project, name)).size > 1000); } }
+  for (const item of [...result.problems, ...result.unsure]) { assert.ok(item.says && item.fix); if (parts[0] === 'rest') { assert.ok(item.look.length, 'there is a picture to look at'); for (const name of item.look) assert.ok(fs.statSync(path.join(project, name)).size > 1000); } }
 });
 test('words that are whole at one stop and sliced at another are a question, not a pass or a fail', async t => {
   const long = 'We measure it once, write the price down in front of you, and come back the same week with everything cut to size and ready to hang. ';
@@ -169,6 +199,19 @@ test('a pinned scene stopped early finishes the way the visitor was going, and n
     await roll(view, 0.42 * 800, 0.5 * 800); assert.ok(await progress(view) > 0.98, 'carrying on down does not rewind it');
     await settle(); await roll(view, 0.5 * 800, 0.45 * 800); await settle(); assert.equal(await progress(view), 0, 'turning back up plays it back');
   });
+});
+for (const [where, options] of [['a computer', { width: 1280, height: 800 }], ['a phone', { width: 390, height: 844, touch: true }]]) test(`a finger that slips doesn't rewind a finished scene, on ${where}`, async t => {
+  await live(t, scene('').replace("phone: 'stack'", 'phone: { length: 0.6 }'), async view => {
+    const room = await view.run(() => document.querySelector('.s').offsetHeight - innerHeight);
+    for (const share of [0.42, 0.8]) {
+      await roll(view, 0, room * share); await settle(); assert.equal(await progress(view), 1);
+      for (const slip of [2, 3, 12]) { await roll(view, room * share, room * share - slip); await settle(); assert.equal(await progress(view), 1, `${slip} pixels back from ${share * 100}%`); }
+      await roll(view, room * share - 12, room * share - 60); await settle(); assert.equal(await progress(view), 0, 'really turning back still plays it back');
+      await roll(view, room * share - 60, room * share - 57); await settle(); assert.equal(await progress(view), 0, 'and a slip down does not start it again');
+      await roll(view, room * share - 57, 0); await settle(); assert.equal(await progress(view), 0);
+    }
+    await roll(view, 0, room); await roll(view, room, 0); await settle(); assert.equal(await progress(view), 0, 'back at the top it is always at the start');
+  }, options);
 });
 test('a pinned scene can follow the scroll exactly when every value is a finished picture', async t => {
   await live(t, scene(', rests: null'), async view => { await roll(view, 0, 0.42 * 800); await settle(); assert.ok(Math.abs(await progress(view) - 0.42) < 0.02); });

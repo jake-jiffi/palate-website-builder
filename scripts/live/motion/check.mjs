@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fail, confined, listFiles } from '../project.mjs';
 import { openBrowser } from './browser.mjs';
 import { decode, difference } from './pixels.mjs';
-import { rests, showing, emptiest, EMPTY } from './rest.mjs';
+import { rests, showing, emptiest, EMPTY, BARE } from './rest.mjs';
 
 const SEEN = 0.012; // the share of the picture that has to change before a person would notice
 const LIMITS = { slowFrames: 0.08, worstFrame: 350, shift: 0.1, times: 6, curves: 4, allTimes: 16, allCurves: 8 };
@@ -43,7 +43,7 @@ const inPage = {
   scroll: y => { scrollTo({ top: y, behavior: 'instant' }); return scrollY; },
   /** Every word a visitor could read right now, and the ones that are there but can't be seen. */
   words: () => {
-    const shown = [], hidden = [], turns = [], prose = [];
+    const shown = [], hidden = [], turns = [], prose = [], heads = [], acts = [], tools = [];
     const walk = document.createTreeWalker(document.querySelector('main') || document.body, NodeFilter.SHOW_TEXT);
     while (walk.nextNode()) {
       const text = walk.currentNode.data.replace(/\s+/g, ' ').trim(), el = walk.currentNode.parentElement;
@@ -58,18 +58,42 @@ const inPage = {
         const style = getComputedStyle(up); opacity *= Number(style.opacity); if ((Number(style.opacity) < 0.1 || (style.visibility !== 'visible' && up.parentElement && getComputedStyle(up.parentElement).visibility === 'visible')) && turn(up)) waiting = true;
         const own = up.getBoundingClientRect();
         if (own.width <= 2 && own.height <= 2 && style.overflow !== 'visible') tiny = true;
+        if (style.position === 'absolute' && style.clipPath === 'inset(50%)') tiny = true; // the usual recipe for words only a screen reader gets
         const inset = /^inset\(([^)]*)\)/.exec(style.clipPath);
         if (inset) { const [t = 0, r = t, b = t, l = r] = inset[1].split(' round')[0].trim().split(/\s+/).map(part => (part.endsWith('%') ? parseFloat(part) : 0)); if (t + b >= 98 || r + l >= 98) cut = true; }
       }
       if (tiny) continue; // written for screen readers
       if (waiting) { turns.push(text); continue; }
       const onScreen = box.bottom > 0 && box.top < innerHeight, aside = box.right <= 0 || box.left >= innerWidth;
-      if (opacity < 0.1 || cut || unseen) { if (!el.closest('button,[role="button"],label,output,form')) hidden.push(text); } else if (onScreen && !aside) { shown.push(text); if (el.closest('h1,h2,h3,h4,h5,h6,p,blockquote,dd')) prose.push(text); }
+      // A tool may keep its buttons back until there's something to do. An enquiry form never may.
+      const tool = el.closest('button,[role="button"],label,output,form') && !el.closest('[data-palate-ask]');
+      if (opacity < 0.1 || cut || unseen) (tool ? tools : hidden).push(text);
+      else if (onScreen && !aside) { shown.push(text); if (el.closest('h1,h2,h3,h4,h5,h6,p,blockquote,dd')) prose.push(text); if (el.closest('h1,h2,h3,h4,h5,h6')) heads.push(text); if (el.closest('a[href],button,[role="button"]')) acts.push(text); }
     }
-    return { shown, hidden, turns, prose };
+    return { shown, hidden, turns, prose, heads, acts, tools };
   },
-  /** Every word the page was written with, seen or not. Buttons that only a script can work, and bars that slide in, are right to wait for it. */
-  written: () => { const all = [], waits = el => { for (let up = el; up; up = up.parentElement) if (up.matches('button,[role="button"],label,output,form') || getComputedStyle(up).position === 'fixed') return true; return false; }, walk = document.createTreeWalker(document.querySelector('main') || document.body, NodeFilter.SHOW_TEXT); while (walk.nextNode()) if (!waits(walk.currentNode.parentElement)) all.push(walk.currentNode.data.replace(/\s+/g, ' ').trim()); return all; },
+  /** Every word the page was written with, seen or not. A tool's own buttons, and a bar that slides in with links found elsewhere on the page, are right to wait for a script. */
+  written: () => { const all = [], elsewhere = bar => [...bar.querySelectorAll('a[href]')].every(link => [...document.querySelectorAll('a[href]')].some(other => other.href === link.href && !bar.contains(other) && (!other.checkVisibility || other.checkVisibility()))), waits = el => { if (el.closest('[data-palate-ask]')) return false; for (let up = el; up; up = up.parentElement) if (up.matches('button,[role="button"],label,output,form') || (getComputedStyle(up).position === 'fixed' && elsewhere(up))) return true; return false; }, walk = document.createTreeWalker(document.querySelector('main') || document.body, NodeFilter.SHOW_TEXT); while (walk.nextNode()) if (!waits(walk.currentNode.parentElement)) all.push(walk.currentNode.data.replace(/\s+/g, ' ').trim()); return all; },
+  /**
+   * Forms people get in touch with, marked so nothing excuses them: somewhere to type an email, a phone
+   * number or a message, or a form that sends what's typed. A search box, a slider or a calculator isn't one.
+   */
+  asks: () => {
+    const typed = 'textarea,input:not([type]),input[type="text"],input[type="email"],input[type="tel"]', homes = new Map();
+    const drawn = el => !el.checkVisibility || el.checkVisibility(), named = el => (el.labels?.[0]?.textContent || el.getAttribute('aria-label') || el.placeholder || el.value || el.textContent || el.name || 'a field').replace(/\s+/g, ' ').trim().slice(0, 40);
+    for (const field of document.querySelectorAll(typed)) {
+      const box = field.getBoundingClientRect(); // a trap for robots is kept off the screen, out of reach, or a pixel wide
+      if (field.tabIndex < 0 || field.closest('[aria-hidden="true"],[role="search"]') || (drawn(field) && (box.width <= 2 || box.height <= 2 || box.right < -200))) continue;
+      const home = field.form || field.closest('fieldset,[role="group"],section,article') || document.querySelector('main') || document.body; homes.set(home, [...(homes.get(home) || []), field]);
+    }
+    return [...homes].filter(([home, fields]) => fields.length > 1 || home.matches('form[action],form[method],form[data-netlify],form[netlify]') || fields.some(field => /^(?:email|tel|textarea)$/.test(field.type) || /name|email|tel/.test(field.autocomplete))).map(([home, fields], index) => {
+      home.setAttribute('data-palate-ask', String(index));
+      const opens = Boolean(home.closest('dialog,[role="dialog"],[popover],[hidden],[inert],[aria-hidden="true"],details:not([open])')) || (() => { for (let up = home; up; up = up.parentElement) if (getComputedStyle(up).position === 'fixed') return true; return false; })();
+      const buttons = [...home.querySelectorAll('button,input[type="submit"],[role="button"]')].filter(item => item.type !== 'reset');
+      const items = [...fields.map(el => ({ el, kind: 'field' })), ...buttons.map(el => ({ el, kind: 'button' }))].map(({ el, kind }, at) => { const id = `a${index}-${at}`; el.setAttribute('data-palate-need', id); return { id, kind, name: named(el), drawn: drawn(el) }; });
+      return { opens, items };
+    });
+  },
   signature: () => {
     const all = [...document.querySelectorAll('[data-signature]')], el = all[0];
     if (!el) return null;
@@ -88,16 +112,21 @@ const inPage = {
     for (const item of el.querySelectorAll('button,summary,label,[role="button"],[role="tab"]')) { const box = item.getBoundingClientRect(); if (box.width > 10 && box.top > 0 && box.bottom < innerHeight && !(item.control?.checked)) points.push({ x: box.left + box.width / 2, y: box.top + box.height / 2, tap: true }); }
     return points.slice(0, 5);
   },
-  /** The headings a person is meant to see, and everywhere on the page each one might show itself. */
+  /** The headings a person is meant to see. `drawn` is false for one this screen leaves out altogether. */
   headings: () => [...document.querySelectorAll('main :is(h1,h2,h3)')].slice(0, 30).map((el, index) => {
-    el.dataset.palateHeading = String(index);
-    if (el.closest('[hidden],[inert],[aria-hidden="true"],dialog:not([open]),details:not([open]),[role="tabpanel"],[role="menu"],[popover]') || (el.checkVisibility && !el.checkVisibility())) return null;
-    const own = el.getBoundingClientRect(), text = el.textContent.replace(/\s+/g, ' ').trim(); if (!text || own.width <= 2 || own.height <= 2) return null;
-    let stage = el; while (stage && getComputedStyle(stage).position !== 'sticky') stage = stage.parentElement;
-    const middle = own.top + scrollY - innerHeight / 2 + own.height / 2, box = stage?.parentElement.getBoundingClientRect(), top = box ? box.top + scrollY : 0, room = box ? Math.max(0, box.height - innerHeight) : 0;
-    return { index, text: text.slice(0, 60), ys: stage ? [0, 0.2, 0.4, 0.6, 0.8, 1].map(part => top + room * part) : [middle, middle - innerHeight * 0.3, middle + innerHeight * 0.3] };
+    if (el.closest('[hidden],[inert],[aria-hidden="true"],dialog:not([open]),details:not([open]),[role="tabpanel"],[role="menu"],[popover]')) return null;
+    const own = el.getBoundingClientRect(), text = el.textContent.replace(/\s+/g, ' ').trim(), drawn = !el.checkVisibility || el.checkVisibility(); if (!text || (drawn && (own.width <= 2 || own.height <= 2))) return null;
+    el.setAttribute('data-palate-need', `h${index}`); return { id: `h${index}`, name: text.slice(0, 60), drawn };
   }).filter(Boolean),
-  heading: index => { const box = document.querySelector(`[data-palate-heading="${index}"]`).getBoundingClientRect(), x = Math.max(0, box.left), y = Math.max(0, box.top); return { x, y, width: Math.min(innerWidth, box.right) - x, height: Math.min(innerHeight, box.bottom) - y }; },
+  /** Everywhere on the page that something might show itself. */
+  places: ids => ids.map(id => {
+    const el = document.querySelector(`[data-palate-need="${id}"]`); if (!el) return [];
+    const own = el.getBoundingClientRect(); let stage = el; while (stage && getComputedStyle(stage).position !== 'sticky') stage = stage.parentElement;
+    const middle = own.top + scrollY - innerHeight / 2 + own.height / 2, box = stage?.parentElement.getBoundingClientRect(), top = box ? box.top + scrollY : 0, room = box ? Math.max(0, box.height - innerHeight) : 0;
+    return stage ? [0, 0.2, 0.4, 0.6, 0.8, 1].map(part => top + room * part) : [middle, middle - innerHeight * 0.3, middle + innerHeight * 0.3];
+  }),
+  /** The part of each that is on the screen now. */
+  boxes: ids => ids.map(id => { const box = document.querySelector(`[data-palate-need="${id}"]`)?.getBoundingClientRect(); if (!box) return null; const x = Math.max(0, box.left), y = Math.max(0, box.top), width = Math.min(innerWidth, box.right) - x, height = Math.min(innerHeight, box.bottom) - y; return width > 2 && height > Math.min(box.height, innerHeight) * 0.5 ? { x, y, width, height } : null; }),
   reach: () => { const el = document.querySelector('[data-signature]'), all = [el, ...el.querySelectorAll('button,input,select,textarea,summary,[tabindex],[contenteditable]')].filter(item => item.tabIndex >= 0 && !item.disabled); all.slice(0, 5).forEach((item, index) => { item.dataset.palateReach = String(index); }); return Math.min(5, all.length); },
   focus: index => document.querySelector(`[data-palate-reach="${index}"]`)?.focus({ preventScroll: true }),
   /** How the page is set up to move: its times, its curves, and whether anything in it moves at all. */
@@ -130,20 +159,22 @@ async function glide(page, to) {
 }
 /** Reads the whole page as a visitor would, top to bottom, and collects what could be read. */
 async function read(page) {
-  const shown = new Set(), prose = new Set(), pass = async (step, pause) => {
+  await page.run(inPage.asks);
+  const shown = new Set(), kinds = { prose: new Set(), heads: new Set(), acts: new Set() }, pass = async (step, pause) => {
     const { height, view } = await page.run(inPage.size);
     for (let y = 0; ; y += view * step) {
       await page.run(inPage.scroll, y); await wait(pause);
-      const words = await page.run(inPage.words); for (const text of words.shown) shown.add(text); for (const text of words.prose) prose.add(text);
+      const words = await page.run(inPage.words); for (const text of words.shown) shown.add(text); for (const kind of Object.keys(kinds)) for (const text of words[kind]) kinds[kind].add(text);
       if (y >= height - view) break;
     }
     await wait(700); const last = await page.run(inPage.words), unseen = list => list.filter(text => !shown.has(text));
-    return { hidden: unseen(last.hidden), there: [...last.hidden, ...last.turns], slow: unseen([...last.hidden, ...last.turns]).length > 0 };
+    const idle = unseen([...last.tools, ...last.turns]);
+    return { hidden: unseen(last.hidden), idle, there: [...last.hidden, ...last.turns], slow: unseen(last.hidden).length + idle.length > 0 };
   };
-  let { hidden, slow, there } = await pass(0.45, 110);
+  let { hidden, idle, slow, there } = await pass(0.45, 110);
   // Read too fast, a slow reveal looks like a missing one. Go again at the pace of a person before saying so.
-  if (slow) ({ hidden, there } = await pass(0.25, 900));
-  return { shown, prose, hidden, there };
+  if (slow) ({ hidden, idle, there } = await pass(0.25, 900));
+  return { shown, ...kinds, hidden, idle, there };
 }
 
 /** Tries the moment every way a visitor might, and reports which of them visibly do something. */
@@ -193,10 +224,19 @@ async function moment(page, touch) {
   return { ...sign, ways: Object.fromEntries(Object.entries(ways).map(([way, amount]) => [way, Math.round(amount * 1000) / 10])), works: Object.entries(ways).filter(([, amount]) => amount > SEEN / 4).filter(([way, amount]) => way === 'drag' || way === 'tap' || way === 'hover' || way === 'keys' || amount > SEEN).map(([way]) => way), stuck };
 }
 
+/**
+ * How much the screen changes with nobody touching it. Something that sways can be back where it was for a
+ * second picture, so there are four, at gaps with nothing in common, and every pair is compared.
+ */
+async function stirs(page) {
+  const shots = [decode(await page.shot())]; let most = 0;
+  for (const gap of [370, 610, 230]) { await wait(gap); const now = decode(await page.shot()); most = Math.max(most, ...shots.map(shot => difference(shot, now))); shots.push(now); }
+  return most;
+}
 /** Whether anything on the page moves as it's scrolled, beyond the page itself going past, or by itself. */
 async function moves(page) {
   const { height, view } = await page.run(inPage.size), gap = 200;
-  await wait(900); const first = decode(await page.shot()); await wait(500); if (difference(first, decode(await page.shot())) > SEEN / 3) return true;
+  await wait(900); if ((await stirs(page)) > SEEN / 3) return true;
   for (let y = 0; y + gap <= height - view; y += view * 0.5) {
     await glide(page, y); await wait(60); const a = decode(await page.shot()), were = await page.run(inPage.stuckAll); await page.run(inPage.scroll, y + gap); await wait(60); const b = decode(await page.shot()), are = await page.run(inPage.stuckAll);
     const shifts = new Set([0, gap, ...were.map((top, index) => Math.round(top - are[index])).filter(by => by > 0 && by < gap)]);
@@ -208,8 +248,8 @@ async function moves(page) {
 async function less(page) {
   await wait(900); let restless = 0;
   const sign = await page.run(inPage.signature), { height, view } = await page.run(inPage.size);
-  for (const y of new Set([0, ...(sign ? [Math.min(sign.top, height - view)] : [])])) { await page.run(inPage.scroll, y); await wait(700); const a = decode(await page.shot()); await wait(600); restless = Math.max(restless, difference(a, decode(await page.shot()))); }
-  return { sign, restless, playing: await page.run(inPage.playing), ...(await read(page)) };
+  for (const y of new Set([0, ...(sign ? [Math.min(sign.top, height - view)] : [])])) { await page.run(inPage.scroll, y); await wait(700); restless = Math.max(restless, await stirs(page)); }
+  return { sign, restless, playing: await page.run(inPage.playing), ...(await read(page)), forms: await forms(page) };
 }
 
 const ALBUM = '.palate/motion';
@@ -221,16 +261,45 @@ const RESTS = {
   'half-picture': [text => `Someone who stops here sees part of a picture still covered (${text}).`, 'Use data-motion="uncover", which opens the whole picture once it is due.'],
   'empty-screen': [text => `Someone who stops here sees an almost empty screen (${text} of it is blank).`, 'Shorten the scene, or give the space back once it has finished. A phone needs its own shorter version: pin() takes one.'],
 };
-/** `parts` is for this check's own tests: a run of only some parts never passes. */
-/** Headings that are on the page and that nobody can see at any scroll position. */
-async function unseen(page) {
-  const lost = [];
-  for (const { index, text, ys } of await page.run(inPage.headings)) {
-    let seen = false;
-    for (const [turn, y] of ys.entries()) { if (seen) break; await page.run(inPage.scroll, y); await wait(turn ? 1300 : 700); [seen] = await showing(page, [{ selector: `[data-palate-heading="${index}"]`, ...(await page.run(inPage.heading, index)) }]); }
-    if (!seen) lost.push(text);
+/** Which of these a visitor can really see somewhere on the page. Judged from pictures, not from styles. */
+async function visible(page, ids) {
+  const seen = new Set(), places = await page.run(inPage.places, ids);
+  for (const [index, id] of ids.entries()) for (const [turn, y] of places[index].entries()) {
+    if (seen.has(id)) break;
+    await page.run(inPage.scroll, y); await wait(turn ? 1300 : 700);
+    // Everything still in question that is on this screen, at once.
+    const left = ids.filter(one => !seen.has(one)), boxes = await page.run(inPage.boxes, left), here = left.map((one, at) => ({ one, ...boxes[at] })).filter(item => item.width);
+    (await showing(page, here.map(item => ({ ...item, selector: `[data-palate-need="${item.one}"]` })))).forEach((yes, at) => { if (yes) seen.add(here[at].one); });
   }
-  return lost;
+  return seen;
+}
+async function headings(page) {
+  const all = await page.run(inPage.headings), drawn = all.filter(item => item.drawn), seen = await visible(page, drawn.map(item => item.id));
+  return { seen: drawn.filter(item => seen.has(item.id)).map(item => item.name), lost: drawn.filter(item => !seen.has(item.id)).map(item => item.name), out: all.filter(item => !item.drawn).map(item => item.name) };
+}
+async function forms(page) {
+  const all = await page.run(inPage.asks), seen = await visible(page, all.flatMap(form => form.items).filter(item => item.drawn).map(item => item.id));
+  return all.map(form => ({ opens: form.opens, items: form.items.map(item => ({ ...item, seen: seen.has(item.id) })) }));
+}
+/** What's wrong with the enquiry forms: [sure, says] for each. `usual` is what the same visitor gets with everything working. */
+function formFaults(list, where, usual = null) {
+  const names = items => items.slice(0, 2).map(item => `"${item.name}"`).join(' and '), of = (form, kind) => form.items.filter(item => item.kind === kind), found = [];
+  if (usual) {
+    const now = list.flatMap(form => form.items).filter(item => item.seen);
+    for (const form of usual) {
+      const lost = of(form, 'field').filter(item => item.seen && !now.some(other => other.kind === 'field' && other.name === item.name));
+      if (lost.length) found.push([true, `An enquiry form can't be used ${where}: nobody can see ${names(lost)}.`]);
+      else if (of(form, 'button').some(item => item.seen) && !now.some(item => item.kind === 'button')) found.push([true, `An enquiry form can't be sent ${where}: its button isn't there.`]);
+    }
+    return found;
+  }
+  for (const form of list) {
+    const fields = of(form, 'field'), buttons = of(form, 'button'), any = items => !items.length || items.some(item => item.seen);
+    if (any(fields) && any(buttons)) { const part = form.items.filter(item => item.drawn && !item.seen); if (part.length) found.push([false, `Part of an enquiry form can't be seen ${where}: ${names(part)}.`]); }
+    else if (form.opens || !fields.some(item => item.drawn)) found.push([false, `There's an enquiry form that isn't on show ${where}. It may open from something. Open it, and check there's a way to get in touch that doesn't need a script.`]);
+    else found.push([true, `Nobody can see ${any(fields) ? 'the button that sends an enquiry form' : 'an enquiry form'} ${where}: ${names(any(fields) ? buttons : fields)}.`]);
+  }
+  return found;
 }
 
 export async function motionCheck(project, options = {}) {
@@ -239,6 +308,7 @@ export async function motionCheck(project, options = {}) {
     return measure(project, options); // the browser itself stalled: one fresh one, and then it's a failure
   }
 }
+/** `parts` is for this check's own tests: a run of only some parts never passes. */
 async function measure(project, { parts = null, tell = () => {} } = {}) {
   const built = confined(project, 'dist'), doing = part => !parts || parts.includes(part);
   if (!fs.existsSync(path.join(built, 'index.html'))) fail('There is no finished site to look at yet. Build it first (npm run build), then check again.', 'NO_BUILD');
@@ -291,22 +361,31 @@ async function measure(project, { parts = null, tell = () => {} } = {}) {
     // The words are never lost: with the script blocked, with scripting off, or once everything has run.
     if (doing('words')) for (const url of pages) {
       tell(`Reading ${url} with and without scripts, and with less movement.`);
-      const [lostHeads, normal, blocked, off, calm] = await Promise.all([visit(desk, url, unseen), visit(phone, url, read), visit({ ...phone, block: ['*.js', '*.mjs', '*.js?*'] }, url, read), visit({ ...phone, script: false }, url, async page => ({ written: await page.run(inPage.written), ...(await read(page)) })), visit({ ...phone, reduced: true }, url, less)]);
-      const written = new Set(off.written), count = list => [...list].join(' ').split(/\s+/).filter(Boolean).length, sample = list => [...list][0].slice(0, 60);
+      const quietly = { ...phone, block: ['*.js', '*.mjs', '*.js?*'] }, both = async page => ({ heads: await headings(page), forms: await forms(page) });
+      const [wide, small, normal, blocked, off, calm] = await Promise.all([visit(desk, url, both), visit(phone, url, both), visit(phone, url, read), visit(quietly, url, async page => ({ ...(await read(page)), forms: await forms(page) })), visit({ ...phone, script: false }, url, async page => { await page.run(inPage.asks); return { written: await page.run(inPage.written), ...(await read(page)), forms: await forms(page) }; }), visit({ ...phone, reduced: true }, url, less)]);
+      const written = new Set(off.written), count = list => [...list].join(' ').split(/\s+/).filter(Boolean).length, sample = list => [...list][0].slice(0, 60), more = list => (list.length > 1 ? `, and ${list.length - 1} more` : ''), doubt = (code, says, fix) => unsure.push({ code, page: url, says, fix });
+      // An enquiry form is the one thing that has to work for everybody, script or no script.
+      const FORM = 'Leave the form in the page, finished and visible, from the start. A script can make it nicer once it runs. Never make somebody wait for one to get in touch.', usual = small.forms;
+      for (const [sure, says] of [...formFaults(wide.forms, 'on a computer'), ...formFaults(small.forms, 'on a phone'), ...formFaults(blocked.forms, 'if a script fails to load', usual), ...formFaults(off.forms, 'with scripts turned off', usual), ...formFaults(calm.forms, 'with less movement turned on', usual)]) (sure ? problems : unsure).push({ code: 'hidden-form', page: url, says, fix: FORM });
       // Words the visitor could read before, that were in the page all along, and can't be read now.
       const missing = other => { const all = [...other.shown].join(' '); return [...normal.shown].filter(text => written.has(text) && !all.includes(text)); };
-      if (lostHeads.length) problem('stuck-hidden', `This headline is on the page and nobody can see it: "${lostHeads[0]}"${lostHeads.length > 1 ? `, and ${lostHeads.length - 1} more` : ''}.`, 'Something leaves it see-through, the same colour as what is behind it, or covered at every point. Start from the finished state and move into it.', url);
+      const heads = [[wide.heads, 'on a computer'], [small.heads, 'on a phone']].filter(([item]) => item.lost.length);
+      if (heads.length) problem('stuck-hidden', `This headline is on the page and nobody can see it${heads.length === 1 ? ` ${heads[0][1]}` : ''}: "${heads[0][0].lost[0]}"${more(heads[0][0].lost)}.`, 'Something leaves it see-through, the same colour as what is behind it, or covered at every point. Start from the finished state and move into it.', url);
       else if (count(normal.hidden) > 3) problem('stuck-hidden', `Some words never appear, even after scrolling the whole page: "${sample(normal.hidden)}".`, 'Start from the finished state and move into it. Never leave something at opacity 0 waiting for a script.', url);
+      else { const never = [...normal.hidden, ...normal.idle]; if (never.length) doubt('stuck-hidden', `This is on the page and never showed itself: "${sample(never)}"${more(never)}.`, 'If it waits for the visitor to do something, do that and check it appears. If not, start from the finished state and move into it.'); }
+      // A headline the phone leaves out may have a shorter one in its place, or may just be gone.
+      const dropped = small.heads.out.filter(text => wide.heads.seen.includes(text) && ![...normal.shown].join(' ').includes(text)); if (dropped.length) doubt('stuck-hidden', `A phone leaves this headline out: "${dropped[0]}"${more(dropped)}.`, 'Check that a phone says the same thing some other way. If not, show it.');
       for (const [other, when] of [[blocked, 'if a script fails to load'], [off, 'with scripts turned off']]) {
-        // Left out on purpose, like a tool that only a script can run, is fine. There and invisible isn't.
-        const lost = missing(other).filter(text => other.there.includes(text));
+        // There and invisible is a fault. Left out altogether may be right, for a tool that only a script can run.
+        const gone = missing(other), lost = gone.filter(text => other.there.includes(text));
         if (count(lost) > 3) { problem('hidden-without-script', `Words disappear ${when}: "${sample(lost)}".`, 'Hide something only from the same script that will show it, at the moment it runs, never from the stylesheet or an early script.', url); break; }
+        if (gone.length) { doubt('hidden-without-script', `This isn't there ${when}: "${sample(gone)}"${more(gone)}.`, "That's right for a tool that only a script can run. Anything else has to be there without one."); break; }
       }
       if (calm.restless > SEEN / 2 || calm.playing) problem('ignores-reduced-motion', 'Someone who has asked their device for less movement still gets things moving by themselves.', 'Wrap it in @media (prefers-reduced-motion: no-preference), or use the parts in src/motion/motion.ts, which already do this. Show the finished state instead.', url);
       // Headlines and paragraphs have to be there. A still picture of a moving diagram may hold its labels, and nobody can read that from here.
-      const gone = missing(calm).filter(text => text.split(' ').length > 4), lost = gone.filter(text => normal.prose.has(text));
-      if (!lost.length && gone.length) unsure.push({ code: 'reduced-motion-loses-content', page: url, says: `Someone who asked for less movement doesn't get some of the smaller words: "${sample(gone)}". They may be in a picture instead.`, fix: 'Open the page with less movement turned on. Everything those words say has to be there some other way.' });
+      const gone = missing(calm), long = text => text.split(' ').length > 4, lost = gone.filter(text => normal.heads.has(text) || (normal.prose.has(text) && long(text))), little = gone.filter(text => long(text) || normal.prose.has(text) || normal.acts.has(text));
       if (lost.length || (calm.sign && calm.sign.height < 40)) problem('reduced-motion-loses-content', `Someone who asked for less movement loses part of the page${lost.length ? `: "${sample(lost)}"` : ''}.`, 'Give them the finished state of everything, not an empty space.', url);
+      else if (little.length) doubt('reduced-motion-loses-content', `Someone who asked for less movement doesn't get some of the smaller words: "${sample(little)}"${more(little)}. They may be in a picture instead.`, 'Open the page with less movement turned on. Everything those words say has to be there some other way.');
     }
 
     // Where people stop, and the first thing a phone shows before anything has run or loaded.
@@ -314,9 +393,9 @@ async function measure(project, { parts = null, tell = () => {} } = {}) {
       tell(`Stopping all the way down ${url}, on a phone and a computer.`);
       const sizes = [[phone, 'on a phone'], [{ width: 1440, height: 900 }, 'on a computer']];
       // Before any script has run, which is also what a slow connection shows for a while.
-      const [first, ...stops] = await Promise.all([visit({ ...phone, block: ['*.js', '*.mjs', '*.js?*'] }, url, async page => emptiest(decode(await page.shot()))), ...sizes.map(([size]) => visit(size, url, page => rests(page, inPage)))]);
+      const [first, ...stops] = await Promise.all([visit({ ...phone, block: ['*.js', '*.mjs', '*.js?*'] }, url, async page => { const frame = await page.shot(); return { ...emptiest(decode(frame)), frame, y: 0 }; }), ...sizes.map(([size]) => visit(size, url, page => rests(page, inPage)))]);
       measured.pages[url].firstFrameEmpty = `${Math.round(first.share * 100)}%`;
-      if (first.share > EMPTY) problem('blank-first-frame', `The first thing a phone shows is nearly blank (${Math.round(first.share * 100)}% empty) while the opening waits to start.`, 'The opening has to be a finished picture before any script runs. Let the movement start from that, not from nothing.', url);
+      if (first.share > EMPTY) (first.share > BARE ? problems : unsure).push({ code: 'blank-first-frame', page: url, says: `The first thing a phone shows is nearly blank (${Math.round(first.share * 100)}% empty) while the opening waits to start.`, fix: 'The opening has to be a finished picture before any script runs. Let the movement start from that, not from nothing.', look: [frame(first, url, 'phone-first')] });
       stops.forEach((faults, index) => { for (const code of Object.keys(RESTS)) for (const sure of [true, false]) {
         const same = faults.filter(item => item.code === code && item.sure === sure); if (!same.length) continue;
         const says = `${RESTS[code][0](same[0].text).replace(/\.$/, '')}, ${sizes[index][1]}, ${same[0].y} pixels down${same.length > 1 ? `, and ${same.length - 1} more like it` : ''}.`;

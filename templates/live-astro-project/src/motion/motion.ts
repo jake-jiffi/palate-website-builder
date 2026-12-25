@@ -29,9 +29,9 @@ function tick(time: number) {
 function each(job: (time: number) => boolean | void) { jobs.add(job); if (!running) { running = true; requestAnimationFrame(tick); } }
 
 // Measured only when the layout changes, so scrolling never forces the page to be laid out again.
-function follow(el: HTMLElement, measure: (top: number, height: number) => [start: number, end: number], update: (p: number) => void): Stop {
+function follow(el: HTMLElement, measure: (top: number, height: number) => [start: number, end: number], update: (p: number, room: number) => void): Stop {
   let start = 0, end = 1, last = -1, near = true;
-  const read = () => { const p = clamp((scrollY - start) / Math.max(1, end - start)); if (p !== last) update((last = p)); return false; };
+  const read = () => { const p = clamp((scrollY - start) / Math.max(1, end - start)); if (p !== last) update((last = p), end - start); return false; };
   const layout = () => { const box = el.getBoundingClientRect(); [start, end] = measure(box.top + scrollY, box.height); last = -1; each(read); };
   const scroll = () => { if (near) each(read); };
   const sizes = new ResizeObserver(layout), sight = new IntersectionObserver(([entry]) => { near = Boolean(entry?.isIntersecting); each(read); }, { rootMargin: '25%' });
@@ -45,14 +45,17 @@ const phone = () => typeof matchMedia === 'function' && matchMedia('(max-width: 
 
 // While the visitor scrolls, the value follows. When they stop partway, it carries on the way they were
 // going to the next finished state, and never runs back against them: a scene that rewinds looks broken.
+// A resting thumb slips a few pixels, so it takes SLIP of them the other way to count as turning back.
+const SLIP = 24;
 function settling(rests: number[] | null, set: (p: number) => void) {
-  let timer: ReturnType<typeof setTimeout> | undefined, first = true, before = 0, goal = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined, first = true, on = true, far = 0, goal = 0;
   const ease = spring(set, { stiffness: 210, damping: 29 }), nearest = (p: number) => (rests ?? [p]).reduce((best, at) => (Math.abs(at - p) < Math.abs(best - p) ? at : best));
-  return (p: number) => {
+  return (p: number, room: number) => {
     clearTimeout(timer);
-    if (first) { first = false; before = p; goal = nearest(p); ease.jump(goal); return; }
+    if (first) { first = false; far = p; goal = nearest(p); ease.jump(goal); return; }
     if (!rests) { ease(p); return; }
-    const on = p >= before; before = p;
+    if (on ? p >= far : p <= far) far = p;
+    else if (Math.abs(p - far) * room > SLIP || p <= 0 || p >= 1) { on = !on; far = p; }
     goal = on ? Math.max(goal, p) : Math.min(goal, p); // already finished ahead of the scroll: wait there
     ease(goal);
     timer = setTimeout(() => {
