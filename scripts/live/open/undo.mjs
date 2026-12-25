@@ -29,6 +29,7 @@ function between(before, after) {
   const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(name => before[name] !== after[name]), page = name => { const route = routeOf(name); return route === '/' ? 'the home page' : `the ${words(route.split('/').filter(Boolean).at(-1))} page`; }, out = [];
   for (const name of names.filter(isPage)) out.push(!before[name] ? `${page(name)} was added` : !after[name] ? `${page(name)} was taken away` : `${page(name)} changed`);
   if (names.includes('src/site.ts')) out.push('a business fact changed'); if (names.some(name => /^src\/styles\//.test(name))) out.push('the colours or sizes changed'); if (names.some(name => /^public\//.test(name))) out.push('a picture or file changed');
+  if (names.some(name => /^(?:\.palate\/old-site|src\/redirects)\.json$/.test(name))) out.push('where old links lead changed');
   const parts = names.filter(name => /^src\/(?:components|directions)\//.test(name) && /\.(?:astro|[jt]sx)$/.test(name)); if (parts.length && out.length < 3) out.push(parts.length === 1 ? `the "${words(partName(parts[0]))}" part changed` : `${parts.length} parts changed`);
   return out.length ? out.slice(0, 3).join(', ') + (out.length > 3 ? ` and ${out.length - 3} more` : '') : 'something behind the scenes changed';
 }
