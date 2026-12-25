@@ -100,7 +100,7 @@ If they are on the allowlist, confirm the cost before spending it:
 Then:
 
 ```
-mcp__palate__palate_grade  { url: "<the public URL>" }
+palate_grade  { url: "<the public URL>" }
 ```
 
 The URL must be publicly reachable. A localhost preview cannot be certified, and that is the
@@ -112,7 +112,7 @@ at the cause:
 - Out of monthly allowance, or gated: say which, and that the ceiling exists because a per-day
   limit times thirty is not a spend limit.
 - Not connected:
-  `claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp`
+  "In the Claude app: Plugins, open Palate, Connect. In a terminal: type /mcp, choose palate, then Authenticate."
 - Refused for any other reason: the person can submit the URL themselves at
   **palatemcp.com/grade**, free, and get the same certified number and the PDF.
 

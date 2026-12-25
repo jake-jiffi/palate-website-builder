@@ -3,6 +3,12 @@ description: Measure how far each route has moved from its own stored baseline. 
 argument-hint: "[route,route] or --all or --rebaseline"
 ---
 
+For a project with `palate.project.json` (including a parent directory), use the live-design route below, then finish this command without executing the legacy instructions under it. If the marker is corrupt or unsupported, report it and leave state unchanged. `PALATE` stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs"`, and every command takes `--project <site>`. Speak to the owner in plain words: no file names, no token names.
+
+Run `npm run build`, then `PALATE system check`. It answers a more useful question than distance: does every page still look like the same site? It compares each page with the site's own style guide and lists what departed from it, in words the owner can read. `PALATE system fix` corrects everything with one right answer. Report what `say` lists, what was corrected, and anything under `notRun` as not checked. The picture comparison below needs a separate download and is only for older sites.
+
+Projects without the new marker retain the following workflow.
+
 Answer one question: **has this page moved?**
 
 It does not answer whether the move was good. That needs the learned taste head, which is not

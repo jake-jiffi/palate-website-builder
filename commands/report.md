@@ -3,6 +3,18 @@ description: The monthly artefact. What shipped, what was caught before it shipp
 argument-hint: "[month, e.g. 2026-07] (defaults to the last 30 days)"
 ---
 
+For a project with `palate.project.json` (including a parent directory), use the live-design route below, then finish this command without executing the legacy instructions under it. If the marker is corrupt or unsupported, report it and leave state unchanged. `PALATE` stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs"`, and every command takes `--project <site>`. Speak to the owner in plain words: no file names, no token names.
+
+Write one page the owner will read, from records only.
+1. **What changed:** `git log --since="30 days ago" --date=short --pretty='%ad %s'`, retold as things a customer would notice.
+2. **What is online:** `PALATE keep --event start`.
+3. **How it stands:** after a build, `PALATE system check` and `PALATE facts check`. Give counts, and name anything not checked as not checked.
+4. **Visitors and enquiries:** only from an analytics account the owner has connected. If there is none, say so. Never estimate.
+5. **Next:** at most three things worth doing, each with its reason.
+Save it as `.palate/reports/<YYYY-MM>.md`. A 2.x site keeps no log of caught mistakes, so do not claim one.
+
+Projects without the new marker retain the following workflow.
+
 Lead with what was **caught**, not with a score delta.
 
 A score that moved two points sits inside its own run-to-run spread and says nothing, and the

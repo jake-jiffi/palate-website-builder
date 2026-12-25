@@ -3,6 +3,12 @@ description: Record a decision, a voice note or a constraint in .palate/brain so
 argument-hint: "<what was decided, and why>"
 ---
 
+For a project with `palate.project.json` (including a parent directory), read the live-design route below first. If the marker is corrupt or unsupported, report it and leave state unchanged. `PALATE` stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs"`, and every command takes `--project <site>`. Speak to the owner in plain words: no file names, no token names.
+
+Write it exactly as described below: `.palate/brain/decisions.md`, `voice.md` and `constraints.md` work the same on every site, and `PALATE system guide` reads `voice.md` back to whoever adds the next page. Two differences here. A colour, size or part belongs in the style guide, not in a note: add a colour or size with `PALATE system add`. A fact about the business belongs in `src/site.ts`. This is the one command where the instructions below still apply.
+
+Projects without the new marker retain the following workflow.
+
 The real drift risk on a long-running site is not a bad edit. It is an agent six months from now
 cheerfully rebuilding something that was deliberately removed, because nothing on disk says it
 was deliberate. A deleted testimonials section looks exactly like a missing testimonials section.

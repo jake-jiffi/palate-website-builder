@@ -6,7 +6,9 @@ import { spawnSync } from 'node:child_process';
 import { SCHEMA, RUNTIME_VERSION, MARKER, sha256, stable, json, fail, noSymlinks, confined, listFiles, atomicJson, resolveProject, readState, validateState, fingerprint, buildFingerprint, readStatus, acquireLock } from './project.mjs';
 import { allowedArtefact, emptyTarget, stagingDirectory, activate, createCheckpoint, restoreCheckpoint, discardStaging } from './checkpoint.mjs';
 import { detect, readBudget, summary, consent, quote, generate, record } from './media.mjs';
-import { checkSystem } from './system.mjs';
+import { system } from './system.mjs';
+import { keep } from './drift/keep.mjs';
+import { changeFact } from './drift/fact.mjs';
 import { seoCheck, factsCheck, tasteEvidence, probeRelease } from './gates.mjs';
 import { audit } from './audit/index.mjs';
 
@@ -18,7 +20,7 @@ function options(args) {
   if (parsed.command === 'audit' && args[0] && !args[0].startsWith('--')) parsed.action = args.shift();
   while (args.length) {
     const flag = args.shift();
-    if (!['--project', '--input', '--expect', '--op', '--id', '--into', '--check', '--help'].includes(flag)) fail(`Unknown argument: ${flag}`);
+    if (!['--project', '--input', '--expect', '--op', '--id', '--into', '--event', '--page', '--check', '--help'].includes(flag)) fail(`Unknown argument: ${flag}`);
     const key = flag.slice(2);
     if (['check', 'help'].includes(key)) parsed[key] = true;
     else { if (!args.length || args[0].startsWith('--')) fail(`Missing value for ${flag}`); parsed[key] = args.shift(); }
@@ -228,7 +230,7 @@ function runVerification(project, state, input) {
   if (!Array.isArray(input.commands) || !Array.isArray(input.reviews || []) || !Array.isArray(input.required || [])) fail('Verification needs commands, optional reviews and required scopes.');
   const required = [...new Set(['check', 'build', 'browser', 'system', 'seo', 'facts', 'taste', ...(input.required || [])])];
   const order = input.commands.map(command => command?.scope);
-  for (const scope of ['seo', 'facts']) if (order.includes(scope) && order.indexOf(scope) < order.indexOf('build')) fail(`Run ${scope} after build: it reads the built site.`);
+  for (const scope of ['system', 'seo', 'facts']) if (order.includes(scope) && order.indexOf(scope) < order.indexOf('build')) fail(`Run ${scope} after build: it reads the built site.`);
   const before = fingerprint(project);
   const checks = [];
   for (const command of input.commands) {
@@ -268,7 +270,9 @@ async function media(args, input) {
 export async function execute(args) {
   const input = args.input ? json(noSymlinks(path.resolve(args.input))) : {};
   if (args.command === 'media') return media(args, input);
-  if (args.command === 'system') { if (args.action !== 'check') fail('Use system check.'); return checkSystem(resolveProject(args.project)); }
+  if (args.command === 'system') return system(args.action, resolveProject(args.project), input, args.page);
+  if (args.command === 'keep') return keep(resolveProject(args.project), args.event);
+  if (args.command === 'fact') return changeFact(resolveProject(args.project), input);
   if (args.command === 'seo') { if (args.action !== 'check') fail('Use seo check.'); return seoCheck(resolveProject(args.project)); }
   if (args.command === 'audit') { if (args.action && !['preview', 'details'].includes(args.action)) fail('Use audit, audit details or audit preview.'); return audit(resolveProject(args.project), { preview: args.action === 'preview', details: args.action === 'details' }); }
   if (args.command === 'facts') { if (args.action !== 'check') fail('Use facts check.'); return factsCheck(resolveProject(args.project)); }
@@ -364,7 +368,13 @@ check, build, system, seo, facts, browser and taste are always required. The fiv
 Browser evidence is a JSON file with "cases": [{"name":"enquiry journey","result":"passed"}], one per journey walked.
 Facts evidence is .palate/evidence/facts.json: {"claims":[{"page":"/about/","quote":"verbatim from the page","source":"client URL or profile fact","verdict":"supported"}]}. Every claim must be supported by the client's own source; gate-facts disagreements are fixed or explained under "disagreements".
 Taste evidence is local-grade.json from grade-local.mjs: passed only when its ladder reads comparable or better with no flattery risk. A ladder that could not run is recorded with "unjudged":"<reason>".
-node scripts/palate.mjs system check    type and colour from src/styles/system.css only, after a direction is chosen (references/site-system.md)
+node scripts/palate.mjs system check    after build: every page against the site's own style guide (references/site-system.md)
+node scripts/palate.mjs system fix      corrects what has one right answer, lists the rest
+node scripts/palate.mjs system guide    what the site is made of: read it before adding a page, section or part
+node scripts/palate.mjs system compare    what the finished pages have, before adding one; --page /weddings/ holds a new page against them
+node scripts/palate.mjs system add --input FILE    {"name":"Red","colour":"#c8102e"} or {"name":"Poster","size":"8rem","once":"why"}
+node scripts/palate.mjs fact --input FILE          {"from":"02 5550 0100","to":"02 5550 0199"}: one fact, every place; no "to" only looks
+node scripts/palate.mjs keep --event start|edit|publish    a finished site: where it's up to, after an edit, before going live
 node scripts/palate.mjs seo check       gate-seo over dist: sitemap, robots, canonicals, structured data, llms.txt
 node scripts/palate.mjs audit           the whole finished site, in plain words; "audit details" lists every page and the name an exception needs. seo check runs it too
 node scripts/palate.mjs facts check     gate-facts over dist, plus the claims in .palate/evidence/facts.json
