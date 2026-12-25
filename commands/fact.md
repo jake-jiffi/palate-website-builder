@@ -5,10 +5,11 @@ argument-hint: "[the fact, e.g. \"new phone 07 5555 1234\" or \"we now open Satu
 
 For a project with `palate.project.json` (including a parent directory), use the live-design route below, then finish this command without executing the legacy instructions under it. If the marker is corrupt or unsupported, report it and leave state unchanged. `PALATE` stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs"`, and every command takes `--project <site>`. Speak to the owner in plain words: no file names, no token names.
 
-1. Write `{"from":"<the value on the site now>","to":"<the new value>"}` to a temporary file and run `PALATE fact --input <file>`. It changes the fact everywhere it is written, in the form each place needs (a phone number as people read it, as the link dials it, as search engines read it), and returns the pages it shows on. Leave out `to` to look without changing anything.
-2. Hours, addresses and prices written as sentences: read `src/site.ts` first, change the fact there (and in its `summary`, which the home page shows word for word), then run `PALATE fact` on the old wording to catch copies elsewhere. If a page types out a fact that `src/site.ts` holds, make the page read it from there.
-3. If the fact is not on the site yet, ask where it should show, add it to `src/site.ts` and use it from there.
-4. Build, and check that nothing wrapped badly on a phone. Tell the owner the old value, the new one and how many pages changed. When it is done, run `PALATE keep --event edit`, tell the owner anything it says to tell them, fix what it lists, and show them the page in the local preview.
+1. `PALATE fact --help` has the inputs. A phone number, an address or a name goes by its words, `{"from":"...","to":"..."}`. Opening hours are the whole week as it is now, `{"hours":["Mo-Th 07:00-17:00","Fr 07:00-15:00"]}`. One day that differs is `{"day":"2026-12-24 07:00-12:00 Christmas Eve"}`. A price is `{"price":"Blocked drain","to":"$195"}`. If the owner could mean every Friday or only this one, ask which.
+2. It changes the record, builds the site and returns `shows`: every line that now reads differently because it reads the record. Read those to the owner.
+3. `ask` lists each line somebody typed that still says the old value, with what it would become. Put them all to the owner in one question, then record the answer in their words: `{"lines":"all","said":"..."}`, with `"leave":["<id>"]` for any that stay. Never answer for them, and never change one by hand before they have. `quotes` are somebody else's words, and stay.
+4. If the fact isn't on the site yet, ask where it should show, add it to `src/site.ts` and word it with `src/launch/facts.ts`. A site without that file reads `src/site.ts` itself.
+5. Look at the pages on a phone, run `PALATE keep --event edit`, tell the owner anything it says to tell them and fix what it lists. It isn't public until they ask to publish. A mistake: `PALATE undo`.
 
 Projects without the new marker retain the following workflow.
 

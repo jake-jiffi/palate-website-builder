@@ -1,0 +1,51 @@
+---
+// The working half of a form: put the site's own fields and button inside it. <EnquiryForm /> beside this is
+// a whole one, ready to restyle. It sends to /api/enquiry, keeps what was typed if that fails, and never says
+// "sent" unless it was. Give each field a plain name, because the owner reads it in the email. One has to be
+// an email or a phone number. To style each moment: [data-result="sent"], [data-result="failed"],
+// [data-sending], .enquiry_wrong beside a field that needs another look, and .enquiry_said for the answer.
+import { facts } from './facts';
+import { TRAP } from './enquiry.mjs';
+interface Props { class?: string; id?: string; sent?: string }
+const { class: name, id, sent } = Astro.props;
+const { phone, email } = facts, other = [phone.text && `ring ${phone.text}`, email && `email ${email}`].filter(Boolean).join(' or ');
+---
+<form action="/api/enquiry" method="post" class:list={['enquiry', name]} id={id} data-enquiry data-sent={sent} data-other={other && ` Please ${other}.`}>
+  <slot />
+  <div class="enquiry_trap" aria-hidden="true"><label>Leave this empty <input name={TRAP} tabindex="-1" autocomplete="off" /></label></div>
+  <p class="enquiry_said" role="status" data-enquiry-said></p>
+</form>
+<script>
+  for (const form of document.querySelectorAll<HTMLFormElement>('[data-enquiry]')) {
+    const began = performance.now(), said = form.querySelector<HTMLElement>('[data-enquiry-said]')!, button = form.querySelector<HTMLButtonElement>('button:not([type="button"])');
+    // Said beside the field, in words that help. Without this script the browser says it.
+    form.noValidate = true;
+    const wrong = (field: HTMLInputElement) => {
+      const id = `${field.name.replace(/\W+/g, '-')}-wrong`, note = form.querySelector<HTMLElement>(`#${id}`);
+      const say = field.validity.valid ? '' : field.validity.valueMissing ? (field.type === 'checkbox' ? 'Tick this to send.' : 'This one is needed.') : field.type === 'email' ? "That email address doesn't look right." : field.validationMessage;
+      if (!say) { note?.remove(); field.removeAttribute('aria-invalid'); field.removeAttribute('aria-describedby'); return false; }
+      const spot = note || Object.assign(document.createElement('span'), { id, className: 'enquiry_wrong' }); spot.textContent = say; if (!note) field.after(spot);
+      field.setAttribute('aria-invalid', 'true'); field.setAttribute('aria-describedby', id); return true;
+    };
+    form.addEventListener('input', event => { const field = event.target as HTMLInputElement; if (field.getAttribute('aria-invalid')) wrong(field); });
+    form.addEventListener('submit', async event => {
+      event.preventDefault(); if (form.dataset.sending) return;
+      const first = [...form.elements].filter((one): one is HTMLInputElement => 'validity' in one && (one as HTMLInputElement).willValidate).filter(wrong)[0]; if (first) { said.textContent = ''; first.focus(); return; }
+      const answers = new FormData(form); answers.set('_took', String(Math.round(performance.now() - began)));
+      form.dataset.sending = 'yes'; delete form.dataset.result; button?.setAttribute('aria-disabled', 'true'); said.textContent = 'Sending…';
+      let sent = false, say = '', fixable = false;
+      try {
+        const reply = await fetch(form.action, { method: 'POST', body: answers, headers: { accept: 'application/json' } }), answer = await reply.json();
+        sent = reply.ok && answer.ok === true; say = answer.say || ''; fixable = reply.status === 400;
+      } catch { /* no signal, or nothing there to answer */ }
+      said.textContent = sent ? form.dataset.sent || say : `${say || "Your message wasn't sent."}${fixable ? '' : form.dataset.other || ''}`;
+      form.dataset.result = sent ? 'sent' : 'failed'; delete form.dataset.sending; button?.removeAttribute('aria-disabled'); if (sent) form.reset();
+    });
+  }
+</script>
+<style>
+  .enquiry_trap { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .enquiry_said { min-block-size: 1.5em; margin: 0; }
+  .enquiry :global(.enquiry_wrong) { display: block; margin-block-start: 0.35em; font-weight: 700; }
+  .enquiry[data-sending] :global(button) { cursor: progress; opacity: 0.6; }
+</style>

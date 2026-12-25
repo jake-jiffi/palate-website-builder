@@ -1,0 +1,50 @@
+// A rebuild remembers the site it replaces: every old address is read, kept apart, and sent somewhere.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { oldSite, readOld, nearest, oldSiteGaps, LIST } from '../live/open/old-site.mjs';
+import { readState } from '../live/project.mjs';
+import { finished, room, read, write } from './lib/keep-site.mjs';
+
+const OLD = 'https://www.wattlestreet-old.example', page = (title, links = '') => `<title>${title} - Wattle</title><h1>${title}</h1>${links}`;
+const map = list => `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${list.map(one => `<url><loc>${OLD}${one}</loc></url>`).join('')}</urlset>`;
+const FILES = {
+  '/': page('Wattle Street', '<a href="/our-story/">Us</a><a href="/hidden-page/">x</a><a href="https://facebook.com/x">f</a><a href="mailto:a@b.example">m</a><a href="/price-list.pdf">Prices</a>'),
+  '/robots.txt': 'User-agent: *\nSitemap: https://www.wattlestreet-old.example/wp-sitemap.xml',
+  '/wp-sitemap.xml': `<?xml version="1.0"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>${OLD}/wp-sitemap-pages.xml</loc></sitemap></sitemapindex>`,
+  '/wp-sitemap-pages.xml': map(['/', '/our-story/', '/services/chair-reupholstery/', '/sofa-repairs.html', '/privacy/', '/blog/page/2/', '/2019/04/christmas-raffle/', '/wp-content/uploads/a.jpg']),
+  '/our-story/': page('Our story'), '/services/chair-reupholstery/': page('Chair reupholstery'), '/sofa-repairs.html': page('Sofa repairs'), '/hidden-page/': page('Our prices'), '/2019/04/christmas-raffle/': page('Christmas raffle'), '/privacy/': page('Privacy'), '/blog': page('Blog'),
+};
+const get = async url => { const { pathname } = new URL(url), body = FILES[pathname] ?? FILES[`${pathname}/`]; return Object.assign(new Response(body ?? 'no', { status: body === undefined ? 404 : 200, headers: { 'content-type': pathname.endsWith('.xml') ? 'application/xml' : 'text/html' } }), {}); };
+
+test('the old site is read from its own list and its links, without the parts nobody visits', async () => {
+  const { pages, listed } = await readOld('www.wattlestreet-old.example', { get }), found = pages.map(one => one.from).sort();
+  assert.equal(listed, true); assert.deepEqual(found, ['/', '/2019/04/christmas-raffle', '/blog', '/hidden-page', '/our-story', '/price-list.pdf', '/privacy', '/services/chair-reupholstery', '/sofa-repairs']);
+  assert.equal(pages.find(one => one.from === '/hidden-page').title, 'Our prices');
+});
+test('each old address goes to the nearest new page, and the rest are the owner\'s to decide', async t => {
+  const project = await finished(room(t)); write(project, 'src/redirects.json', '{"/van/":"/about/"}');
+  assert.equal(oldSiteGaps(project, readState(project)).unread, true, 'a rebuild with nothing listed is not finished');
+  const done = await oldSite(project, { url: OLD }, { get }), sent = JSON.parse(read(project, 'src/redirects.json'));
+  assert.deepEqual(sent, { '/hidden-page': '/prices/', '/our-story': '/about/', '/price-list.pdf': '/prices/', '/services/chair-reupholstery': '/chairs/', '/sofa-repairs': '/sofas/', '/van/': '/about/' });
+  assert.equal(done.ok, false); assert.match(done.say.join(' '), /9 pages.*2 kept the same address.*5 now lead.*2 have no match/); assert.match(done.next, /different address/); assert.deepEqual(oldSiteGaps(project, readState(project)).nowhere.sort(), ['/2019/04/christmas-raffle', '/blog']);
+  await assert.rejects(oldSite(project, { send: { '/blog/': '/nope/' } }, { get }), /isn't a page on the new site/); await assert.rejects(oldSite(project, { drop: ['/unheard-of/'] }, { get }), /isn't one of the old/);
+  const settled = await oldSite(project, { send: { '/blog/': '/about/' }, drop: ['/2019/04/christmas-raffle/'] }, { get }); assert.equal(settled.ok, true); assert.equal(JSON.parse(read(project, 'src/redirects.json'))['/blog'], '/about/');
+  // The page comes back: its forward goes, and nothing set by hand is lost.
+  write(project, 'src/pages/our-story/index.astro', '<h1>Our story</h1>'); await oldSite(project, {}, { get }); const after = JSON.parse(read(project, 'src/redirects.json')); assert.equal('/our-story' in after, false); assert.equal(after['/van/'], '/about/'); assert.equal(after['/blog'], '/about/');
+  assert.equal(oldSiteGaps(project, readState(project)).nowhere.length, 0);
+});
+test('an old site that can\'t be read says so, and takes a list instead', async t => {
+  const project = await finished(room(t)), gone = async () => { throw new Error('refused'); };
+  const told = await oldSite(project, { url: OLD }, { get: gone }); assert.equal(told.ok, false); assert.match(told.say[0], /couldn't read the old site, because it didn't answer/); assert.equal(fs.existsSync(path.join(project, LIST)), false);
+  const given = await oldSite(project, { url: OLD, pages: ['/our-story/', `${OLD}/sofa-repairs.html`] }, { get: gone }); assert.equal(given.ok, true); assert.match(given.forwards.join(), /our-story -> \/about\//);
+  await assert.rejects(oldSite(project, { url: 'ftp://x.example' }, { get }), /isn't a public web address/); await assert.rejects(oldSite(project, { none: 'no' }, { get }), /Say why/);
+  await oldSite(project, { none: 'They only ever had a Facebook page' }, { get }); assert.equal(oldSiteGaps(project, readState(project)).unread, false);
+});
+test('a page is only near when it is about the same thing', () => {
+  const fresh = [['/', 'Home'], ['/services/', 'What we do'], ['/services/blocked-drains/', 'Blocked drains'], ['/services/hot-water/', 'Hot water'], ['/contact/', 'Contact'], ['/projects/', 'Our work']].map(([route, title]) => ({ route, title, own: new Set(), tokens: new Set() }));
+  const words = text => new Set(text.toLowerCase().split(/[^a-z]+/).filter(word => word.length > 2).map(word => word.replace(/s$/, ''))); for (const one of fresh) { one.own = words(one.route.split('/').filter(Boolean).at(-1) || ''); one.tokens = words(`${one.route} ${one.title}`); }
+  const to = (from, title = '') => { const found = nearest({ from, title }, fresh); return found && [found.to, found.how]; };
+  assert.deepEqual(to('/blocked-drain-sydney'), ['/services/blocked-drains/', 'near']); assert.deepEqual(to('/services/gas-fitting', 'Gas fitting'), ['/services/', 'above']); assert.equal(to('/win-a-holiday', 'Win a holiday'), null); assert.deepEqual(to('/'), ['/', 'same']);
+});

@@ -155,6 +155,7 @@ export const WORDS = {
   image_heavy: w('A picture is far bigger than it needs to be.', 'It is slow on a phone.', "I'll resize it."),
   video_heavy: w('A video starts by itself and is too big, or has no still picture to show first.', 'It is slow and uses up visitors’ data.', "I'll shrink it and give it a still picture."),
   script_heavy: w('A page loads a lot of code.', 'Phones take a while to respond.', "I'll load less of it, or load it later."),
+  page_weight: w('A whole page is far too big for a phone.', 'It is slow on the road, and it uses up people\'s data.', "I'll shrink the biggest things on it first."),
   page_heavy: w('A page is very large before any pictures load.', 'It is slow on a phone.', "I'll trim it."),
   font_format: w('A font is saved in a slow format.', 'Words take longer to appear.', "I'll convert it."),
   font_display: w('Words stay invisible until a font has loaded.', 'On a slow phone people look at a blank page.', "I'll show them straight away."),

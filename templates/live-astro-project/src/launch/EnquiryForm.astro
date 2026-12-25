@@ -1,0 +1,23 @@
+---
+// A whole enquiry form, ready for the home page or a contact page, with every moment working: a field that
+// needs another look, sending, sent, and not sent with another way to get in touch. Restyle it, rename the
+// fields or add some: it's a starting point. What you put inside it goes before the message, such as a choice
+// of who to see. It takes the page's type and colours as it is.
+import Enquiry from './Enquiry.astro';
+interface Props { id?: string; about?: string; ask?: string; sent?: string; class?: string }
+const { id = 'enquire', about = 'What do you need?', ask = 'Send', sent, class: name } = Astro.props;
+---
+<Enquiry id={id} class:list={['enquiry-form', name].filter(Boolean).join(' ')} sent={sent}>
+  <label>Your name <input name="name" autocomplete="name" required /></label>
+  <label>Phone or email <input name="phone or email" autocomplete="email" required /></label>
+  <slot />
+  <label>{about} <textarea name="message" rows="4" required></textarea></label>
+  <button class="button">{ask}</button>
+</Enquiry>
+<style is:global>
+  :where(.enquiry-form) { display: grid; gap: 1.25em; max-width: 34em; scroll-margin-block: 2em; }
+  :where(.enquiry-form > label) { display: grid; gap: 0.4em; }
+  :where(.enquiry-form) :where(input, textarea, select) { width: 100%; min-height: 3em; padding: 0.7em 0.9em; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 0; }
+  :where(.enquiry-form) :where([aria-invalid="true"]) { border-width: 3px; }
+  :where(.enquiry-form > button) { justify-self: start; min-height: 3em; }
+</style>

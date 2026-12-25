@@ -74,8 +74,8 @@ test('a look-over that never ends is given up on, said, and leaves the finished 
   assert.ok(Date.now() - began < 20000); assert.equal(answer.ok, true, answer.do); assert.match(answer.live, /^I couldn't check this site before it went live, because it took too long\. /); assert.equal(read(project, 'dist/mark.txt'), 'verified'); assert.equal(answer.gaveUp, true);
 });
 test('enquiries that reach nobody are said to the person, and stop nothing', async t => {
-  const project = await older(t); await settle(project, { '/': HOME }); const answer = await go(project, { '/': HOME, '/ask/': DEAD.replace('<form>', '<form action="/api/enquiry" method="post">') });
-  assert.equal(answer.ok, true, answer.do); assert.match(answer.live, /Enquiries aren't reaching anyone yet\. The form on \/ask\/ sends to \/api\/enquiry/);
+  const project = await older(t); await settle(project, { '/': HOME }); const answer = await go(project, { '/': HOME, '/ask/': DEAD.replace('<form>', '<form action="/api/ask" method="post">') });
+  assert.equal(answer.ok, true, answer.do); assert.match(answer.live, /Enquiries aren't reaching anyone yet\. The form on \/ask\/ sends to \/api\/ask/);
 });
 
 test('a command that gave up on something ends by itself, soon after it answers', { skip: findBrowser() ? false : 'no browser' }, async t => {

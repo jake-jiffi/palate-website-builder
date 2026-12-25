@@ -239,7 +239,7 @@ test('compatibility policy refuses new creation without touching the target, whi
   const pinnedInit = await child([path.join(project, 'scripts/palate.mjs'), 'init', '--project', target, '--expect', '0', '--op', 'pinned']); assert.equal(pinnedInit.code, 1); assert.match(pinnedInit.stderr, /INSTALLED_PACKAGE_REQUIRED/);
   const help = await child([cli, '--help']); assert.equal(help.code, 0); assert.match(help.stdout, /"productKind":"service"/);
   // Asked about one command, it prints that command's part and nothing else. Every command has one.
-  for (const name of ['init', 'status', 'source', 'option', 'select', 'verify', 'release', 'checkpoint', 'media', 'system', 'seo', 'audit', 'facts', 'fact', 'keep', 'palette', 'motion', 'look', 'online']) {
+  for (const name of ['init', 'status', 'source', 'option', 'select', 'verify', 'release', 'checkpoint', 'media', 'system', 'seo', 'audit', 'facts', 'fact', 'open', 'old-site', 'undo', 'keep', 'palette', 'motion', 'look', 'online']) {
     const part = await child([cli, name, '--help']); assert.equal(part.code, 0, name);
     assert.ok(part.stdout.includes(`palate.mjs ${name}`) || part.stdout.startsWith(`${name}:`), `${name} has no part of its own`); assert.ok(part.stdout.length < help.stdout.length / 2, name);
     assert.equal((await child([cli, 'help', name])).stdout, part.stdout, name); assert.ok(help.stdout.includes(name), `${name} isn't named in the list`);

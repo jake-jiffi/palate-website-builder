@@ -51,7 +51,7 @@ With agreed generated media, follow [generated-media.md](generated-media.md).
 2. Turn the chosen design into the system before any other page: [site-system.md](site-system.md). Reuse its parts in `src/pages/`.
 3. Run the **selected-direction pass** in [briefing-the-critic.md](briefing-the-critic.md). It comes after the initial live options were shared, not as a gate on every option.
 4. Finish all promised routes and journeys, with menus, focus, loading, empty, error and success states where they apply. Fill in `src/site.ts`, including the real address in `url`: every page, the labels for search engines and `/llms.txt` read it. Leave blank what the client hasn't given.
-5. A form needs a real destination, agreed before launch. Until then it says it's a demonstration.
+5. Ready in `src/launch/` to restyle: `facts.ts`, `Hours`, `EnquiryForm`, `PhoneBar`.
 
 A later change to shared source or to the profile makes the chosen option's record stale. Open it again and refresh it with `option`; the choice stands. For a different choice after the full site exists, make a `checkpoint` first.
 
@@ -68,5 +68,7 @@ Then run `node scripts/palate.mjs verify` with its input. It needs all of these 
 - Taste: the second judge, separate from the builder and the critic. `node <package>/scripts/reference-capture/grade-local.mjs --url <preview> --out .palate/grade` prints each step as you reach it. It needs a one-off download of about 356MB. If you can't have that, record why as `unjudged` and say at handover that it wasn't graded: `verify` then fails for that alone, and `release` still takes it, marked ungraded, if the person agrees. It passes at `comparable` or `better`; worse is a design gap to fix, then grade again.
 
 Before handing over, run `npm audit`. Reopen the preview after the native session returns, so you never hand over a dead link. Say plainly whether the critic's target was met and what you couldn't test.
+
+`node scripts/palate.mjs open` writes the owner's guide.
 
 To put it online, read [release.md](release.md). `node scripts/palate.mjs release --input` is the only thing that marks a site released.

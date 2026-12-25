@@ -1,0 +1,70 @@
+// The parts that come ready with a new site, used the way a visitor would on a phone: the enquiry form in
+// every state it has, and the bar that rings or goes to it. Needs the starter's packages and a browser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { findBrowser, openBrowser } from '../live/motion/browser.mjs';
+import { motionCheck } from '../live/motion/check.mjs';
+import { standInHost, standInInbox } from './lib/stand-in-host.mjs';
+import { finished, build, link, edit, write } from './lib/keep-site.mjs';
+
+const skip = !findBrowser() && 'no browser on this computer', root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'palate-parts-')), INBOX = 'nell@wattlestreet.example', wait = ms => new Promise(resolve => setTimeout(resolve, ms)); let project, browser, inbox;
+test.before(async () => {
+  if (skip) return; project = await finished(root); edit(project, 'src/site.ts', "state: ''", "state: 'NSW'"); edit(project, 'src/pages/index.astro', 'import Enquire', "import EnquiryForm from '../launch/EnquiryForm.astro';\nimport PhoneBar from '../launch/PhoneBar.astro';\nimport Enquire");
+  edit(project, 'src/pages/index.astro', '</main>', '<section class="padding-global padding-section-large"><h2>Tell us about the chair</h2><EnquiryForm><label>Who would you like? <select name="who"><option>Nell</option><option>Arlo</option></select></label></EnquiryForm></section></main>'); edit(project, 'src/pages/index.astro', '<SiteFooter />', '<SiteFooter /><PhoneBar />'); write(project, 'enquiries.json', JSON.stringify({ to: INBOX, from: '' }));
+  // A list of hours with no "open now" beside it, and a day that differs. The page is built before the day has gone.
+  const soon = new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10); edit(project, 'src/site.ts', 'prices: []', `otherDays: ['${soon} closed'] as string[], prices: []`); write(project, 'src/pages/when/index.astro', `---\nimport Hours from '../../launch/Hours.astro';\nimport BaseLayout from '../../layouts/BaseLayout.astro';\n---\n<BaseLayout title="When | Wattle" description="Hours."><main><h1>When</h1><Hours only="list" /></main></BaseLayout>\n`);
+  link(project); build(project); browser = await openBrowser(); inbox = standInInbox(INBOX);
+});
+test.after(async () => { inbox?.restore(); await browser?.close(); fs.rmSync(root, { recursive: true, force: true }); });
+const open = async (host, more = {}) => { const page = await browser.newPage({ width: 390, height: 844, touch: true, ...more }); await page.goto(host.origin); await wait(400); return page; };
+const look = page => page.run(() => { const form = document.querySelector('[data-enquiry]'), bar = document.querySelector('[data-phone-bar]'), at = bar.getBoundingClientRect(); return { result: form.dataset.result || '', said: form.querySelector('[data-enquiry-said]').textContent, wrong: [...form.querySelectorAll('.enquiry_wrong')].map(one => one.textContent), focus: document.activeElement?.name || '', message: form.elements.message.value, bar: getComputedStyle(bar).display !== 'none' && getComputedStyle(bar).visibility !== 'hidden' && at.top < innerHeight, wide: document.documentElement.scrollWidth, tall: [...bar.querySelectorAll('a')].map(one => one.getBoundingClientRect().height) }; });
+const fill = (page, values) => page.run(given => { const form = document.querySelector('[data-enquiry]'); for (const [name, value] of Object.entries(given)) { form.elements[name].value = value; form.elements[name].dispatchEvent(new Event('input', { bubbles: true })); } }, values);
+const press = page => page.run(() => document.querySelector('[data-enquiry] button').click());
+
+test('the bar waits while the opening has its own link to the form, and says how tall it is', { skip }, async () => {
+  const file = path.join(project, 'dist/index.html'), page_ = fs.readFileSync(file, 'utf8'); fs.writeFileSync(file, page_.replace('<h1>', '<h1><a class="own" href="/#enquire">Send a photo</a> ')); const host = await standInHost(project); try {
+    const page = await open(host); assert.equal((await look(page)).bar, false); await page.run(() => scrollTo(0, 700)); await wait(700); assert.equal((await look(page)).bar, true);
+    const tall = p => p.run(() => { const probe = document.body.appendChild(document.createElement('div')); probe.style.height = 'var(--phone-bar)'; const { height } = probe.getBoundingClientRect(); probe.remove(); return height; }); assert.equal(await tall(page), 56); await page.close();
+    const wide = await open(host, { width: 1280, height: 800, touch: false }); assert.equal(await tall(wide), 0); await wide.close();
+  } finally { await host.close(); fs.writeFileSync(file, page_); }
+});
+test('a one-off day comes down by itself, with or without an "open now" line or a time zone', { skip }, async () => {
+  const file = path.join(project, 'dist/when/index.html'), built = fs.readFileSync(file, 'utf8'); assert.doesNotMatch(built, /data-hours-now=/); const gone = days => new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const host = await standInHost(project); try {
+    for (const [day, zone, hidden] of [[gone(4), 'Australia/Sydney', true], [gone(4), '', true], [gone(-3), 'Australia/Sydney', false], [gone(-3), '', false], [gone(0), '', false]]) {
+      fs.writeFileSync(file, built.replace(/data-hours-day="[^"]*"/, `data-hours-day="${day}"`).replace(/data-hours-zone="[^"]*"/, `data-hours-zone="${zone}"`)); const page = await browser.newPage({ width: 390, height: 844 }); await page.goto(`${host.origin}/when/`); await wait(400);
+      assert.equal(await page.run(() => document.querySelector('[data-hours-day]').getBoundingClientRect().height === 0), hidden, `${day} ${zone || 'no zone'}`); await page.close();
+    }
+  } finally { fs.writeFileSync(file, built); await host.close(); }
+});
+test('with no script at all, the form asks for one more press and the message arrives', { skip }, async () => {
+  const file = path.join(project, 'dist/index.html'), built = fs.readFileSync(file, 'utf8'); fs.writeFileSync(file, built.replace(/<script type="module"[^]*?<\/script>/g, '')); const host = await standInHost(project, { env: { RESEND_API_KEY: 're_stand_in' } }), page = await browser.newPage({ width: 390, height: 844 }), before = inbox.length; try {
+    await page.goto(`${host.origin}/`); await page.run(() => { const form = document.querySelector('#enquire'); form.elements.name.value = 'Ash'; form.elements['phone or email'].value = 'ash@example.com'; form.elements.message.value = 'No script here.'; form.submit(); }).catch(() => {}); await wait(900);
+    assert.match(await page.run(() => document.body.innerText), /One more press to send your message/); assert.equal(inbox.length, before); await page.run(() => document.querySelector('form').submit()).catch(() => {}); await wait(900); assert.match(await page.run(() => document.body.innerText), /has been sent/); assert.equal(inbox.length, before + 1); inbox.empty();
+  } finally { await page.close(); await host.close(); fs.writeFileSync(file, built); }
+});
+test('on a phone the bar is there until the form is, big enough for a thumb, and never on a computer', { skip }, async () => {
+  const host = await standInHost(project); try {
+    const page = await open(host), first = await look(page); assert.equal(first.bar, true); assert.equal(first.wide, 390); assert.ok(first.tall.length === 2 && first.tall.every(height => height >= 44));
+    assert.deepEqual(await page.run(() => [...document.querySelectorAll('[data-phone-bar] a')].map(one => one.getAttribute('href'))), ['tel:+61255500120', '/#enquire']);
+    await page.run(() => document.querySelector('.phone-bar_ask').click()); await wait(900); const there = await look(page); assert.equal(there.bar, false); assert.equal(await page.run(() => { const box = document.querySelector('#enquire').getBoundingClientRect(); return box.top < innerHeight && box.bottom > 0; }), true); await page.close();
+    const wide = await open(host, { width: 1280, height: 800, touch: false }); assert.equal((await look(wide)).bar, false); await wide.close();
+  } finally { await host.close(); }
+});
+test('every state of the form: what is missing, not sent, too quick, and sent', { skip }, async () => {
+  let host = await standInHost(project); const page = await open(host); try {
+    await press(page); await wait(100); let now = await look(page); assert.deepEqual(now.wrong, ['This one is needed.', 'This one is needed.', 'This one is needed.']); assert.equal(now.focus, 'name'); assert.equal(now.result, '');
+    await fill(page, { name: 'Priya Nair', 'phone or email': '0400 000 142', message: 'A wing chair that has gone at the knees.' }); assert.deepEqual((await look(page)).wrong, [], 'each note goes as its field is put right');
+    // No key on the host: it says so, keeps the message, and gives another way.
+    await wait(1800); await press(page); await wait(600); now = await look(page); assert.equal(now.result, 'failed'); assert.match(now.said, /wasn't sent\. Please ring 02 5550 0120\./); assert.match(now.message, /wing chair/); assert.equal(inbox.length, 0);
+  } finally { await page.close(); await host.close(); }
+  host = await standInHost(project, { env: { RESEND_API_KEY: 're_stand_in' } }); const again = await open(host); try {
+    await fill(again, { name: 'Priya Nair', 'phone or email': 'priya@example.com', message: 'A wing chair.' }); await press(again); await wait(400); let now = await look(again); assert.match(now.said, /Press send once more\.$/); assert.equal(now.message, 'A wing chair.');
+    await wait(1800); await press(again); await wait(600); now = await look(again); assert.equal(now.result, 'sent'); assert.match(now.said, /has been sent/); assert.equal(now.message, ''); assert.equal(inbox.length, 1); assert.match(inbox[0].text, /Who: Nell/); assert.equal(inbox[0].reply_to, 'priya@example.com');
+  } finally { await again.close(); await host.close(); }
+});
+// The fixture's own reveal is written in a way the check always minds, bar or no bar, so that one is set aside.
+test('the bar covers no words the motion check minds', { skip }, async () => { const result = await motionCheck(project, { page: '/', tell: () => {} }), minded = [...(result.problems || []), ...(result.findings || [])]; assert.ok(minded.length, 'it looked'); assert.deepEqual(minded.filter(one => one.code !== 'lost-in-build'), []); });

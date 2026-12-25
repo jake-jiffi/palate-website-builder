@@ -9,6 +9,7 @@ import { readSite } from '../live/audit/site.mjs';
 import { findBrowser } from '../live/motion/browser.mjs';
 import { HEALTHY, page as shell } from './lib/healthy-sites.mjs';
 import { audit } from '../live/audit/index.mjs';
+import { formsOf, stamp } from '../live/audit/enquiries.mjs';
 import { privateIn } from '../live/audit/secrets.mjs';
 
 const skip = findBrowser() ? false : 'no Chrome, Edge or Brave on this computer';
@@ -99,10 +100,14 @@ for (const [name, { pages, files = {} }] of Object.entries(HEALTHY)) test(`healt
 });
 test('only a message somebody saw arrive is a yes, and only for the forms it went through', async t => {
   const plain = to => form(`action="${to}" method="post"`), api = { 'api/enquiry.ts': 'x', 'api/quote.ts': 'x' };
-  const answer = async (enquiry, pages = { '/ask/': plain('/api/enquiry') }, more = api) => { const { project } = await run(t, pages, {}, { ...more, ...(enquiry !== undefined && { '.palate/open.json': JSON.stringify({ enquiry }) }) }); const { enquiries, tell } = await audit(project); return [enquiries, tell]; };
-  const seen = { seen: true, form: ['/api/enquiry'], at: '2026-12-25' };
-  assert.deepEqual(await answer(undefined), ['not proven', []]); assert.deepEqual(await answer({ ...seen, seen: null }), ['not proven', []]); assert.deepEqual(await answer(seen), ['yes', []]);
-  assert.equal((await answer(seen, { '/ask/': plain('/api/enquiry'), '/quote/': form('id="q" action="/api/quote" method="post"') }))[0], 'not proven', 'a form added since');
-  const [said, [line]] = await answer({ ...seen, seen: false }); assert.equal(said, 'no'); assert.match(line, /^Enquiries aren't reaching anyone yet\. A test was sent and it didn't arrive/);
-  assert.equal((await answer(seen, undefined, {}))[0], 'no', 'the part that answered has gone since'); assert.deepEqual((await answer({ seen: 'maybe' }))[0], 'not proven');
+  const at = 'https://ask.example', state = JSON.stringify({ release: { url: `${at}/`, host: 'vercel', production: true } });
+  const answer = async (enquiry, pages = { '/ask/': plain('/api/enquiry') }, more = api) => {
+    const { project } = await run(t, pages, {}, { ...more, 'palate.project.json': state }), site = await readSite(project), item = formsOf(site)[0];
+    if (enquiry !== undefined) { fs.mkdirSync(path.join(project, '.palate'), { recursive: true }); fs.writeFileSync(path.join(project, '.palate/open.json'), JSON.stringify({ enquiries: enquiry && [{ ...stamp(site, item), address: at, host: 'vercel', production: true, at: '2026-12-25', ...enquiry }] })); }
+    const { enquiries, tell } = await audit(project); return [enquiries, tell];
+  };
+  assert.deepEqual(await answer(undefined), ['not proven', []]); assert.deepEqual(await answer({ seen: null }), ['not proven', []]); assert.deepEqual(await answer({ seen: true }), ['yes', []]);
+  const [added, [asks]] = await answer({ seen: true }, { '/ask/': plain('/api/enquiry'), '/quote/': form('id="q" action="/api/quote" method="post"') }); assert.equal(added, 'not proven', 'a form added since'); assert.match(asks, /Nobody has seen an enquiry arrive from the form on \/quote\/ yet/);
+  const [said, [line]] = await answer({ seen: false, accepted: true }); assert.equal(said, 'no'); assert.match(line, /^Enquiries aren't reaching anyone yet\. A test was sent and it didn't arrive/);
+  assert.equal((await answer({ seen: true }, undefined, {}))[0], 'no', 'the part that answered has gone since'); assert.deepEqual((await answer({ seen: 'maybe' }))[0], 'not proven'); assert.deepEqual((await answer(null))[0], 'not proven', 'a record nobody can read proves nothing');
 });

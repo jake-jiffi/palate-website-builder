@@ -5,10 +5,11 @@ import path from 'node:path';
 import { readSite, samePage } from './site.mjs';
 import { check } from './checks.mjs';
 import { WORDS } from './words.mjs';
-import { tryForms } from './forms.mjs';
-import { enquiries } from './enquiries.mjs';
+import { pressForms, tryForms } from './forms.mjs';
+import { enquiries, pressedOn, REFUSED } from './enquiries.mjs';
 import { privateIn } from './secrets.mjs';
 import { couldnt } from '../guard.mjs';
+import { openQuestion } from '../open/lines.mjs';
 
 const YEAR = 366 * 86400000;
 export const EXCEPTIONS = '.palate/audit-exceptions.json';
@@ -40,10 +41,12 @@ export async function audit(project, { preview = false, now = Date.now(), detail
     const site = await readSite(project);
     result = site.missing ? { found: [{ code: site.missing, page: null, detail: '' }], notes: [], pages: 0 } : check(site, { preview });
     if (!site.missing) {
-      const forms = await tryForms(site, { browse }), reached = enquiries(site, forms), secrets = privateIn(site.root).filter(item => item.level === 'unsure');
+      const forms = await tryForms(site, { browse }); let reached = enquiries(site, forms); if (browse && reached.press?.length) { const { came, silent } = forms.silent ? { came: [], silent: true } : await pressForms(site, reached.press); reached = enquiries(site, { ...forms, silent, pressed: pressedOn(site, came) }); }
+      const secrets = privateIn(site.root).filter(item => item.level === 'unsure');
       result.found.push(...forms.dead.map(([page, detail]) => ({ code: 'form_goes_nowhere', page: page.address, detail })));
+      result.found.push(...(reached.refused || []).map(page => ({ code: 'form_goes_nowhere', page: page.address, detail: REFUSED })));
       // What the owner should hear and nothing should stop for. Each is a whole sentence they can act on.
-      tell = [...(reached.answer === 'no' && !forms.dead.length ? [reached.say] : []), ...forms.unproven.map(([page, why]) => couldnt(`that the form on ${page.address === '/' ? 'the home page' : page.address} reaches you, because ${why}`, 'Send one yourself once the site is live, and see it arrive.')), ...secrets.map(item => item.say)];
+      tell = [...(reached.say && !forms.dead.length && !reached.refused ? [reached.say] : []), ...forms.unproven.filter(() => reached.why !== 'pressed').map(([page, why]) => couldnt(`that the form on ${page.address === '/' ? 'the home page' : page.address} reaches you, because ${why}`, 'Send one yourself once the site is live, and see it arrive.')), ...secrets.map(item => item.say), ...(result.tell || []), ...[await openQuestion(project)].filter(Boolean)];
       reach = reached.answer; result.notes = [...result.notes, ...tell.map(line => `Tell the person: ${line}`)];
     }
   } catch (error) {

@@ -18,6 +18,9 @@ import { palette } from './palette/index.mjs';
 import { motionCheck } from './motion/check.mjs';
 import { look } from './look.mjs';
 import { help } from './help.mjs';
+import { kept, open, reach, refresh, remembered } from './open/index.mjs';
+import { oldSite } from './open/old-site.mjs';
+import { undo } from './open/undo.mjs';
 
 const runtimeRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 function options(args) {
@@ -25,7 +28,7 @@ function options(args) {
   if (['--help', 'help'].includes(parsed.command)) return { command: 'help', topic: args[0] };
   if (args.includes('--help')) return { command: 'help', topic: parsed.command };
   if (['checkpoint', 'media', 'system', 'seo', 'facts', 'motion', 'online'].includes(parsed.command)) parsed.action = args.shift();
-  if (parsed.command === 'audit' && args[0] && !args[0].startsWith('--')) parsed.action = args.shift();
+  if (['audit', 'open'].includes(parsed.command) && args[0] && !args[0].startsWith('--')) parsed.action = args.shift();
   while (args.length) {
     const flag = args.shift();
     if (!['--project', '--input', '--expect', '--op', '--id', '--into', '--event', '--page', '--anyway', '--check'].includes(flag)) fail(`Unknown argument: ${flag}`);
@@ -301,8 +304,11 @@ export async function execute(args) {
   const input = args.input ? json(noSymlinks(path.resolve(args.input))) : {};
   if (args.command === 'media') return media(args, input);
   if (args.command === 'system') return system(args.action, resolveProject(args.project), input, args.page);
-  if (args.command === 'keep') return keep(resolveProject(args.project), args.event, { anyway: args.anyway });
-  if (args.command === 'fact') return changeFact(resolveProject(args.project), input);
+  if (args.command === 'keep') return kept(resolveProject(args.project), args.event, at => keep(at, args.event, { anyway: args.anyway }));
+  if (args.command === 'fact') return remembered(resolveProject(args.project), Object.keys(input).some(key => key !== 'from'), at => changeFact(at, input));
+  if (args.command === 'open') return open(args.action, resolveProject(args.project), input);
+  if (args.command === 'old-site') return remembered(resolveProject(args.project), Object.keys(input).length > 0, at => oldSite(at, input), 'old addresses were matched');
+  if (args.command === 'undo') return undo(resolveProject(args.project), input);
   if (args.command === 'seo') { if (args.action !== 'check') fail('Use seo check.'); return seoCheck(resolveProject(args.project)); }
   if (args.command === 'audit') { if (args.action && !['preview', 'details'].includes(args.action)) fail('Use audit, audit details or audit preview.'); const at = resolveProject(args.project), details = args.action === 'details';
     // From the plugin, a finished site is told what is new to it apart from what stops it. Its own copy only knows its own rules.
@@ -312,7 +318,7 @@ export async function execute(args) {
   if (args.command === 'look') return timed(5, 'look', () => look(resolveProject(args.project), { page: args.page, tell: line => process.stderr.write(`${line}\n`) }));
   if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return timed(15, 'motion', () => motionCheck(resolveProject(args.project), { page: args.page ?? null, tell: line => process.stderr.write(`${line}\n`) })); }
   if (args.command === 'palette') return palette(resolveProject(args.project), input);
-  if (args.command === 'status') { const status = readStatus(resolveProject(args.project)); return { ok: true, ...standing(resolveProject(args.project), status.state), ...status }; }
+  if (args.command === 'status') { const at = resolveProject(args.project), status = readStatus(at); return { ok: true, ...standing(at, status.state), ...await reach(at), ...status }; }
   if (args.command === 'online') { if (!['yes', 'no'].includes(args.action)) fail('Say online yes or no: is this site already live?'); const at = resolveProject(args.project), state = await recordOnline(at, args.action === 'yes'); return { ok: true, ...standing(at, state) }; }
   if (args.command === 'verify' && args.check) {
     const status = readStatus(resolveProject(args.project));
@@ -382,6 +388,7 @@ export async function execute(args) {
     state.revision += 1;
     const result = { ok: true, project, revision: state.revision, stage: state.stage, ...details };
     state.operations.push({ id: args.op, digest, result }); validateState(state); atomicJson(path.join(project, MARKER), state);
+    if (args.command === 'release' && receipt.production) { const known = await refresh(project, { press: false }); if (known) result.tell = [...(result.tell || []).filter(line => !/one more test\.$|^Enquiries aren't reaching/.test(line)), ...(known.enquiries.say ? [known.enquiries.say] : [])]; result.next = 'Run `open`: it has what is left before they\'re open for business, one step at a time.'; }
     return result;
   } finally { release(); }
 }

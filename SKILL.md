@@ -24,7 +24,7 @@ Pages that nothing links to here belong to older sites.
 - **Movement is part of the design**, on phones too, with a considered version for people who ask for less. No trade is too quiet for it.
 - **Show the first option as soon as it works**, then the others. Three different compositions unless the person says how many. The one they pick becomes the whole site, in the same code.
 - **Say only what the client's material says.** No invented reviews, numbers, people, prices or terms, and nothing generated or bought that passes for their work. A sale the site can't take links to where it happens now, and a form that goes nowhere yet says so.
-- **Never act on the business while testing:** no test messages to it, no purchases, no new accounts or services.
+- **Never act on the business while testing:** no purchases, accounts, services or messages, except `open test` after their yes.
 - **Pictures and film:** at the start of a new design run `node <package>/scripts/palate.mjs media detect` once. If it says `available: true`, or Higgsfield tools are connected, read [generated-media.md](references/generated-media.md) before composing. Otherwise never mention it.
 - **An independent critic** looks at the chosen direction before it spreads, and at the finished site: [briefing-the-critic.md](references/briefing-the-critic.md). You autonomously escalate; no manual jury request or rating event is needed. Small edits do not restart this process.
 - **Library not connected, or refusing?** Say so and give the step in [setup](commands/setup.md) section 4.

@@ -13,7 +13,7 @@ productKind: service, portfolio, editorial, saas-marketing, commerce, hybrid or 
   [['option'], `option: "status" is pending, ready or failed, and only ready needs a file.
 {"id":"a","label":"Coastal architecture","status":"ready","entry":"src/directions/a/index.astro","rationale":"Why it suits this business","previewUrl":"http://127.0.0.1:4321/_palate/directions/a","referenceDecisions":[{"slug":"linear","observed":"Sticky product stage","uses":"Pinned hero that changes as the visitor scrolls"}]}
 Ready needs a reference this project really read, or "ungrounded":"<reason>" when the library couldn't be reached. Where no record of reads can exist, add "readsUnchecked":"<reason>". Optional "thumbnail": {"path":".palate/previews/a.png"}.
-Open and refresh the option again after changing shared files.`],
+Open and refresh it again after changing shared files.`],
   [['select'], `select: {"optionId":"a"}, or a mix: {"optionId":"a","combine":["b"],"instructions":"What to bring across"}`],
   [['palette'], `${run} palette --input FILE    colours to choose from, as pages
 {"brand":["#00B2A9"]} or {"photo":"src/shop.jpg"} or {"word":"waratah"} or {"subject":[{"name":"hammer felt","hex":"#C81E3A"}]} or nothing. Add "name", "line", "action", "items", "count", "seed", or "object" (a cut-out).`],
@@ -30,13 +30,30 @@ Where the site gives two values for one thing, fix it or explain it under "disag
 {"commands":[{"scope":"check","argv":["npm","run","check"]},{"scope":"build","argv":["npm","run","build"]},{"scope":"system","argv":["node","scripts/palate.mjs","system","check"]},{"scope":"seo","argv":["node","scripts/palate.mjs","seo","check"]},{"scope":"facts","argv":["node","scripts/palate.mjs","facts","check"]}],"reviews":[{"scope":"browser","path":".palate/evidence/browser.json","result":"passed"},{"scope":"taste","path":".palate/grade/local-grade.json","result":"passed"}]}
 browser.json: {"cases":[{"name":"enquiry journey","result":"passed"}]}, one for each journey walked.
 taste is the file grade-local.mjs writes. If it never started, send {"scope":"taste","unjudged":"<reason>"}. If it ran but couldn't judge, add "unjudged" beside the path. Either way the site stays unverified.
-${run} verify --check    changes nothing; says whether the last one still holds`],
+${run} verify --check    says whether the last one still holds`],
 ];
 const MORE = [
   [['system'], `${run} system guide    what the site is made of: read it before adding a page, section or part
 ${run} system compare    what the finished pages have, before adding one; --page /weddings/ holds a new page against them
 ${run} system add --input FILE    {"name":"Red","colour":"#c8102e"} or {"name":"Poster","size":"8rem","once":"why"}`],
-  [['fact'], `${run} fact --input FILE    {"from":"02 5550 0100","to":"02 5550 0199"}: one fact, every place; no "to" only looks`],
+  [['fact'], `${run} fact --input FILE    one fact, in the record and everything that reads it. "ask" lists the lines somebody typed, for the owner
+{"from":"02 5550 0100","to":"02 5550 0199"}    a phone number, an address, a name; no "to" only looks
+{"hours":["Mo-Th 07:00-17:00","Fr 07:00-15:00"]}    the whole week as it is now
+{"day":"Thu 2026-12-24 07:00-12:00 Christmas Eve"}    one day that differs: "closed" for closed, "usual" to put it back
+{"price":"Blocked drain","to":"$195"}
+{"lines":"all","leave":["<id>"],"said":"<the owner's words>"}    their answer about the typed lines; "lines" can be a list of ids`],
+  [['open'], `From a finished site to one a business can run on. Each answer has "say", for the owner in those words, and what you do.
+${run} open    where it stands, the next step with its clicks, and GUIDE.html for the owner
+${run} open inbox --input FILE    {"to":"hello@example.com"}: where enquiries go. "from" once their own domain sends
+${run} open test --input FILE    {"agreed":"<the owner's yes>"}: one marked message through one live form. "form" names another, such as another company's
+${run} open arrived --input FILE    {"word":"<the two words they read in it>"} or {"arrived":false}
+${run} open done --input FILE    {"step":"google","said":"<their words>"}, or "phone"
+${run} open guide    writes GUIDE.md and GUIDE.html again`],
+  [['old-site'], `${run} old-site --input FILE    a rebuild: {"url":"https://old.example"} reads its pages and forwards each to the nearest new one
+{"send":{"/old/":"/new/"},"drop":["/gone/"]}    the owner's answers; {"pages":["/a/"]} adds some by hand; {"none":"<why>"} when there never was one
+Run it again with nothing once every page is built.`],
+  [['undo'], `${run} undo    puts the site back to before the last change, in this folder. Run it again to undo that
+${run} undo --input FILE    {"look":true} lists what it can go back to; {"to":"<id>"} goes there; {"only":["src/..."]} undoes one of several`],
   [['keep'], `${run} keep --event start|edit|publish    a finished site: where it's up to, after an edit, before going live. --anyway "<their reason>" records that the owner chose to publish with something left`],
   [['online'], `${run} online yes|no    the owner's answer, once, for an older site nobody recorded: is it already live?`],
   [['release'], `${run} release --input FILE --expect REVISION --op UNIQUE_ID    after deploying the verified build
@@ -63,5 +80,5 @@ const about = topic => [...PARTS, ...MORE].filter(([names]) => names.includes(to
 export function help(topic) {
   const only = topic ? about(topic) : [];
   if (only.length) return `${only.join('\n')}\n`;
-  return `${PARTS.map(([, text]) => text).join('\n\n')}\n\nAdd --help to one for its own part. For later: system guide, fact, keep, online, release, checkpoint, media.\n`;
+  return `${PARTS.map(([, text]) => text).join('\n\n')}\n\nAdd --help to one for its own part. For later: system guide, open, old-site, undo, fact, keep, online, release, checkpoint, media.\n`;
 }

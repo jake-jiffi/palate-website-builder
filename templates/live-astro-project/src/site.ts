@@ -23,8 +23,12 @@ export const site = {
     address: { street: '', suburb: '', state: '', postcode: '', country: '' },
     /** Towns, suburbs or regions served. */
     areas: [] as string[],
-    /** One rule per line, like 'Mo-Fr 07:00-17:00'. */
+    /** One rule per line, like 'Mo-Fr 07:00-17:00'. Pages word it with src/launch/facts.ts. */
     hours: [] as string[],
+    /** Days that are different, like '2026-12-24 07:00-12:00 Christmas Eve' or '2026-12-25 closed Christmas Day'. */
+    otherDays: [] as string[],
+    /** Anywhere but an Australian state, like 'Pacific/Auckland'. "Open now" needs it. */
+    timeZone: '',
     /** Prices as the client gave them, like 'Blocked drain from $180'. */
     prices: [] as string[],
     /** Full addresses of the business's own social and directory profiles. */

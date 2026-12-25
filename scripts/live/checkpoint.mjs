@@ -42,8 +42,8 @@ export function discardStaging(staging) {
   return { discarded: staging };
 }
 export function createCheckpoint(project, state = readState(project)) {
-  const names = new Set([...sourceFiles(project), MARKER, ...listFiles(confined(project, '.palate/runtime'), '.palate/runtime')]);
-  for (const name of ['README.md', 'AGENTS.md', '.gitignore', 'vercel.json', '.palate/audit-exceptions.json', '.palate/forwards.json']) if (fs.existsSync(confined(project, name))) names.add(name);
+  const names = new Set([...sourceFiles(project), MARKER, ...['.palate/runtime', 'api', 'functions', 'netlify'].flatMap(name => listFiles(confined(project, name), name))]);
+  for (const name of ['README.md', 'AGENTS.md', '.gitignore', 'vercel.json', '.palate/audit-exceptions.json', '.palate/forwards.json', '.palate/old-site.json', '.palate/facts.json', 'enquiries.json']) if (fs.existsSync(confined(project, name))) names.add(name);
   for (const name of state.profile?.artefacts || []) names.add(allowedArtefact(name));
   for (const direction of state.directions) for (const proof of [direction.thumbnail, ...(direction.proofs || [])].filter(Boolean)) names.add(allowedArtefact(proof.path));
   for (const verification of state.verification) for (const check of verification.checks) if (check.path) names.add(allowedArtefact(check.path));

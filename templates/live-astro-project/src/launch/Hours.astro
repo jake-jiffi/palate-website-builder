@@ -1,0 +1,31 @@
+---
+// Opening hours from src/site.ts, with days that are different and whether it's open right now. The
+// page can't know the time until somebody opens it, so "Open until 5pm" is added then, and the full
+// list is there without it. `only="now"` is that one line, for a header or a hero.
+import { site } from '../site';
+import { facts } from './facts';
+import { zoneOf } from './hours.mjs';
+interface Props { only?: 'now' | 'list' }
+const { only } = Astro.props, { business } = site, zone = zoneOf(business), days = business.otherDays ?? [];
+const live = JSON.stringify({ hours: business.hours, days, zone });
+---
+{business.hours.length > 0 && only !== 'list' && zone && <span class="hours-now" data-hours-now={live}>{only === 'now' ? facts.hours.sentence : ''}</span>}
+{business.hours.length > 0 && only !== 'now' && <dl class="hours-list">
+  {facts.hours.list.map(row => <div><dt>{row.days}</dt><dd>{row.time}</dd></div>)}
+  {facts.hours.otherDays.map(row => <div data-hours-day={row.date} data-hours-zone={zone}><dt>{row.day}{row.why && `, ${row.why}`}</dt><dd>{row.time}</dd></div>)}
+</dl>}
+<script>
+  import { rightNow, there } from './hours.mjs';
+  for (const place of document.querySelectorAll<HTMLElement>('[data-hours-now]')) {
+    const { hours, days, zone } = JSON.parse(place.dataset.hoursNow || '{}'), now = new Date(), said = rightNow(hours, days, now, zone);
+    place.textContent = said.text; place.dataset.open = String(said.open);
+  }
+  // A holiday that has been and gone comes down. With no time zone to go by, that's once it's over everywhere.
+  for (const row of document.querySelectorAll<HTMLElement>('[data-hours-day]')) row.hidden = (row.dataset.hoursDay || '') < there(new Date(), row.dataset.hoursZone || 'Etc/GMT+12').date;
+</script>
+<style>
+  .hours-list { margin: 0; }
+  .hours-list div { display: flex; justify-content: space-between; gap: 1.5em; }
+  .hours-list div[hidden] { display: none; }
+  .hours-list dd { margin: 0; }
+</style>

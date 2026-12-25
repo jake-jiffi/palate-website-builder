@@ -18,3 +18,4 @@ dist/
 .palate/media/raw/
 .palate/media/work/
 .vercel/
+.palate/undo/

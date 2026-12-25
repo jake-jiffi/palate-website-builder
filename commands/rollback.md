@@ -5,7 +5,7 @@ argument-hint: "--reason \"why\" [--publish <commit sha>] [--to <deployment url>
 
 For a project with `palate.project.json` (including a parent directory), use the live-design route below. If the marker is corrupt or unsupported, report it and leave state unchanged.
 
-Use the pinned runtime checkpoint restore into a new empty directory. Preserve the current working tree and private data. Do not invoke the legacy infrastructure rollback script. `node scripts/palate.mjs checkpoint --help` in the project has the exact commands and what they take. Then finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs" undo --project <site>`. It puts the site back to before the last change, in the same folder, keeps what it replaced, and says which lines read differently. `undo` with `{"look":true}` lists how far back it can go, and `{"to":"<id>"}` goes there. Read `say` to the owner. If the change was already published, the live site keeps it until they say to publish again: on Vercel, its own Instant Rollback is quicker when something is badly wrong. A whole earlier design is a `checkpoint`: `node scripts/palate.mjs checkpoint --help` in the project has those commands. Never run the legacy rollback script. Then finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
 
 
 # /palate-website-builder:rollback

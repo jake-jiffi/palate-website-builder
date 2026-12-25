@@ -60,7 +60,7 @@ export function readBuilt(project, { heads = false } = {}) {
   // Follow a bundle's own imports, so a script split into chunks is still read.
   const bundle = (href, seen = new Set()) => { if (seen.has(href)) return ''; seen.add(href); const text = asset(href); return text + [...text.matchAll(/(?:from|import)\s*\(?["'](\.{0,2}\/[^"']+\.js)["']/g)].map(match => bundle(path.posix.resolve(path.posix.dirname(`/${href.replace(/^\//, '')}`), match[1]), seen)).join('\n'); };
   for (const file of files.filter(name => name.endsWith('.html'))) {
-    const html = fs.readFileSync(path.join(root, file), 'utf8'), { elements } = readSource(file, heads ? html.slice(0, html.indexOf('</head>') + 7) : html);
+    const html = fs.readFileSync(path.join(root, file), 'utf8'), { elements } = readSource(file, heads && html.includes('</head>') ? html.slice(0, html.indexOf('</head>') + 7) : html);
     const route = slash(`/${file.replace(/(?:^|\/)index\.html$/, '').replace(/\.html$/, '')}`).replace('//', '/');
     const meta = name => elements.filter(item => item.name === 'meta').find(item => [attribute(item, 'name'), attribute(item, 'property')].includes(name));
     const metas = elements.filter(item => item.name === 'meta');
