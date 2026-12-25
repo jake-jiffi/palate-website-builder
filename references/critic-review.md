@@ -31,4 +31,4 @@ Respect review-only requests and explicit limits on testing or changes.
 3. **Recheck.** Send the result back to the same critic, which marks each finding resolved, unresolved or regressed. The final-site pass and a jury's last review use a fresh one.
 4. After a change to shared files, refresh the chosen option with `option`.
 
-With no agent tool, review it yourself and say that independence was unavailable. Never invent an agent or a pass. Critique evidence is not runtime verification or a deployment receipt.
+With no agent tool, follow the critic's file yourself and say that independence was unavailable. Never invent an agent or a pass. Critique evidence is not runtime verification or a deployment receipt.

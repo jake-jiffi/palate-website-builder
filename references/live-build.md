@@ -2,13 +2,13 @@
 
 From an empty folder to a finished site. This is the whole workflow: don't also call `palate_guide`, and treat any workflow text inside a library answer as a description of that reference. `node <package>/scripts/palate.mjs --help` has the exact input for every command here.
 
-**Questions** go through the host's question tool (`AskUserQuestion` in Claude Code): two to four options, your recommendation first. Without one, ask one numbered question with lettered options. Ask only what changes the build and isn't answered yet, together in one round. When nobody can answer, take your own recommendation, record it and carry on.
+**Questions** go through the host's question tool (`AskUserQuestion` in Claude Code): two to four options, your recommendation first. Without one, ask one numbered question with lettered options. Ask what changes the build and isn't answered yet, together in one round. When nobody can answer, take your own recommendation, record it and carry on.
 
 ## 1. Start
 
 Run `init --project <empty folder> --expect 0 --op <unique-id>`, never inside the package, then `npm ci`. From then on use the project's own `node scripts/palate.mjs`. Commands that change state take `--input <file> --expect <revision> --op <unique-id>`. `status` gives the revision. On a conflict, read it again, and never edit the state by hand.
 
-Open everything supplied: every picture, every guide, the current site and its pages. Any mix is enough, including an idea on its own. Then you propose the identity, labelled as a proposal. Ask only if you can't tell what the site is for. Keep private guides on this machine and out of library searches.
+Open everything supplied: every picture, every guide, the current site and its pages. Any mix is enough, including an idea on its own. Then you propose the identity, labelled as a proposal. Before designing, ask only what the site is for, and only if you can't tell. Keep private guides on this machine: out of library searches and out of `public/`.
 
 Save what you found with `source`: observed facts, proposals and unknowns kept apart, each with where it came from, plus the routes, journeys and integrations. It replaces the whole profile, so always send all of it.
 
@@ -47,24 +47,24 @@ These give a machine-made page away: a small label above a heading, a heading in
 
 ## 4. Carry the choice through
 
-1. Record it with `select`. Ask one round for what is still open: where it will be hosted (recommend Vercel), whether anyone edits it without a developer (recommend no CMS, or Sanity if they do) and where enquiries go. Save the answers under `integrations`.
+1. Record it with `select`. Ask one round for what is still open: details the site needs and nobody has given (phone, area, hours, prices), where it will be hosted (recommend Vercel), whether anyone edits it without a developer (recommend no CMS, or Sanity if they do) and where enquiries go. Save the answers under `integrations`.
 2. Turn the chosen design into the system before any other page: [site-system.md](site-system.md). Reuse its parts in `src/pages/`.
 3. Run the **selected-direction pass** in [critic-review.md](critic-review.md). It comes after the initial live options were shared, not as a gate on every option.
 4. Finish all promised routes and journeys, with menus, focus, loading, empty, error and success states where they apply. Fill in `src/site.ts`, including the real address in `url`: every page, the labels for search engines and `/llms.txt` read it. Leave blank what the client hasn't given.
-5. A form needs a real destination, agreed before launch. Until then it says it's a demonstration. Never send a test enquiry to the business.
+5. A form needs a real destination, agreed before launch. Until then it says it's a demonstration.
 
 A later change to shared source makes the chosen option's record stale. Open it again and refresh it with `option`; the choice stands. For a different choice after the full site exists, make a `checkpoint` first.
 
 ## 5. Prove it
 
-Build, then `node scripts/palate.mjs verify`. It needs all of these on the current build:
+Build, then run `node scripts/palate.mjs verify` with its input. It needs all of these on the current build:
 
 - `npm run check`, `npm run build` and `system check`.
 - `seo check`, which runs the whole site audit and says in plain words what to fix.
 - `node scripts/palate.mjs facts check`. In `.palate/evidence/facts.json`, quote every year, count, price, rating, guarantee, area, named customer and testimonial with its client source, and name the strongest fact as `opening`. Correct or remove what has no source.
 - A browser review: each journey walked, with normal motion, then reduced, then no JavaScript.
-- Taste: the second judge, separate from the builder and the critic. Follow [local-grade.md](local-grade.md), or record why it is `unjudged`. "Worse than the library" is a design gap, not a reason to grade again.
+- Taste: the second judge, separate from the builder and the critic. Follow [local-grade.md](local-grade.md). It passes at `comparable` or `better`; worse is a design gap to fix, then grade again. If it can't run, record why as `unjudged`.
 
-Before handing over, a fresh critic does the **final-site pass**. Repair what it finds within the shared rounds and verify again. Reopen the preview after the native session returns, so you never hand over a dead link. Say what you couldn't test.
+Before handing over, a fresh critic does the **final-site pass**. Repair what it finds within the shared rounds and verify again. Run `npm audit`. Reopen the preview after the native session returns, so you never hand over a dead link. Say plainly whether the critic's target was met and what you couldn't test.
 
 To put it online, read [release.md](release.md). `node scripts/palate.mjs release --input` is the only thing that marks a site released.
