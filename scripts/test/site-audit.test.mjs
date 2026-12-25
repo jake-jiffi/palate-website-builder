@@ -227,6 +227,24 @@ test('the first thing to press on the home page is the way to get in touch', asy
   assert.equal(await says(shop('<a href="/story/">Our story</a>', { release: { url: 'https://www.harbourdrainco.example/' } })), false, 'a site already live keeps the opening its owner chose');
   assert.equal(await says(shop('<a href="/story/">Our story</a>', { kind: 'editorial' })), false, 'a magazine has no such action');
 });
+test('the button in the header and the one in the opening go to the same place', async t => {
+  const page = (header, opening, more = {}) => {
+    const project = finished(t); fs.writeFileSync(path.join(project, 'palate.project.json'), JSON.stringify({ profile: { productKind: 'service' }, ...more }));
+    const html = fs.readFileSync(path.join(project, 'dist/index.html'), 'utf8').replace(/<p>Call <a[\s\S]*?<\/p>/, '').replace(/<main/, `<header>${header}</header><main`);
+    fs.writeFileSync(path.join(project, 'dist/index.html'), html.replace('</main>', `${opening}<h2>More</h2></main>`)); return project;
+  };
+  const says = async (...of) => codes(await audit(page(...of))).includes('action_split');
+  const ring = '<a class="button" href="tel:0255500142">Ring 02 5550 0142</a>', write = '<a class="button button-ink" href="mailto:hello@harbourdrainco.example">Write to us</a>';
+  // The phone number is the first link in the code, but it doesn't look like something to press.
+  assert.equal(await says(ring, `<a href="tel:0255500142">02 5550 0142</a>${write}`), true, 'one asks for a call, the other for an email');
+  assert.equal(await says(ring, `${write}${ring}`), true, 'the main one comes second');
+  assert.equal(await says(ring, `${ring}${write}`), false, 'the same first, then another way');
+  assert.equal(await says('<a class="button" href="tel:02 5550 0142">Ring</a>', ring), false, 'one number written two ways');
+  assert.equal(await says(`${write}${ring}`, ring), false, 'the header offers both');
+  assert.equal(await says('<a href="/about/">About</a>', write), false, 'plain links in the header are a menu');
+  assert.equal(await says(ring, '<a href="/about/">About</a>'), false, 'no button in the opening to disagree');
+  assert.equal(await says(ring, write, { release: { url: 'https://www.harbourdrainco.example/' } }), false, 'a site already live keeps what its owner chose');
+});
 test('the headline carries the fact that matters most', async t => {
   const project = finished(t); fs.writeFileSync(path.join(project, 'package.json'), '{}'); fs.mkdirSync(path.join(project, '.palate/evidence'), { recursive: true });
   const say = opening => { fs.writeFileSync(path.join(project, '.palate/evidence/facts.json'), JSON.stringify({ claims: [], noClaims: 'One page with no figures.', opening })); return factsCheck(project); };

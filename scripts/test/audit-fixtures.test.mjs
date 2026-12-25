@@ -144,6 +144,7 @@ const FAULTS = [
   ['a broken email link', 'contact_link_broken', '/about/', () => about('<p><a href="mailto:hello">Email</a></p>'), {}],
   ['a button called something it does not say', 'name_differs', '/about/', () => about('<a href="/contact/" aria-label="Contact us">Book a visit</a>'), {}],
   ['the way to get in touch comes second', 'action_not_first', '/', () => swap('src/pages/index.astro', '<a class="button" href="/contact/">', '<a class="button" href="/about/">About us</a> <a class="button" href="/contact/">'), {}],
+  ['the header and the opening ask for different things', 'action_split', '/', () => swap('src/components/Page.astro', '</nav></header>', "</nav><a class=\"button\" href={`tel:${phone.replaceAll(' ', '')}`}>Call us</a></header>"), {}],
   ['a field with no label', 'input_unlabelled', '/contact/', () => swap('src/pages/contact.astro', '<label for="name">Your name</label>', ''), {}],
   ['a form that sends nothing anywhere', 'form_goes_nowhere', '/contact/', () => swap('src/pages/contact.astro', ' action="/api/enquiry"', ''), {}],
   ['two things with one name', 'duplicate_id', '/contact/', () => swap('src/pages/contact.astro', 'id="phone"', 'id="name"'), {}],

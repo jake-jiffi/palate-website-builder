@@ -311,6 +311,12 @@ export function check(site, { preview = false } = {}) {
     const presses = opening.filter(item => item.tag === 'a' && item.attrs.href?.trim() && !('hidden' in item.attrs) && home.name(item));
     const possible = live.some(page => asks(page.tree) || page.of('a').some(item => /^(?:tel|mailto):/i.test(item.attrs.href || '')));
     if ((possible || presses.length) && !opening.some(item => item.tag === 'form' && asks({ children: [item] })) && !(presses[0] && reaches(presses[0].attrs.href.trim()))) add('action_not_first', home, presses[0] ? `the first one is "${home.name(presses[0]).slice(0, 60)}"` : 'there is nothing to press');
+    // What looks like a button says what the site wants. A big phone number can come first in the code and
+    // still not look like something to press, so compare the buttons: the header's, and the opening's first.
+    const looksPressed = item => (item.attrs.class || '').split(/\s+/).some(name => /^(?:btn|button|cta)(?:$|[-_])/i.test(name));
+    const place = item => { const href = item.attrs.href.trim(); if (/^(?:tel|sms):/i.test(href)) return href.replace(/\D/g, ''); const url = local(href, home); return url ? samePage(url.pathname) + url.hash : href.split('?')[0].toLowerCase(); };
+    const button = presses.find(looksPressed), header = home.of('header').filter(item => !inside(item, up => up.tag === 'main')).flatMap(item => all(item, 'a')).filter(item => item.attrs.href?.trim() && looksPressed(item) && reaches(item.attrs.href.trim()));
+    if (button && header.length && !header.some(item => place(item) === place(button))) add('action_split', home, `"${home.name(header[0]).slice(0, 60)}" in the header, "${home.name(button).slice(0, 60)}" in the opening`);
   }
 
   // ---------------------------------------------------------------- short answers in plain sight

@@ -70,6 +70,7 @@ export const WORDS = {
   h1_empty_review: w("A page's main heading has no words in it.", 'Search engines and screen readers find nothing there.', "I'll give it words."),
   name_differs: w('A button or link is called something other than the words it shows.', "People who steer by voice say the words they see, and nothing happens.", "I'll make its name match its words."),
   action_not_first: w("The first thing to press at the top of the home page isn't the way to reach you.", 'Someone ready to get in touch has to go looking.', "I'll put that first, with the same words wherever it appears."),
+  action_split: w('The button at the top of the home page and the one in its opening ask for different things.', 'A visitor who is ready has to choose between them.', "I'll make the main one the same in both, and the other one plainer."),
   main_missing: w("A page doesn't mark where its main content starts.", "People using a screen reader can't skip the menu.", "I'll mark it."),
   main_empty_review: w("A page's main area has no words.", 'Search engines see an empty page.', "I'll put the content where it can be read."),
   placeholder_left: w('Some stand-in text is still on the site.', 'Visitors would see it.', "I'll replace it with the real words, or take it out."),
