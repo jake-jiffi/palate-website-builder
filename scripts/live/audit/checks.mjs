@@ -18,7 +18,7 @@ const ARTICLE = ['Article', 'BlogPosting', 'NewsArticle', 'TechArticle'], PRODUC
 const NOT_BUSINESS = new Set(['WebSite', 'WebPage', 'BreadcrumbList', 'FAQPage', 'Service', 'ItemList', 'ImageObject', 'VideoObject', 'Person', 'Event', 'Offer', 'Review', 'AboutPage', 'ContactPage', 'CollectionPage', 'HowTo', 'Recipe', 'Question', 'JobPosting', 'Course', 'CreativeWork', 'Place', 'Brand', 'OfferCatalog', 'ItemPage', 'Blog', ...ARTICLE, ...PRODUCT, ...APP]);
 const plain = text => String(text ?? '').toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
 /** The words alone, for comparing what a control says with what it is called. */
-const bare = text => plain(text).replace(/&\w+;/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const bare = text => plain(text).normalize('NFKD').replace(/\p{M}/gu, '').replace(/&(?:\s|amp;)/g, ' and ').replace(/&\w+;/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const withoutHidden = node => ({ ...node, children: node.children?.filter(item => item.attrs?.['aria-hidden'] !== 'true').map(withoutHidden) });
 const digits = text => String(text ?? '').replace(/\D/g, '');
 /** The last eight digits, so +61 2 5550 1234 and (02) 5550 1234 match. */
@@ -305,7 +305,7 @@ export function check(site, { preview = false } = {}) {
     const opening = next < 0 ? parts : parts.slice(0, next);
     // A page to get in touch on, without a form: a phone number or an email in its own words, or a calendar put there.
     const TOUCH = /\b(?:contact|call|ring|phone|book(?:ing|ings)?|enquir\w*|inquir\w*|quotes?|appointments?|reserv\w*|touch|ask|talk|speak|visit|find us|get started|hire|write to|email)\b/i;
-    const touches = target => target.main && (all(target.main, 'a').some(item => /^(?:tel|mailto|sms):/i.test(item.attrs.href || '')) || all(target.main, 'iframe').some(item => /^https?:/.test(item.attrs.src || '') && !/google\.[a-z.]+\/maps|maps\.google|openstreetmap|youtube|youtu\.be|vimeo|wistia|spotify|soundcloud/i.test(item.attrs.src)) || target.of('script', 'div').some(item => /calendly|cal\.com|acuityscheduling|squareup|setmore|simplybook|fresha|bookwhen|tidycal|savvycal|hsforms|typeform|jotform|tally\.so/i.test(`${item.attrs.src || ''} ${item.attrs['data-url'] || ''} ${item.attrs['data-tf-live'] ? 'typeform' : ''}`)));
+    const touches = target => target.main && (/(?:^|[^\d.])(?:\+?\d[\d\s().-]{6,14}\d)(?!\d)/.test(target.mainText || '') || all(target.main, 'a').some(item => /^(?:tel|mailto|sms):/i.test(item.attrs.href || '')) || all(target.main, 'iframe').some(item => /^https?:/.test(item.attrs.src || '') && !/google\.[a-z.]+\/maps|maps\.google|openstreetmap|youtube|youtu\.be|vimeo|wistia|spotify|soundcloud/i.test(item.attrs.src)) || target.of('script', 'div').some(item => /calendly|cal\.com|acuityscheduling|squareup|setmore|simplybook|fresha|bookwhen|tidycal|savvycal|hsforms|typeform|jotform|tally\.so/i.test(`${item.attrs.src || ''} ${item.attrs['data-url'] || ''} ${item.attrs['data-tf-live'] ? 'typeform' : ''}`)));
     const reaches = (href, name = '') => {
       if (/^(?:tel|mailto|sms):/i.test(href)) return true;
       const url = local(href, home); if (!url) return /^https?:/i.test(href);
@@ -321,7 +321,7 @@ export function check(site, { preview = false } = {}) {
     // The first thing drawn as a button, or the first link when nothing is. A line of news above it doesn't count.
     const lead = presses.find(pressed) || presses[0];
     // A real button that opens the form: it names what it opens, or the only thing that could open is a dialog holding one.
-    const opens = item => { const id = item.attrs['aria-controls'] || item.attrs.popovertarget || item.attrs.commandfor, target = id && home.byId.get(id); return target ? target.tag === 'form' || asks(target) : /\b(?:ask|enquir|inquir|contact|book|quote|touch|call)/i.test(home.name(item)) && home.of('dialog').some(asks); };
+    const opens = item => { const id = item.attrs['aria-controls'] || item.attrs.popovertarget || item.attrs.commandfor, target = id && home.byId.get(id); return target ? target.tag === 'form' || asks(target) : /\b(?:ask|enquir|inquir|contact|book|quote|touch|call|start|begin|talk|sign ?up|join)/i.test(home.name(item)) && home.of('dialog').some(asks); };
     const opener = opening.some(item => item.tag === 'button' && opens(item));
     if ((possible || presses.length) && !opener && !opening.some(item => item.tag === 'form' && asks({ children: [item] })) && !(lead && reaches(lead.attrs.href.trim(), home.name(lead)))) add('action_not_first', home, lead ? `the first one is "${home.name(lead).slice(0, 60)}"` : 'there is nothing to press');
     const place = item => { const href = item.attrs.href.trim(); if (/^(?:tel|sms):/i.test(href)) return href.replace(/\D/g, '').slice(-8); const url = local(href, home); return url ? samePage(url.pathname) : href.split('?')[0].toLowerCase(); };
@@ -407,8 +407,8 @@ export function check(site, { preview = false } = {}) {
   if (llms === null) add('llms_missing'); else { const dead = [...llms.matchAll(/\]\(([^)\s]+)\)/g)].map(match => match[1]).filter(href => exists(href, home)); if (dead.length) add('llms_broken', null, dead.slice(0, 5).join(', ')); }
 
   // ---------------------------------------------------------------- what must never be published
-  const drafts = site.names.filter(name => /^(?:_palate|directions|style-guide|\.palate|src)\/|(?:^|\/)\.env|palate\.project\.json$|\.map$|(?:^|\/)\.git\//.test(name)); if (drafts.length) add('draft_published', null, drafts.slice(0, 5).join(', '));
-  for (const found of privateIn(site.root)) add('secret_published', null, found);
+  const drafts = site.names.filter(name => /^(?:_palate|directions|style-guide|\.palate|src)\/|palate\.project\.json$|\.map$|(?:^|\/)\.git\//.test(name)); if (drafts.length) add('draft_published', null, drafts.slice(0, 5).join(', '));
+  for (const item of privateIn(site.root)) if (item.level !== 'unsure') add(item.level === 'private' ? 'secret_published' : 'settings_published', null, item.detail);
   const ids = facts.measurement || {};
   if ((ids.gtmId && (ids.ga4Id || ids.metaPixelId)) || (ids.ga4Id && !/^G-[A-Z0-9]+$/.test(ids.ga4Id)) || (ids.metaPixelId && !/^[1-9]\d+$/.test(ids.metaPixelId)) || (ids.gtmId && !/^GTM-[A-Z0-9]+$/.test(ids.gtmId))) add('measurement_id_wrong');
   for (const page of pages) if (page.of('script', 'noscript', 'iframe', 'img').some(item => { const text = `${item.attrs.src || ''} ${item.raw || ''}`; return !/privacy-choice/.test(text) && !/json/.test(item.attrs.type || '') && TAGS.some(tag => tag.test(text)); })) add('tracking_without_consent', page);

@@ -201,7 +201,7 @@ const FAULTS = [
   ['an exception with no reason', 'exception_invalid', '/thanks/', () => swap('.palate/audit-exceptions.json', 'Shown only after the form is sent.', 'ok'), false],
   ['an exception that never ends', 'exception_invalid', '/thanks/', () => swap('.palate/audit-exceptions.json', later(300), '2099-01-01'), false],
   ['an exception list that cannot be read', 'exception_invalid', null, () => write('.palate/audit-exceptions.json', '{'), false],
-  ['an exception for hiding the whole site', 'exception_refused', null, () => { write('dist/robots.txt', 'User-agent: *\nDisallow: /\n'); write('.palate/audit-exceptions.json', JSON.stringify({ exceptions: [{ check: 'hidden_from_search', page: 'site', reason: 'The client asked for it.', expires: later(30) }] })); }, false],
+  ['an exception for a private key', 'exception_refused', null, () => { write('.palate/audit-exceptions.json', JSON.stringify({ exceptions: [{ check: 'secret_published', page: 'site', reason: 'The client asked for it.', expires: later(30) }] })); }, false],
 
   // Rarer ways to break the same things.
   ['no home page', 'home_missing', null, () => fs.rmSync(at(HOME)), false],

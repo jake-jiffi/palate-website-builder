@@ -23,10 +23,12 @@ const KEYS = {
 };
 test('every kind of key is recognised, wherever it sits in a file, and never repeated', () => {
   for (const [name, keys] of Object.entries(KEYS)) for (const key of keys) for (const text of [key, `const k="${key}";`, `<p>${key}</p>`, `KEY=${key}\n`, `f(${key},1)`, `{"a":"${key}"}`, `/* ${key} */`]) {
-    const said = keyIn(text); assert.ok(said?.includes(name), `${name}: ${key.slice(0, 8)} in ${text.replace(key, '...')} gave ${said}`); assert.ok(!said.includes(key.slice(4, 14)));
+    const said = keyIn(text); assert.ok(said?.kind.includes(name), `${name}: ${key.slice(0, 8)} in ${text.replace(key, '...')} gave ${JSON.stringify(said)}`); assert.ok(!JSON.stringify(said).includes(key.slice(4, 14)));
+    assert.equal(said.level, /^(?:AIza|AKIA|sk_test_)/.test(key) || (name === 'Sanity' && !/sanity/i.test(text)) ? 'unsure' : 'private', `${name} ${key.slice(0, 8)}`);
   }
-  for (const kind of ['PRIVATE KEY', 'RSA PRIVATE KEY', 'EC PRIVATE KEY', 'OPENSSH PRIVATE KEY', 'ENCRYPTED PRIVATE KEY', 'PGP PRIVATE KEY BLOCK']) assert.match(keyIn(block(kind)), /server's key/, kind);
-  assert.match(keyIn(JSON.stringify({ private_key: block('PRIVATE KEY') })), /server's key/, 'inside a JSON file');
+  for (const kind of ['PRIVATE KEY', 'RSA PRIVATE KEY', 'EC PRIVATE KEY', 'OPENSSH PRIVATE KEY', 'ENCRYPTED PRIVATE KEY', 'PGP PRIVATE KEY BLOCK']) assert.deepEqual(keyIn(block(kind)), { kind: "a server's key", level: 'private' }, kind);
+  assert.equal(keyIn(JSON.stringify({ private_key: block('PRIVATE KEY') })).level, 'private', 'inside a JSON file');
+  assert.equal(keyIn(`createClient({projectId:"x",token:"${KEYS.Sanity[0]}"})`).level, 'private', 'a Sanity token beside its project'); assert.equal(keyIn(`aws_secret_access_key = ${some(40)}`).level, 'private', "Amazon's other half"); assert.equal(keyIn(`"a\\n${KEYS.Shopify[0]}"`).level, 'private', 'straight after a line break in a script');
 });
 test('what is meant to be public is left alone', () => {
   for (const [name, text] of Object.entries({
@@ -39,11 +41,20 @@ test('what is meant to be public is left alone', () => {
 const folder = (t, files) => { const root = fs.mkdtempSync(path.join(os.tmpdir(), 'palate-secret-')); t.after(() => fs.rmSync(root, { recursive: true, force: true })); for (const [name, text] of Object.entries(files)) { const file = path.join(root, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); } return root; };
 test('every file that would be published is read, whatever it is called', t => {
   const key = KEYS.Shopify[0], names = ['.env', 'notes', 'a.md', 'b.yaml', 'c.webmanifest', 'd.cjs', 'e.html', 'f/g.csv', '.well-known/x', 'h.js.map', 'i.toml', 'j.php'];
-  for (const name of names) { const found = privateIn(folder(t, { [name]: `K=${key}` })); assert.equal(found.length, 1, name); assert.ok(found[0].includes(name)); assert.ok(!found.join().includes(key.slice(6, 16))); }
+  for (const name of names) { const found = privateIn(folder(t, { [name]: `K=${key}` })); assert.equal(found.length, 1, name); assert.ok(found[0].detail.includes(name)); assert.ok(!JSON.stringify(found).includes(key.slice(6, 16))); }
   const big = privateIn(folder(t, { 'big.txt': `${'a b '.repeat(3_000_000)}${key} ${'c d '.repeat(100)}` })); assert.equal(big.length, 1, 'a very large file');
 });
+test('samples from a guide, and ordinary ids, are nobody\'s key', () => {
+  for (const text of ['re_upholstery_consultation', 'id="re_upholstery_consultations_and_more"', 'AK' + 'IA' + 'IOSFODNN7EXAMPLE', 'sk' + '_test_' + '4eC39HqLyjWDarjtT1zdp7dc', 'sk' + '_live_' + 'abc123def456', `https://hooks.slack.com/services/T00000000/B00000000/${'X'.repeat(24)}`, 'sk' + '_live_' + 'your_key_goes_in_here_ok', 'gh' + 'p_' + 'x'.repeat(36), 'task_live_streaming_event_schedule', 'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY']) assert.equal(keyIn(text), null, text.slice(0, 40));
+});
+test('a Google key is for a map if there is a map anywhere, and otherwise somebody is asked', t => {
+  const key = KEYS.Google[0], far = `var k="${key}";${'x=1;'.repeat(4000)}fetch("https://maps.googleapis.com/maps/api/js")`; assert.equal(keyIn(far), null, 'the loader puts them a long way apart');
+  assert.deepEqual(privateIn(folder(t, { 'index.html': `<div data-key="${key}"></div>`, 'app.js': 'load("https://maps.googleapis.com/maps/api/js")' })), []);
+  const [one, ...rest] = privateIn(folder(t, { 'app.js': `ask("${key}")` })); assert.deepEqual([one.level, rest.length], ['unsure', 0]); assert.match(one.say, /If it's for a map, it's meant to be there/); assert.ok(!one.say.includes(key.slice(6, 16)));
+});
 test('files that only ever hold private things stop it by name', t => {
-  for (const [name, text] of [['.env', 'ANYTHING=1'], ['.env.production', 'A=b'], ['x/.env.local', 'A=b'], ['server.pem', block('PRIVATE KEY')], ['server.key', block('RSA PRIVATE KEY')], ['server.key', Buffer.from([0x30, 0x82, 4, 0xa4, 2, 1, 0, 0, 0])], ['id_rsa', block('OPENSSH PRIVATE KEY')], ['cert.p12', Buffer.from([0x30, 0x82, 0, 1])], ['store.pfx', Buffer.from([0x30, 0x82, 0, 1])]]) assert.equal(privateIn(folder(t, { [name]: text })).length, 1, name);
+  for (const [name, text] of [['.env', 'ANYTHING=1'], ['.env.production', 'A=b'], ['x/.env.local', 'A=b'], ['prod.env', 'A=b'], ['server.pem', block('PRIVATE KEY')], ['server.key', block('RSA PRIVATE KEY')], ['server.key', Buffer.from([0x30, 0x82, 4, 0xa4, 2, 1, 0, 0, 0])], ['id_rsa', block('OPENSSH PRIVATE KEY')], ['cert.p12', Buffer.from([0x30, 0x82, 0, 1])], ['store.pfx', Buffer.from([0x30, 0x82, 0, 1])]]) { const found = privateIn(folder(t, { [name]: text })); assert.equal(found.length, 1, name); assert.equal(found[0].level, /env|p12|pfx/.test(name) ? 'settings' : 'private', name); }
+  assert.equal(privateIn(folder(t, { '.env': `K=${KEYS.Shopify[0]}` }))[0].level, 'private', 'a settings file with a key in it');
   for (const [name, text] of [['.env.example', 'API_KEY='], ['.env', '\n# nothing here\n'], ['chain.pem', block('CERTIFICATE')], ['public.pem', block('PUBLIC KEY')], ['talk.key', Buffer.from('PK\x03\x04 a Keynote file\0')], ['photo.jpg', Buffer.from([0xff, 0xd8, 0, 0, 1])]]) assert.deepEqual(privateIn(folder(t, { [name]: text })), [], name);
 });
 test('the list from gitleaks still reads as JavaScript, on the oldest Node this supports', () => {

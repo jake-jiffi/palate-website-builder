@@ -9,10 +9,13 @@ import { audit, say } from './index.mjs';
 import { readSite } from './site.mjs';
 import { WORDS } from './words.mjs';
 import { privateIn } from './secrets.mjs';
+import { couldnt } from '../guard.mjs';
 import { menuWords, isPlain } from '../drift/built.mjs';
 
 const ADDRESS = new Set(['address_unknown', 'address_mismatch', 'local_address']);
-const HARM = new Set(['hidden_from_search', 'home_missing', 'page_forwarded', 'crawler_exclusion_review', 'form_goes_nowhere', 'address_mismatch', 'local_address', 'secret_published']);
+const HARM = new Set(['hidden_from_search', 'home_missing', 'page_forwarded', 'crawler_exclusion_review', 'form_goes_nowhere', 'address_mismatch', 'local_address', 'secret_published', 'settings_published']);
+// Something wasn't read, which isn't the same as something being wrong.
+const UNREAD = new Set(['check_stopped', 'page_unread', 'facts_unread', 'host_settings_unread', 'redirects_unread']);
 const own = (project, name) => path.join(project, '.palate/runtime/live/audit', name);
 /** Made with a copy that already asked the audit before publishing, so it was held to it from the start. */
 export const heldToIt = project => fs.existsSync(own(project, 'publish.mjs'));
@@ -27,16 +30,17 @@ export async function judge(project, { asLive = false, address = null, details =
   let known = new Set(); const key = item => `${item.code}|${item.page || ''}`;
   if (held) try { known = new Set((await (await import(`${pathToFileURL(own(project, 'index.mjs')).href}?at=${Date.now()}`)).audit(project, { browse: false })).findings.map(key)); } catch { /* its own copy said nothing */ }
   const hides = item => item.code === 'index_exclusion_review' && item.page && !isPlain(item.page) && menu.has(item.page);
-  const findings = result.findings.filter(item => !cannot(item.code)), stops = findings.filter(item => HARM.has(item.code) || item.form || hides(item) || known.has(key(item)));
+  const unread = result.findings.filter(item => UNREAD.has(item.code)), findings = result.findings.filter(item => !cannot(item.code) && !UNREAD.has(item.code)), stops = findings.filter(item => HARM.has(item.code) || item.form || hides(item) || known.has(key(item)));
   const order = Object.keys(WORDS), rank = item => (WORDS[item.code]?.never ? 0 : 1000) + order.indexOf(item.code);
-  return { result, stops, newer: findings.filter(item => !stops.includes(item)).sort((a, b) => rank(a) - rank(b)), unsure: findings.length < result.findings.length };
+  return { result, stops, newer: findings.filter(item => !stops.includes(item)).sort((a, b) => rank(a) - rank(b)), unsure: findings.length + unread.length < result.findings.length, tell: [...unread.map(item => couldnt(`everything${item.page ? ` on ${item.page}` : ''}. ${WORDS[item.code].wrong}`.replace(/\.$/, ''), "Ask me to look into it once it's up.")), ...(result.tell || [])] };
 }
 
 /** Private keys and settings files in what goes online, asked on its own so that nothing else going wrong can hide one. */
 export function keysIn(project) {
   // What the host puts online: the pages, not the code a server keeps to itself.
   const client = path.join(project, 'dist/client'), roots = [fs.existsSync(client) ? client : path.join(project, 'dist'), path.join(project, '.vercel/output/static')];
-  return [...new Set(roots.flatMap(privateIn))].map(detail => ({ code: 'secret_published', page: null, detail }));
+  const all = new Map(roots.flatMap(privateIn).filter(item => item.level !== 'unsure').map(item => [item.detail, item]));
+  return [...all.values()].map(({ level, detail }) => ({ code: level === 'private' ? 'secret_published' : 'settings_published', page: null, detail }));
 }
 export const keyWords = items => `There's a private key or a settings file in the finished site (${[...new Set(items.map(item => item.detail))].slice(0, 4).join('; ')}). Anyone could use it. Take it out, and replace it with the service that issued it, because it can't be trusted now.`;
 
@@ -47,9 +51,10 @@ export async function auditFinished(project, options) {
   if (!stops.length && !newer.length && !unsure) return { ...result, newer };
   parts.push(stops.length ? listed(stops, result, 'This has to be fixed before the site goes live.') : 'Nothing here stops this site going live.');
   if (newer.length) parts.push(listed(newer, result, 'Palate checks for more than it did when this site was made. None of these stop it going live. Offer to fix them.'));
+  for (const line of result.tell || []) parts.push(`Tell the person: ${line}`);
   if (unsure) parts.push("Couldn't tell from this build whether search engines can find the site. Publishing checks that.");
-  for (const note of result.notes) parts.push(note);
-  return { ok: !stops.length, scope: 'audit', origin: result.origin, pages: result.pages, findings: stops, newer, excused: result.excused, notes: result.notes, output: parts.join('\n\n') };
+  for (const note of result.notes) if (!note.startsWith('Tell the person: ')) parts.push(note);
+  return { ok: !stops.length, scope: 'audit', origin: result.origin, pages: result.pages, findings: stops, newer, excused: result.excused, notes: result.notes, tell: result.tell, enquiries: result.enquiries, output: parts.join('\n\n') };
 }
 
 /** For the owner: one short paragraph. */

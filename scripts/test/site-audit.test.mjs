@@ -143,7 +143,7 @@ test('an exception covers one finding on one page, needs a reason, and ends', as
   assert.deepEqual(codes(await audit(project, { now })), ['dimensions_review']);
   save([good]); const excused = await audit(project, { now }); assert.equal(excused.ok, true, excused.output); assert.match(excused.output, /until 2027-01-31[\s\S]*sized in the stylesheet/);
   assert.equal((await audit(project, { now: Date.parse('2027-01-31T20:00:00Z') })).ok, true, 'it lasts through its last day'); assert.deepEqual(codes(await audit(project, { now: Date.parse('2027-02-01T00:00:00Z') })), ['dimensions_review', 'exception_expired']);
-  for (const [change, code] of [[{ page: '/about/' }, null], [{ page: 'site' }, null], [{ page: undefined }, 'exception_invalid'], [{ check: 'nonsense' }, 'exception_invalid'], [{ reason: '' }, 'exception_invalid'], [{ expires: '2027-13-45' }, 'exception_invalid'], [{ expires: '2029-01-01' }, 'exception_invalid'], [{ check: 'hidden_from_search' }, 'exception_refused']]) {
+  for (const [change, code] of [[{ page: '/about/' }, null], [{ page: 'site' }, null], [{ page: undefined }, 'exception_invalid'], [{ check: 'nonsense' }, 'exception_invalid'], [{ reason: '' }, 'exception_invalid'], [{ expires: '2027-13-45' }, 'exception_invalid'], [{ expires: '2029-01-01' }, 'exception_invalid'], [{ check: 'secret_published' }, 'exception_refused'], [{ check: 'hidden_from_search' }, null]]) {
     save([{ ...good, ...change }]); const found = codes(await audit(project, { now })); assert.ok(found.includes('dimensions_review'), JSON.stringify(change)); if (code) assert.ok(found.includes(code), JSON.stringify(change));
   }
   save([null]); assert.ok(codes(await audit(project, { now })).includes('exception_invalid'));
@@ -177,7 +177,13 @@ test('a release is refused when the live copy hides, names another address, or t
   await assert.rejects(release({ ...more, prices: { body: dist('index.html'), headers: { 'X-Robots-Tag': 'none' } } }), /\/prices asks not to be listed/); await release({ ...more, prices: { body: dist('index.html') } });
   await assert.rejects(release({}, { url: 'https://localhost/' }), /only opens on this computer/); await assert.rejects(release({}, { url: 'http://www.harbourdrainco.example/' }), /https/);
   await assert.rejects(release({}, { production: false }), /preview invites search engines in/); assert.equal((await release({ 'robots.txt': { body: 'User-agent: *\nDisallow: /\n' } }, { production: false })).production, false);
-  edit(project, 'dist/robots.txt', () => 'User-agent: *\nDisallow: /\n'); await assert.rejects(release({ 'robots.txt': { body: 'User-agent: *\nAllow: /\n' } }), /isn't ready to go live[\s\S]*stay away/);
+  // Every one of those has a way past, in the owner's words. A site that isn't there doesn't: there is nothing to record.
+  const hidden = { 'robots.txt': { body: 'User-agent: *\nDisallow: /\n' } }, anyway = 'They only want it found by its address';
+  await assert.rejects(release(hidden), /theirs to choose[\s\S]*"anyway"/); await assert.rejects(release(hidden, { anyway: 'yes' }), /stay away/, 'a yes is not a reason');
+  const chosen = await release(hidden, { anyway }); assert.equal(chosen.anyway, anyway); assert.equal(chosen.url, `${at}/`); assert.match(chosen.tell.join(' '), /as you asked.*stay away/);
+  assert.equal((await release({ 'robots.txt': { status: 404 } }, { anyway })).anyway, anyway); await assert.rejects(probeRelease({ url: `${at}/`, host: 'x', anyway }, project, async () => { throw new Error('ENOTFOUND'); }), /did not answer/);
+  edit(project, 'dist/robots.txt', () => 'User-agent: *\nDisallow: /\n'); await assert.rejects(release({ 'robots.txt': { body: 'User-agent: *\nAllow: /\n' } }), /isn't ready to go live[\s\S]*stay away/); assert.equal((await release({}, { anyway })).anyway, anyway);
+  fs.writeFileSync(path.join(project, 'dist/app.js'), `k="${['shp', 'at_', '9f3a71c04be85d26'.repeat(2)].join('')}"`); await assert.rejects(release({}, { anyway }), error => /private key/.test(error.message) && !/anyway/.test(error.message) && !error.message.includes('9f3a71c0'));
 });
 test('a site waiting for its domain, a sign-in preview and a bare address are each recorded for what they are', async t => {
   const project = finished(t), at = 'https://www.harbourdrainco.example', files = name => fs.readFileSync(path.join(project, 'dist', name), 'utf8');
@@ -204,6 +210,8 @@ test('a button is called what it says', async t => {
     ['an arrow and a line break', link('Book a<br>visit <span aria-hidden="true">→</span>', 'Book a visit'), false],
     ['the same words twice, for an effect', link('<span aria-hidden="true">Book</span><span aria-hidden="true"> Book</span>', 'Book'), false],
     ['a plus sign', link('+', 'One more'), false],
+    ['an ampersand said aloud', link('Chairs &amp; sofas', 'Chairs and sofas'), false],
+    ['an accent typed two ways', link('Cafe\u0301 hours', 'Caf\u00e9 hours'), false],
   ];
   for (const [name, change, wrong] of cases) { const project = finished(t); change(project); assert.equal(codes(await audit(project)).includes('name_differs'), wrong, name); }
 });
@@ -235,6 +243,8 @@ test('the first thing to press on the home page is the way to get in touch', asy
   assert.equal(await says(to('history', lines, '<a href="/history/">Our story</a>')), true, 'a page about something else that happens to have a phone number');
   assert.equal(await says(to('contact', '<iframe title="Map" src="https://www.google.com/maps/embed?pb=1"></iframe>', '<a href="/contact/">Contact us</a>')), true, 'a map is not a way to get in touch');
   assert.equal(await says(shop('<button aria-controls="ask">Ask us</button>', { extra: `<dialog id="ask">${form}</dialog>` })), false, 'a button that opens the form');
+  assert.equal(await says(shop('<button>Get started</button>', { extra: `<dialog>${form}</dialog>` })), false, 'whatever the button is called, when a form is what opens');
+  assert.equal(await says(to('contact', '<p>Ring 02 5550 0142, any day.</p>', '<a href="/contact/">Contact us</a>')), false, 'a phone number in plain words');
   assert.equal(await says(shop('<button class="play">Play the tune</button><a href="/story/">Our story</a>')), true, 'a button that does something else');
   const boxed = '<style>.b{display:inline-block;padding:1rem;background:#123}</style>';
   assert.equal(await says(shop(`${boxed}<p><a href="/story/">New: we have moved</a></p><a class="b" href="/enquire/">Book a visit</a>`)), false, 'a line of news above the button');
