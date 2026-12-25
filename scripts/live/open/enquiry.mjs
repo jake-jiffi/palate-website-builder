@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { atomicJson, confined, fail } from '../project.mjs';
 import { readPage, readSite, isLocal } from '../audit/site.mjs';
-import { boxesOf, enquiries, formsOf, liveAt, pressedOn, stamp, testsIn, toTheOwner, NOBODY, RECORD } from '../audit/enquiries.mjs';
+import { boxesOf, enquiries, formsOf, liveAt, pressedOn, sendsBy, stamp, testsIn, toTheOwner, NOBODY, RECORD } from '../audit/enquiries.mjs';
 import { pressForms } from '../audit/forms.mjs';
 import { fillAndSend, listen, outcome } from './fill.mjs';
 import { press, startBrowser } from '../audit/press.mjs';
@@ -28,7 +28,7 @@ export async function reaching(project, { press = true } = {}) {
   const sent = formsOf(site), own = sent.some(form => form.to === ADDRESS) && Boolean(settings(project)); if (!sent.length) return { answer: 'no form', say: '', to, forms: 0, own };
   let found = enquiries(site);
   // Something that sends the form has changed. Press its button once, and remember what came of it.
-  if (press && found.press?.length) { const pressed = await pressForms(site, found.press), came = pressedOn(site, pressed.came), open = readOpen(project); if (pressed.silent) found = enquiries(site, { silent: true, pressed: came }); if (Object.keys(came).length) { saveOpen(project, { ...open, pressed: Object.fromEntries([...Object.entries(open.pressed || {}), ...Object.entries(came)].slice(-40)) }); found = enquiries(site, { silent: pressed.silent }); } }
+  if (press && found.press?.length) { const here = new Set(sent.map(one => sendsBy(site, one))), pressed = await pressForms(site, found.press), came = pressedOn(site, pressed.came), open = readOpen(project); if (pressed.silent) found = enquiries(site, { silent: true, pressed: came }); if (Object.keys(came).length) { saveOpen(project, { ...open, pressed: { ...Object.fromEntries(Object.entries(open.pressed || {}).filter(([by]) => here.has(by))), ...came } }); found = enquiries(site, { silent: pressed.silent }); } }
   if (found.answer === 'yes') return { answer: 'yes', say: '', to: found.test.to || to, seenAt: found.test.at, forms: sent.length, own };
   // A form an older site sends somewhere else may have worked for years. All that's known is that nobody has checked.
   const say = found.why === 'nowhere' && own ? NOBODY : found.why === 'nowhere' && /nothing in this project answers/.test(found.say) ? found.say : found.say || (own ? NOBODY : UNCHECKED);

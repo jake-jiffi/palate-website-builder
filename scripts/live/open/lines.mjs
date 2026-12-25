@@ -142,12 +142,17 @@ function wording(raw, start, items, link) {
 const kept = ({ id, file, raw, over, above, below, count, says, becomes, apart, twin }) => ({ id, file, raw, over, above, below, count, says, becomes, ...(apart && { apart }), ...(twin && { twin }) });
 /** Is this that line, with nothing about it changed? Two that can't be told apart are neither of them. */
 const same = (entry, line) => !line.twin && !entry.twin && entry.file === line.file && entry.raw === line.raw && entry.count === line.count && Boolean(entry.apart) === Boolean(line.apart) && around(entry) === around(line);
+/**
+ * Is this the line they said no to? A no only ever leaves a line alone, so it can last through an edit beside it:
+ * the same words under the same headings, with one side as it was. Two that fit, and it's asked about again.
+ */
+const refused = (entry, line, lines) => { const fits = one => entry.file === one.file && entry.raw === one.raw && Boolean(entry.apart) === Boolean(one.apart) && JSON.stringify(entry.over) === JSON.stringify(one.over) && (entry.above === one.above || entry.below === one.below); return fits(line) && lines.filter(fits).length === 1; };
 const only = (entry, lines) => { const found = lines.filter(line => same(entry, line)); return found.length === 1 ? found[0] : null; };
 /**
  * The ones nobody has answered for. A quote needs no answer. On a page written since the fact changed, an old
  * time or price is that page's own business, unless it's a line already being asked about that has moved there.
  */
-const waiting = (lines, { asked, leave }) => lines.filter(line => !line.apart && !leave.some(entry => same(entry, line)) && (!line.fresh || asked.some(entry => !entry.apart && entry.raw === line.raw)));
+const waiting = (lines, { asked, leave }) => lines.filter(line => !line.apart && !leave.some(entry => refused(entry, line, lines)) && (!line.fresh || asked.some(entry => !entry.apart && entry.raw === line.raw)));
 async function look(project) { const site = await readRecord(project).catch(() => null); return staleLines(project, site); }
 export async function unanswered(project) { try { const ledger = readLedger(project); return ledger.was.length ? waiting(await look(project), ledger) : []; } catch { return []; } }
 
@@ -176,7 +181,7 @@ function change(project, lines) {
 }
 /** After a fact has changed in the record: every typed line that says the old one becomes one question. */
 export async function settle(project) {
-  const lines = await look(project), ledger = readLedger(project), ask = waiting(lines, ledger), apart = lines.filter(line => line.apart && !line.fresh && !ledger.leave.some(entry => same(entry, line))), told = question(project, ask, apart);
+  const lines = await look(project), ledger = readLedger(project), ask = waiting(lines, ledger), apart = lines.filter(line => line.apart && !line.fresh && !ledger.leave.some(entry => refused(entry, line, lines))), told = question(project, ask, apart);
   // What's left alone is said once, so it isn't brought up at every change from then on.
   saveLedger(project, { ...ledger, asked: [...ask, ...apart].map(kept), leave: [...ledger.leave, ...apart.filter(line => !line.twin).map(kept)] }); return told;
 }
@@ -199,7 +204,7 @@ export async function answer(project, input) {
   if (strange) fail(`The last question had no line with the id "${strange}". ${asked.length ? `It had: ${asked.map(entry => `${entry.id} "${entry.says}"`).join('; ')}` : 'Nothing is waiting for an answer.'}`); if (!wanted && input.lines === undefined && !leave.length) fail('Say which lines: {"lines":"all"} or {"lines":["<id>"]}, and "leave":["<id>"] for any that stay.');
   // One left alone as a quote can be changed too, when the owner names it.
   const now = await look(project), found = entry => only(entry, now), yes = asked.filter(entry => !entry.twin && !leave.includes(entry.id) && (wanted ? wanted.includes(entry.id) : !entry.apart)), no = asked.filter(entry => leave.includes(entry.id) && !entry.twin), ready = yes.filter(entry => entry.becomes), good = ready.filter(entry => found(entry)?.becomes === entry.becomes), stay = no.filter(found), lost = [...ready.filter(entry => !good.includes(entry)), ...no.filter(entry => !stay.includes(entry))];
-  const finish = around_(project), unsaid = yes.length - ready.length, stays = [...ledger.leave.filter(entry => !good.some(line => line.id === entry.id)), ...stay], stood = stays.map(entry => [entry, found(entry)]), done = change(project, good.map(found)), after = await look(project);
+  const finish = around_(project), unsaid = yes.length - ready.length, stays = [...ledger.leave.filter(entry => !good.some(line => line.id === entry.id)), ...stay], stood = stays.map(entry => [entry, now.find(line => refused(entry, line, now))]), done = change(project, good.map(found)), after = await look(project);
   // A line that stays is known by what's round it, and that may be what has just changed.
   const still = stood.map(([entry, line]) => { const place = line && after.find(one => one.file === line.file && one.start === done.moved(line.file, line.start)); return place ? kept(place) : entry; }), next = { ...readLedger(project), leave: still }, rest = waiting(after, next), again = question(project, rest, []); saveLedger(project, { ...next, asked: rest.map(kept) });
   const built = done.files.length ? finish() : null;

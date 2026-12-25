@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { execute } from '../live/cli.mjs';
 import { audit } from '../live/audit/index.mjs';
 import { readSite } from '../live/audit/site.mjs';
-import { formsOf, stamp, toTheOwner } from '../live/audit/enquiries.mjs';
+import { formsOf, sendsBy, stamp, toTheOwner } from '../live/audit/enquiries.mjs';
 import { arrived, reaching, sendTest, setInbox, saveOpen, readOpen } from '../live/open/enquiry.mjs';
 import { findBrowser } from '../live/motion/browser.mjs';
 import { finished, room, edit, read, write } from './lib/keep-site.mjs';
@@ -88,6 +88,12 @@ test('a form on many pages is one proof, and a new colour everywhere doesn\'t cl
   const body = form() + SENDER, routes = ['/', ...Array.from({ length: 8 }, (_, n) => `/p${n}/`)], paint = (project, style) => { for (const route of routes) write(project, `dist${route}index.html`, html(`<style>.${route.replace(/\W/g, 'x')} { color: red }</style>${style}${body}`)); }, project = await site(t); paint(project, ''); state(project, { profile: { ...JSON.parse(read(project, 'palate.project.json')).profile, platform: 'none' } }); release(project, LIVE); await prove(project);
   let began = Date.now(); assert.equal((await reaching(project)).answer, 'yes'); assert.ok(Date.now() - began < 1500, 'nothing has changed, so nothing is pressed'); await execute({ command: 'open', project }); const before = read(project, 'GUIDE.md'); assert.match(before, /You're open/);
   paint(project, '<style>form { color: blue }</style>'); await execute({ command: 'keep', event: 'edit', project }); assert.equal(read(project, 'GUIDE.md'), before, 'an edit doesn\'t take the page down before anybody has pressed'); began = Date.now(); assert.equal((await reaching(project)).answer, 'yes'); assert.ok(Date.now() - began < 45_000, `${Date.now() - began}ms`);
+});
+test('what was pressed is remembered for every page there is, however many', { skip: !findBrowser() && 'no browser on this computer' }, async t => {
+  const body = form() + SENDER, routes = Array.from({ length: 45 }, (_, n) => (n ? `/p${n}/` : '/')), draw = (project, more) => { for (const [n, route] of routes.entries()) write(project, `dist${route}index.html`, html(`${'<i></i>'.repeat(n)}${more}${body}`)); }, project = await site(t); draw(project, ''); release(project, LIVE); await prove(project); assert.equal((await reaching(project)).answer, 'yes');
+  draw(project, '<div data-hours-day="2026-12-31"><dt>Thursday</dt><dd>closed</dd></div>'); const began = Date.now(); assert.equal((await reaching(project)).answer, 'yes'); assert.ok(Date.now() - began < 3000, 'a one-off day in the hours is no reason to press anything');
+  draw(project, '<p>New.</p>'); const now = await readSite(project), all = formsOf(now).map(one => sendsBy(now, one)); assert.equal(new Set(all).size, 45); saveOpen(project, { ...readOpen(project), pressed: { ...Object.fromEntries(all.slice(1).map(by => [by, ''])), 'a page long gone': '' } });
+  assert.equal((await reaching(project)).answer, 'yes', 'one left to press'); const kept = readOpen(project).pressed; assert.deepEqual(Object.keys(kept).sort(), [...all].sort(), 'every page there is, and no other');
 });
 test('a form that can never send is something to fix, not something to test', async t => {
   const project = await site(t, { '/': form().replace('name="phone or email"', 'name="reach"') }); release(project, LIVE); const { findings, enquiries } = await audit(project, { browse: false }); assert.equal(enquiries, 'no'); assert.ok(findings.some(item => item.code === 'form_goes_nowhere' && /no box for an email address or a phone number/.test(item.detail)));

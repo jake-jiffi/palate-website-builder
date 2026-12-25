@@ -47,9 +47,9 @@ const boxes = form => [...walk(form)].filter(item => ['input', 'textarea', 'sele
 /** A form's boxes, as whoever receives it sees them. Its words can change and it's the same form. */
 export const boxesOf = form => print([...new Set(boxes(form).map(({ tag, attrs }) => JSON.stringify([tag, (attrs.type || '').toLowerCase(), attrs.name, 'required' in attrs, 'disabled' in attrs, attrs.pattern || '', attrs.minlength || '', attrs.maxlength || '', attrs.type === 'hidden' ? attrs.value || '' : ''])))].sort().concat((form.attrs.method || '').toLowerCase(), 'data-enquiry' in form.attrs ? 'ours' : ''));
 const WORDED = /^(?:data-sent|data-other|data-hours[\w-]*|placeholder|title|aria-label|alt|href|src|srcset|content|datetime)$/, tagOf = node => [node.tag, Object.entries(node.attrs).filter(([name]) => !WORDED.test(name)).sort()];
-/** Everything that decides whether a person can press its button and send it: what the page is made of, since anything on it can sit in the way, and its scripts and styles. Words can change. */
+/** Everything that decides whether a person can press its button and send it: what the page is made of, since anything on it can sit in the way, and its scripts and styles. Words can change, and so can the days that differ in a list of hours. */
 export function sendsBy(site, { page, form }) {
-  const file = href => (href && !/^(?:https?:)?\/\//.test(href) ? site.text(href.split(/[?#]/)[0]) : null) ?? href ?? '', made = page.elements.filter(node => !['option', 'script', 'style', 'meta', 'link', 'title'].includes(node.tag)).map(tagOf);
+  const file = href => (href && !/^(?:https?:)?\/\//.test(href) ? site.text(href.split(/[?#]/)[0]) : null) ?? href ?? '', passing = node => { for (let up = node; up; up = up.parent) if (up.attrs && 'data-hours-day' in up.attrs) return true; return false; }, made = page.elements.filter(node => !['option', 'script', 'style', 'meta', 'link', 'title'].includes(node.tag) && !passing(node)).map(tagOf);
   return print([page.of('form').indexOf(form), made, page.of('script').filter(node => !/json/.test(node.attrs.type || '')).map(node => (node.attrs.src ? file(node.attrs.src) : node.raw || '')), page.rel('stylesheet').map(node => file(node.attrs.href)), page.of('style').map(node => node.raw || '')]);
 }
 /** A form with a sender of its own depends on the page's scripts as well. */
