@@ -23,6 +23,8 @@ const PLACE_WORDS = set('about contact visit find how when where in or a the det
 const REACH = set('ring call phone telephone tel email mobile');
 const SOMEBODY = /quot|testimon|(?<![Pp])review|feedback|prais|endors|(?:customers?|clients?|people)[-_ ]?(?:say|said|words|stor)/i;
 const LABELS = /^(?:title|heading|label|name|aria-label|kicker|eyebrow|who|where|place|item|service)$/i;
+/** A component can take a name under any word. These are never one. */
+const TECHNICAL = /^(?:class|class:list|id|style|slot|href|src|srcset|sizes|type|image|sent|on\w+|data-[\w-]+|(?:is|set|client|transition|define):[\w-]+)$/i, NAMES = /\.(?:name|title|label|heading|business|place|who)\b/;
 const INLINE = set('a abbr b bdi cite code data dfn em i mark q s small span strong sub sup time u var');
 const VOIDED = /^(?:Image|Picture|Icon|Svg|Fragment|SEO|Head|Fonts?)$|Icon$/;
 const wordsIn = said => said.replaceAll(NONE, '').toLowerCase().match(/[\p{L}\p{N}$£€%\u0003\u0004]+(?:['’][\p{L}]+)*/gu) || [];
@@ -69,7 +71,7 @@ function page(file, text, doc) {
   return [...blocks, ...parts].sort((a, b) => a.start - b.start);
 }
 const holding = (doc, from, to) => doc.elements.filter(item => item.openEnd <= from && item.end >= to), level = (doc, block) => Number(holding(doc, block.start, block.end).map(item => /^h([1-6])$/.exec(item.name)?.[1]).filter(Boolean).at(-1) || 0);
-const texts = element => element.attributes.filter(item => LABELS.test(item.name)).map(item => (item.kind === 'text' ? item.value : CODE));
+const texts = element => element.attributes.filter(item => LABELS.test(item.name) || (/^[A-Z]/.test(element.name) && !TECHNICAL.test(item.name) && (item.kind === 'text' ? /^\s*\p{Lu}|\S\s+\S/u.test(item.value) : NAMES.test(item.value)))).map(item => (item.kind === 'text' ? item.value : CODE));
 
 /**
  * Every passage in a file: `{ start, text, words, said, quoted(from, to), stands }`. `words` is the text without its

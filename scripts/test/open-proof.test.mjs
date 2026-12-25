@@ -9,6 +9,7 @@ import { audit } from '../live/audit/index.mjs';
 import { readSite } from '../live/audit/site.mjs';
 import { formsOf, stamp } from '../live/audit/enquiries.mjs';
 import { arrived, reaching, sendTest, setInbox, saveOpen, readOpen } from '../live/open/enquiry.mjs';
+import { findBrowser } from '../live/motion/browser.mjs';
 import { finished, room, edit, read, write } from './lib/keep-site.mjs';
 
 const LIVE = 'https://wattlestreet.example', UP = 'https://wattle.vercel.app', INBOX = 'nell@wattlestreet.example', AT = '2026-12-20T02:00:00.000Z';
@@ -52,6 +53,12 @@ for (const [name, [how, then, why]] of Object.entries(ENDS)) test(`the proof end
 test('a form that can never send is something to fix, not something to test', async t => {
   const project = await site(t, { '/': form().replace('name="phone or email"', 'name="reach"') }); release(project, LIVE); const { findings, enquiries } = await audit(project, { browse: false }); assert.equal(enquiries, 'no'); assert.ok(findings.some(item => item.code === 'form_goes_nowhere' && /no box for an email address or a phone number/.test(item.detail)));
 });
+test('however a form is sent, the audit and the owner\'s page read the same proof', { skip: !findBrowser() && 'no browser on this computer' }, async t => {
+  const own = `<script>document.forms[0].addEventListener('submit', async event => { event.preventDefault(); await fetch('/api/enquiry', { method: 'POST', body: new FormData(event.target) }); event.target.reset(); })</script>`;
+  for (const [name, body, host] of [['collected by the host', form('', 'method="post" data-netlify="true" name="ask"'), 'netlify'], ['collected by the host, with a thank-you page', form('', 'method="post" netlify action="/thanks/"'), 'netlify'], ['sent by the page\'s own script', form('', '') + own, 'vercel'], ['ours', form() + own, 'vercel']]) {
+    const project = await site(t, { '/': body, '/thanks/': '<p>Thanks</p>' }); release(project, LIVE, { host }); await prove(project, { host }); assert.deepEqual([(await reaching(project)).answer, (await audit(project)).enquiries], ['yes', 'yes'], name);
+  }
+});
 test('each form needs its own proof, and a sign-up to a newsletter isn\'t an enquiry', async t => {
   const project = await site(t, { '/': form(), '/classes/': `${form('<input name="class" required>')}<form action="https://news.example/join" method="post"><input type="email" name="email"></form>` }); release(project, LIVE); await prove(project);
   const now = await reaching(project); assert.equal(now.answer, 'not proven'); assert.match(now.say, /Nobody has seen an enquiry arrive from the form on \/classes\/ yet/); await prove(project, { on: 1 }); assert.deepEqual(await both(project), ['yes', 'yes']);
@@ -62,17 +69,17 @@ test('a form that only its script can send is never left out beside one that wor
 
 /** A browser that isn't one: it hands back the live page and says what the form said. */
 const browserFor = (live, { said = { sent: true, text: '' }, lands = null, log = [] } = {}) => async () => ({ close() {}, newPage: async () => { let at = ''; return { goto: async url => { at = url; log.push(url); }, close() {}, run: async (work, ...given) => { const text = String(work); if (/outside\.open|fetch\(location/.test(text)) return { html: live(new URL(at).pathname), origin: lands || new URL(at).origin }; if (/dataset\.result/.test(text)) return said; log.push(given[1].words); return {}; } }; } });
-const wordIn = log => /The word is ([A-Z ]+)\./.exec(log.findLast(line => /The word is/.test(line)))[1];
+const wordIn = log => /The words are ([A-Z ]+)\./.exec(log.findLast(line => /The words are/.test(line)))[1];
 test('one test goes through one form, and never to another company unasked', async t => {
   const news = '<form action="https://news.example/join" method="post"><input type="email" name="email"></form>', project = await site(t, { '/': news + form() }), log = []; release(project, LIVE);
-  const sent = await sendTest(project, { agreed: 'yes' }, { browse: browserFor(() => read(project, 'dist/index.html'), { log }), patience: 4 }); assert.equal(sent.ok, true); assert.equal(log.filter(line => /The word is/.test(line)).length, 1); assert.deepEqual(readOpen(project).enquiries.map(one => one.form), ['/api/enquiry']);
+  const sent = await sendTest(project, { agreed: 'yes' }, { browse: browserFor(() => read(project, 'dist/index.html'), { log }), patience: 4 }); assert.equal(sent.ok, true); assert.equal(log.filter(line => /The words are/.test(line)).length, 1); assert.deepEqual(readOpen(project).enquiries.map(one => one.form), ['/api/enquiry']);
   const only = await site(t, { '/': '<form action="https://forms.example/f/abc123" method="post"><input type="email" name="email"><textarea name="message"></textarea></form>' }), more = []; release(only, LIVE);
   const asks = await sendTest(only, { agreed: 'yes' }, { browse: browserFor(() => read(only, 'dist/index.html'), { log: more }), patience: 4 }); assert.equal(asks.ok, false); assert.match(asks.say[0], /sends to forms\.example, another company.*Can I send one test/); assert.equal(more.length, 0, 'nothing was even opened');
   assert.equal((await sendTest(only, { agreed: 'yes, to them', form: 'https://forms.example/f/abc123' }, { browse: browserFor(() => read(only, 'dist/index.html'), { log: more }), patience: 4 })).ok, true); assert.equal(more.length, 2);
 });
 test('a test proves the page that is live, not the one here', async t => {
   const project = await site(t), log = []; release(project, LIVE); const old = html(form('<input name="old">')), stale = await sendTest(project, { agreed: 'yes' }, { browse: browserFor(() => old, { log }), patience: 4 });
-  assert.equal(stale.ok, false); assert.match(stale.say.join(' '), /isn't the one here/); assert.equal(log.filter(line => /The word is/.test(line)).length, 0, 'nothing was sent'); assert.equal(readOpen(project).enquiries, undefined);
+  assert.equal(stale.ok, false); assert.match(stale.say.join(' '), /isn't the one here/); assert.equal(log.filter(line => /The words are/.test(line)).length, 0, 'nothing was sent'); assert.equal(readOpen(project).enquiries, undefined);
   const away = await sendTest(project, { agreed: 'yes' }, { browse: browserFor(() => read(project, 'dist/index.html'), { lands: 'https://parked.example', log }), patience: 4 }); assert.equal(away.ok, false); assert.match(away.say.join(' '), /parked\.example/);
   const quiet = await sendTest(project, { agreed: 'yes' }, { browse: browserFor(() => read(project, 'dist/index.html'), { said: null, log }), patience: 4 }); assert.equal(quiet.ok, true); assert.match(quiet.say[0], /didn't say whether it went/);
 });
@@ -82,7 +89,7 @@ test('a test at a preview is worth having, and never counts for the live site', 
 });
 test('the word can\'t be guessed', async t => {
   const project = await site(t), log = []; release(project, LIVE); const open = { browse: browserFor(() => read(project, 'dist/index.html'), { log }), patience: 4 }; await sendTest(project, { agreed: 'yes' }, open); const word = wordIn(log); assert.match(word, /^[A-Z]+ [A-Z]+$/); assert.ok(!read(project, '.palate/open.json').includes(word));
-  for (let n = 0; n < 4; n++) assert.match((await arrived(project, { word: 'ANCHOR BANJO' })).say[0], /isn't the word/); assert.match((await arrived(project, { word: 'ANCHOR BANJO' })).say[0], /That's five/); assert.equal((await arrived(project, { word })).ok, false, 'and now the right one is no use either');
+  for (let n = 0; n < 4; n++) assert.match((await arrived(project, { word: 'ANCHOR BANJO' })).say[0], /aren't the words/); assert.match((await arrived(project, { word: 'ANCHOR BANJO' })).say[0], /That's five/); assert.equal((await arrived(project, { word })).ok, false, 'and now the right one is no use either');
   await sendTest(project, { agreed: 'yes' }, open); assert.equal((await arrived(project, { word: ` ${wordIn(log).toLowerCase().replace(' ', '  ')}. ` })).ok, true); assert.equal((await reaching(project)).answer, 'yes');
 });
 test('changing the inbox keeps the owner\'s own sender, and a borrowed one is never called theirs', async t => {

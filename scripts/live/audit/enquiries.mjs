@@ -38,8 +38,8 @@ function answers(site, to) {
   const toml = [...read(path.join(project, 'netlify.toml')).matchAll(/^\s*from\s*=\s*"([^"]+)"/gm)].map(match => match[1]);
   return [...rules, ...listed, ...toml].some(rule => covers(rule, address));
 }
-/** Netlify collects these by itself, and no other host does. */
-const elsewhere = site => /vercel|cloudflare|pages\.dev/i.test(`${site.state?.release?.host || ''} ${site.state?.release?.url || ''}`) || (site.onVercel && !fs.existsSync(path.join(site.project, 'netlify.toml')));
+/** Netlify collects these by itself, and no other host does. Where the site was released settles it. */
+const elsewhere = site => { const said = `${site.state?.release?.host || ''} ${site.state?.release?.url || ''}`; return !/netlify/i.test(said) && (/vercel|cloudflare|pages\.dev/i.test(said) || (site.onVercel && !fs.existsSync(path.join(site.project, 'netlify.toml')))); };
 
 const print = value => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex').slice(0, 24), json = file => { try { return JSON.parse(read(file)); } catch { return null; } };
 const boxes = form => [...walk(form)].filter(item => ['input', 'textarea', 'select'].includes(item.tag) && item.attrs.name);
@@ -47,20 +47,23 @@ const boxes = form => [...walk(form)].filter(item => ['input', 'textarea', 'sele
 export const boxesOf = form => print([...new Set(boxes(form).map(({ tag, attrs }) => JSON.stringify([tag, (attrs.type || '').toLowerCase(), attrs.name, 'required' in attrs, 'disabled' in attrs, attrs.pattern || '', attrs.minlength || '', attrs.maxlength || '', attrs.type === 'hidden' ? attrs.value || '' : ''])))].sort().concat((form.attrs.method || '').toLowerCase(), 'data-enquiry' in form.attrs ? 'ours' : ''));
 /** A form with a sender of its own depends on the page's scripts as well. */
 const sender = ({ page, form }) => ('data-enquiry' in form.attrs ? '' : print(page.of('script').filter(item => !/json/.test(item.attrs.type || '')).map(item => item.attrs.src || item.raw || '')));
-const formKey = ({ form, to }) => (form && !form.attrs.action && to !== 'netlify' ? 'script' : to);
+/** Where a form says it goes: an address, 'netlify' for one the host collects, or 'script' when only the page's script knows. */
+const goesTo = (page, form) => ('netlify' in form.attrs || 'data-netlify' in form.attrs ? 'netlify' : !form.attrs.action ? 'script' : /^(?:https?:|mailto:)/i.test(form.attrs.action) ? form.attrs.action : new URL(form.attrs.action, `https://x.invalid${page.address}`).pathname);
+// Always read off the form itself. Trying it out can find another address, and the proof has to have one name.
+const formKey = ({ page, form, to }) => (form ? goesTo(page, form) : to);
 /** Everything about a form that its proof rests on. */
 export function stamp(site, item) { const file = name => path.join(site.project, name); return { form: formKey(item), page: item.page.address, boxes: item.form ? boxesOf(item.form) : '', sender: item.form ? sender(item) : '', inbox: print(json(file('enquiries.json')) || ''), receiver: print(BEHIND.map(name => read(file(name)))) }; }
 const personal = form => [...walk(form)].some(item => item.tag === 'textarea' || (item.tag === 'input' && /^(?:email|tel)$/i.test(item.attrs.type || '')));
 /** Where the finished pages' forms go, by reading them: [{ page, form, to }]. `to` is 'script' when only the page's script knows. */
 export function formsOf(site) {
-  return site.pages.filter(page => !page.lost).sort((a, b) => a.address.length - b.address.length).flatMap(page => page.of('form').filter(form => form.attrs.role !== 'search' && (form.attrs.action ? !/^get$/i.test(form.attrs.method || 'get') : personal(form))).map(form => ({ page, form, to: !form.attrs.action ? 'script' : /^(?:https?:|mailto:)/i.test(form.attrs.action) ? form.attrs.action : new URL(form.attrs.action, `https://x.invalid${page.address}`).pathname })));
+  return site.pages.filter(page => !page.lost).sort((a, b) => a.address.length - b.address.length).flatMap(page => page.of('form').filter(form => form.attrs.role !== 'search' && (form.attrs.action ? !/^get$/i.test(form.attrs.method || 'get') : personal(form))).map(form => ({ page, form, to: goesTo(page, form) })));
 }
 /** Only an email address to leave, and it goes to another company: a newsletter, not a message to the owner. */
 const signUp = ({ form, to }) => Boolean(form) && to !== RECEIVER && !boxes(form).some(item => item.tag === 'textarea' || /^(?:tel)$/i.test(item.attrs.type || '') || /message|enquir|inquir|phone|mobile/i.test(item.attrs.name));
 /** The forms people write to the owner with, each kind once. */
 export function toTheOwner(site, sent = []) {
   const all = [...sent, ...formsOf(site).filter(item => !sent.some(one => one.form === item.form))], kinds = new Map(); for (const item of all.some(one => !signUp(one)) ? all.filter(one => !signUp(one)) : all) { const { form, boxes, sender } = stamp(site, item), key = JSON.stringify([form, boxes, sender]); if (!kinds.has(key)) kinds.set(key, item); }
-  return [...kinds.values()];
+  return [...kinds.values()].sort((a, b) => a.page.address.length - b.page.address.length);
 }
 const origin = url => { try { return new URL(url).origin; } catch { return ''; } }, hostName = url => { try { return new URL(url).host; } catch { return url; } }, hostKey = text => /vercel|netlify|cloudflare/i.exec(text || '')?.[0].toLowerCase() || String(text || '').trim().toLowerCase();
 /** The site customers open: { address, host }, or null while there isn't one. A preview isn't it. */

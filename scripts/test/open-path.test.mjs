@@ -12,7 +12,7 @@ import { finished, build, link, read, write, edit } from './lib/keep-site.mjs';
 
 const INBOX = 'nell@wattlestreet.example', root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'palate-open-')); let turn = 0, project, inbox, host;
 const run = (command, action, input) => { const args = { command, action, project }; if (input) { args.input = path.join(root, `in-${turn++}.json`); fs.writeFileSync(args.input, JSON.stringify(input)); } return execute(args); };
-const UP = 'https://wattle.vercel.app', LIVE = 'https://wattlestreet.example', wordIn = mail => /The word is ([A-Z]+ [A-Z]+)\./.exec(mail.text)[1];
+const UP = 'https://wattle.vercel.app', LIVE = 'https://wattlestreet.example', wordIn = mail => /The words are ([A-Z]+ [A-Z]+)\./.exec(mail.text)[1];
 /** Publishes to a stand-in on this computer, which the test opens in place of the live address. */
 const publish = async (env = {}, at = project) => { await host?.close(); host = await standInHost(at, { env }); process.env.PALATE_STAND_IN = host.origin; }, KEY = { RESEND_API_KEY: 're_stand_in' };
 const state = change => { const file = path.join(project, 'palate.project.json'); fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...change })); };

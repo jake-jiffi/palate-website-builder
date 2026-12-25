@@ -70,7 +70,7 @@ export async function sendTest(project, input, { browse = openBrowser, patience 
       const theirs = readPage(String(found.html), item.page.address).of('form')[index];
       if (bare(found.origin) !== bare(opened)) problem = `${new URL(at).host} sends people on to ${new URL(found.origin).host}, so nothing was sent`;
       else if (!theirs || boxesOf(theirs) !== boxesOf(item.form)) problem = 'the form on the live page isn\'t the one here, so nothing was sent. Publish the finished site, then try again';
-      else problem = (await tab.run(fillAndSend, index, { email: to || 'test@example.com', words: `This is a test of your website's form, sent by Claude. The word is ${word}.` }).catch(() => ({}))).problem || '';
+      else problem = (await tab.run(fillAndSend, index, { email: to || 'test@example.com', words: `This is a test of your website's form, sent by Claude. The words are ${word}.` }).catch(() => ({}))).problem || '';
       for (let i = 0; i < patience && !said && !problem; i++) { await wait(250); said = await tab.run(nth => { const one = document.querySelectorAll('form')[nth]; return one?.dataset.result ? { sent: one.dataset.result === 'sent', text: one.querySelector('[data-enquiry-said]')?.textContent || '' } : null; }, index).catch(() => null); }
     } finally { await tab.close(); }
   } finally { await browser?.close(); }
@@ -87,7 +87,7 @@ export async function arrived(project, input) {
   const right = waiting.find(one => slow(input.word, one.salt) === one.word);
   if (!right) {
     const tries = (last.tries || 0) + 1; if (tries >= TRIES) { save(last, { word: '', tries }); return { ok: false, say: ['That\'s five answers that don\'t match, so that test is closed. Shall I send a new one?'], next: 'Only after their yes: `open test`.' }; }
-    save(last, { tries }); return { ok: false, say: ['That isn\'t the word in the last test. There may be an older test in the inbox: look at the newest one.'], next: `Never guess it. ${TRIES - tries} more and this test is closed.` };
+    save(last, { tries }); return { ok: false, say: ['Those aren\'t the words in the last test. There may be an older test in the inbox: look at the newest one.'], next: `Never guess it. ${TRIES - tries} more and this test is closed.` };
   }
   save(right, { word: '', seen: true, at: new Date().toISOString() }); const now = await reaching(project);
   return { ok: true, say: now.answer === 'yes' ? [`Enquiries reach you. You saw one arrive${right.to ? ` at ${right.to}` : ''}.`] : ['That one arrived.', now.say] };
