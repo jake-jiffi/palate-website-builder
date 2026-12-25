@@ -3,6 +3,7 @@
 // email service would have sent it. Nothing leaves this computer.
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -26,7 +27,9 @@ export function standInInbox(account = null) {
 /** `env` is what somebody would have put in the host's settings. */
 export async function standInHost(project, { env = {}, port = 0 } = {}) {
   const root = path.join(project, 'dist'), before = { ...process.env }; Object.assign(process.env, env);
-  const file = path.join(project, 'api/enquiry.js'), api = fs.existsSync(file) ? await import(`${pathToFileURL(file).href}?at=${Date.now()}`) : null;
+  // Each time it starts is a fresh publish: its own copy of what answers the form, with today's settings.
+  const file = path.join(project, 'api/enquiry.js'), copy = fs.mkdtempSync(path.join(os.tmpdir(), 'palate-stand-in-')); let api = null;
+  if (fs.existsSync(file)) { for (const name of ['api', 'src/launch', 'package.json']) fs.cpSync(path.join(project, name), path.join(copy, name), { recursive: true }); api = await import(pathToFileURL(path.join(copy, 'api/enquiry.js')).href); }
   const server = http.createServer((request, reply) => {
     const { pathname } = new URL(request.url, 'http://x'), chunks = [];
     request.on('data', chunk => chunks.push(chunk)).on('end', async () => {
@@ -39,5 +42,5 @@ export async function standInHost(project, { env = {}, port = 0 } = {}) {
     });
   });
   await new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
-  return { origin: `http://127.0.0.1:${server.address().port}`, close: () => { for (const key of Object.keys(env)) if (key in before) process.env[key] = before[key]; else delete process.env[key]; server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); } };
+  return { origin: `http://127.0.0.1:${server.address().port}`, close: () => { fs.rmSync(copy, { recursive: true, force: true }); for (const key of Object.keys(env)) if (key in before) process.env[key] = before[key]; else delete process.env[key]; server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); } };
 }

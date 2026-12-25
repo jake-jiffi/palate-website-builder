@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { starter } from './hours.mjs';
 import { standing } from './state.mjs';
-import { parseColour, contrast, toHex, over } from '../drift/values.mjs';
+import { parseColour, contrast, distance, toHex, over } from '../drift/values.mjs';
 import { NOBODY } from '../audit/enquiries.mjs';
 
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'];
@@ -17,7 +17,7 @@ export function contents(site, folder) {
   const headline = site.isOpen ? "You're open" : 'Not open yet';
   const lead = site.isOpen ? `${site.name} is online at ${site.address}${site.enquiries.answer === 'no form' ? '' : ', and enquiries reach you'}.` : `${needed.length === 1 ? 'One thing is' : `${NUMBERS[needed.length] || needed.length} things are`} left before ${site.name} is open for business.`;
   return {
-    name: site.name, headline, lead, isOpen: site.isOpen, alarm: site.enquiries.say, first: needed, later,
+    name: site.name, folder, headline, lead, isOpen: site.isOpen, alarm: site.enquiries.say, first: needed, later,
     works: site.works, proven: site.proven, asked: site.asked, waiting, needed: needed.length,
     ask: [
       site.hours && ['Change your hours', quote('We now close at 3pm on Fridays.'), 'Claude changes it once. Every page, the form and what Google reads follow, and you\'re shown each place that changed.'],
@@ -51,7 +51,7 @@ export function markdown(c, site) {
 
 **${c.headline}.** ${c.lead}${c.alarm ? ` ${c.alarm}` : ''}
 
-${c.waiting.length ? [[c.first, 'Before you open'], [c.later, c.isOpen ? 'Worth doing next' : 'Once you\'re open']].filter(([steps]) => steps.length).map(([steps, title]) => `## ${title}\n\n${steps.map((step, index) => `${index + 1}. **${step.title}.** ${step.why}\n${step.clicks.map(click => `   - ${click}`).join('\n')}`).join('\n')}\n`).join('\n') : '## Waiting on you\n\nNothing. It\'s all done.\n'}${c.asked.length ? `\n## Questions for you\n\n${list(c.asked)}\n` : ''}
+${c.waiting.length ? [[c.first, 'Before you open'], [c.later, c.isOpen ? 'Worth doing next' : 'Once you\'re open']].filter(([steps]) => steps.length).map(([steps, title]) => `## ${title}\n\n${steps === c.first ? `Do these with Claude, in the folder called "${c.folder}".\n\n` : ''}${steps.map((step, index) => `${index + 1}. **${step.title}.** ${step.why}\n${step.clicks.map(click => `   - ${click}`).join('\n')}`).join('\n')}\n`).join('\n') : '## Waiting on you\n\nNothing. It\'s all done.\n'}${c.asked.length ? `\n## Still needed from you\n\n${list(c.asked)}\n` : ''}
 ## What works
 
 ${list(c.works)}
@@ -89,7 +89,7 @@ async function brand(project) {
   if (root) try { const { pageCss, readDesign } = await import(pathToFileURL(path.join(starter, 'src/launch/design.mjs')).href), file = path.join(root, 'index.html'); design = readDesign(pageCss(fs.readFileSync(file, 'utf8'), file, root), root); } catch { /* the plain page still says everything */ }
   const white = parseColour('#fff'), black = parseColour('#171717'), solid = (value, on) => { const colour = value && parseColour(value); return colour && over(colour, on); };
   const ground = solid(design?.background, white) || white, reads = (on, least, ...choices) => choices.filter(Boolean).find(colour => contrast(colour, on) >= least) || (contrast(white, on) > contrast(black, on) ? white : black);
-  const ink = reads(ground, 7, solid(design?.text, ground)), accent = solid(design?.accent, ground), band = accent && contrast(accent, ground) >= 1.6 ? accent : ink, onBand = reads(band, 4.5, solid(design?.onAccent, band), ground, ink);
+  const ink = reads(ground, 7, solid(design?.text, ground)), accent = solid(design?.accent, ground), band = accent && distance(accent, ground) >= 0.12 ? accent : ink, onBand = reads(band, 4.5, solid(design?.onAccent, band), ground, ink);
   const wanted = new Map(); for (const [role, face] of [['heading', design?.heading], ['body', design?.body]]) wanted.set(role, face?.family || []);
   const faces = []; for (const { family, file } of design?.faces || []) if ([...wanted.values()].flat().includes(family) && !faces.some(face => face.family === family)) { try { const data = file.startsWith('data:') ? file : `data:font/woff2;base64,${fs.readFileSync(file).toString('base64')}`; if (data.length < 400_000) faces.push({ family, data }); } catch { /* the fallback is used */ } }
   const stack = role => [...wanted.get(role).map(name => (/^(?:serif|sans-serif|monospace|system-ui|ui-[\w-]+|cursive)$/.test(name) ? name : `"${name.replace(/"/g, '')}"`)), 'system-ui', 'sans-serif'].join(', ');
@@ -123,6 +123,7 @@ section { max-width: 62rem; margin: clamp(3rem, 7vw, 5rem) auto 0; }
 h2 { margin-bottom: 1.25rem; font-size: clamp(1.75rem, 4vw, 2.5rem); }
 h3 { font-size: 1.3125rem; }
 p { max-width: 40rem; margin: 0.375rem 0 0; }
+.with { margin: -0.5rem 0 1.5rem; }
 ul, ol { margin: 0; padding: 0; list-style: none; }
 .steps { counter-reset: step; }
 .steps > li { counter-increment: step; position: relative; padding: 1.5rem 0 1.5rem 3.5rem; border-top: 1px solid var(--rule); }
@@ -149,9 +150,9 @@ dt { font-weight: 700; } dd { margin: 0; max-width: 40rem; overflow-wrap: anywhe
 <body>
 <header><div><h1>${esc(c.headline)}</h1><p>${esc(c.lead)}</p>${c.alarm ? `<p class="alarm">${esc(c.alarm)}</p>` : ''}</div></header>
 <main>
-${c.first.length ? `<section><h2>Before you open</h2><ol class="steps">${steps(c.first, true)}</ol></section>` : ''}
-${c.asked.length ? `<section class="plain"><h2>Questions for you</h2>${lines(c.asked)}</section>` : ''}
+${c.first.length ? `<section><h2>Before you open</h2><p class="with">Do these with Claude: open the Claude app, press Code, and choose the folder called “${esc(c.folder)}”.</p><ol class="steps">${steps(c.first, true)}</ol></section>` : ''}
 <section class="done"><h2>What works</h2>${lines(c.works)}${c.proven.length ? `<h3>Proven, not only set up</h3>${lines(c.proven)}` : ''}</section>
+${c.asked.length ? `<section class="plain"><h2>Still needed from you</h2>${lines(c.asked)}</section>` : ''}
 ${c.later.length ? `<section><h2>${c.isOpen ? 'Worth doing next' : 'Once you\'re open'}</h2><ol class="steps">${steps(c.later, c.isOpen)}</ol></section>` : ''}
 <section><h2>How to change something</h2><p>${esc(c.how)}</p><ul class="say" style="margin-top:1.5rem">${c.ask.map(([what, say, then]) => `<li><h3>${esc(what)}</h3><q>${esc(say.replace(/^"|"$/g, '\u0000')).replace('\u0000', '\u201c').replace('\u0000', '\u201d')}</q><p>${esc(then)}</p></li>`).join('')}</ul></section>
 <section><h2>Where everything lives</h2>${rows(c.lives)}</section>

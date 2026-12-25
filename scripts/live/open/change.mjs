@@ -48,6 +48,7 @@ function report(project, finish, say, { swapped = [], changed = [], ask = [], hi
   return {
     ok: !built?.failed, say, ...(shows && { shows }), ...(swapped.length && { nowReads: swapped }), ...(changed.length && { changed }), ...(ask.length && { ask }),
     next: [built?.failed ? `The site didn't build: ${built.failed} Put that right and build it again.` : built ? `Read the owner every line in "shows": it's what now reads differently on the finished pages${built.others ? ', with anything else changed since the last build' : ''}.` : 'Build the site, then show the owner each page that says it.',
+      shows?.some(line => /\([^)]*(?:day|closed)[^)]*\)/.test(line.split('is now').pop())) && 'Where a line now carries a day in brackets, reword it so it reads well, with the times still from `facts`.',
       ask.length && 'The lines in "ask" say one of the old times and may mean something else. Read each one, and change it or leave it. If you can\'t tell, ask the owner.', hint, 'Look at each page on a phone, to see nothing wrapped badly.'].filter(Boolean).join(' '),
   };
 }

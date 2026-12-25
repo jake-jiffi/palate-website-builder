@@ -38,7 +38,7 @@ test('the test goes through the live form, and only the word in the email proves
   host = await standInHost(project, { env: { RESEND_API_KEY: 're_stand_in' } }); state({ release: { url: host.origin, host: 'vercel', production: true, waitingFor: 'https://wattlestreet.example', at: new Date().toISOString() } });
   const sent = await run('open', 'test', { agreed: 'yes, go on' }); assert.equal(sent.ok, true, JSON.stringify(sent)); assert.equal(inbox.length, 1); assert.deepEqual(inbox[0].to, [INBOX]);
   const word = /The word is ([A-Z]+)\./.exec(inbox[0].text)[1]; assert.equal(JSON.stringify(sent).includes(word) || read(project, '.palate/open.json').includes(word), false, 'whoever ran it can\'t read the word');
-  assert.equal((await run('open')).open, false); assert.match(read(project, 'GUIDE.md'), /Tell Claude the word in it/);
+  assert.equal((await run('open')).open, false); assert.match(read(project, 'GUIDE.md'), /Read out the word in it/);
   assert.equal((await run('open', 'arrived', { word: 'yes' })).ok, false); assert.match((await run('open', 'arrived', { arrived: false })).say[0], /Enquiries aren't reaching anyone yet/);
   await assert.rejects(run('open', 'arrived', {}), /Give the word/);
   await run('open', 'test', { agreed: 'yes, try again' }); const again = /The word is ([A-Z]+)\./.exec(inbox.at(-1).text)[1], done = await run('open', 'arrived', { word: ` ${again.toLowerCase()} ` }); assert.equal(done.ok, true); assert.match(done.say.join(' '), /Enquiries reach you\. You saw one arrive at nell@.*Next: use your own web address/);
