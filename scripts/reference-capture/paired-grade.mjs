@@ -13,7 +13,7 @@
  * can see, does a Palate build clear the bar.
  *
  * Usage:
- *   node paired-grade.mjs                       # the built-in Palate demo set vs ordinary sites
+ *   node paired-grade.mjs --b <url,url>               # our own demo sites against the ones you name
  *   node paired-grade.mjs --a <url,url> --b <url,url>
  *
  * Run 2026-08-06, 8 Palate demos vs 11 reachable ordinary small-business sites (plumbers,
@@ -22,7 +22,7 @@
  *   ordinary  n=11  median 0.68   1.6 failing checks per site   1 of 11 with none
  *
  * The ordinary set is NOT uniformly bad, which is what makes the comparison worth anything:
- * smilegeneration.com scores 0.92 with no failing check. A gate that failed every site outside
+ * one dental group's site scores 0.92 with no failing check. A gate that failed every site outside
  * our own would be measuring nothing.
  *
  * THE COMPARISON IS PARTLY CONFOUNDED, AND THIS WAS MEASURED RATHER THAN CONCEDED. The two
@@ -118,7 +118,6 @@
 import {chromium} from 'playwright';
 import {measurePage, scoreDesignFacts} from './design-measure.mjs';
 import {measureVitals, scoreVitals} from './vitals.mjs';
-const b=await chromium.launch({headless:true,channel:'chromium',args:['--no-sandbox','--disable-gpu']});
 async function full(url){
   const facts={};
   try{
@@ -138,15 +137,16 @@ async function full(url){
       fails:all.filter(c=>c.raw<0.5).map(c=>c.id)};
   }catch(e){return null;}
 }
-const PALATE=['https://aralia-skincare.vercel.app','https://aught-site.vercel.app','https://axis-object.vercel.app',
+const list=(flag,fallback)=>{const i=process.argv.indexOf(flag); return i<0?fallback:(process.argv[i+1]||'').split(',').filter(Boolean);};
+const PALATE=list('--a',['https://aralia-skincare.vercel.app','https://aught-site.vercel.app','https://axis-object.vercel.app',
   'https://hesper-retreat.vercel.app','https://kern-foundry.vercel.app','https://nocturne-label.vercel.app',
-  'https://vela-analytics.vercel.app','https://zoop-soda.vercel.app'];
+  'https://vela-analytics.vercel.app','https://zoop-soda.vercel.app']);
 // Real small-business sites of the kind the grader actually receives: the population the
-// product is sold against, not flagship marketing pages.
-const ORDINARY=['https://shortysplumbingllc.com','https://neptuneplumbing.net','https://localplumbercolumbus.com',
-  'https://www.mrrooter.com','https://www.rotorooter.com','https://www.aptdental.com',
-  'https://www.gentledental.com','https://www.smilegeneration.com','https://www.jimsmowing.com.au',
-  'https://www.hipages.com.au','https://www.bakerdays.com'];
+// product is sold against, not flagship marketing pages. Name them on the command line; other
+// people's businesses are not listed in a public file beside a score.
+const ORDINARY=list('--b',[]);
+if(!ORDINARY.length){console.error('Name the sites to compare with: --b https://one.example,https://two.example');process.exit(2);}
+const b=await chromium.launch({headless:true,channel:'chromium',args:['--no-sandbox','--disable-gpu']});
 const rows=[];
 for(const [k,list] of [['PALATE',PALATE],['ordinary',ORDINARY]]){
   for(const u of list){

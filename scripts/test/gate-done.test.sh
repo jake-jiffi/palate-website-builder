@@ -770,7 +770,7 @@ check "a build with a look on every page type -> pass" 0 "$LOOKALL/build-manifes
 
 # --- THE JUDGE ON THE BUILT PAGES -------------------------------------------------------
 # The board judge compares a DRAWING with the reference it was drawn from, before the canvas
-# is published. Nothing asked the same question about the built site, and the eastcoast v3
+# is published. Nothing asked the same question about the built site, and the September v3
 # home page was lifted with six safe-looking edits that between them inverted the pick. This
 # branch reads the record: every looked page type judged, none below the bar, and every
 # verdict still describing the HTML on disk.
@@ -852,7 +852,7 @@ else
 fi
 
 # --- THE LOCAL GRADE'S OWN LADDER --------------------------------------------------------
-# On the eastcoast v3 build grade-local.mjs had already judged the built home `somewhat_worse`
+# On the September v3 build grade-local.mjs had already judged the built home `somewhat_worse`
 # than both exemplars, at the 12.9th taste percentile, with flattery.risk true, and nothing read
 # the file. $LOOKALL already clears the look and page-judge gates, so it is the base for testing
 # this one in isolation.

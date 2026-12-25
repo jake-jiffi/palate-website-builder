@@ -135,7 +135,7 @@
 
 - [ ] Whole-plan review, fix wave, re-review.
 - [ ] `git push origin beta`; `sync-beta.sh ~/dev/palate/skill 1.17.0-beta.22`; bump `marketplace.json`; `check-tracks.sh` 15/15; commit; push. The judge-bar commit `07b00fe` ships in the same release.
-- [ ] Changelog and memory; the eastcoast re-run on beta.22 is the acceptance test.
+- [ ] Changelog and memory; the September re-run on beta.22 is the acceptance test.
 
 ## Self-review
 

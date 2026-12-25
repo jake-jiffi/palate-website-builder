@@ -6,7 +6,7 @@ import { refuseLegacy } from "./lib/workflow-route.mjs";
  * ========================== WHAT IT IS PROTECTING ==========================
  *
  * Canvas-first Explore makes the boards fast and complete. It does not make them GOOD. The
- * visual rubric that every board already clears measures hygiene: on the eastcoast v2 build five
+ * visual rubric that every board already clears measures hygiene: on the September v2 build five
  * boards scored 25 to 28 out of 30 and were bland. The one instrument that has ever separated
  * "impressive" from "fine" is the pairwise comparison against a library reference, and it bound
  * only on a high-intensity brief, in `gate-done.sh`, on the BUILT site, never on a board and

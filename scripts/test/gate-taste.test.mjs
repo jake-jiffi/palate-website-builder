@@ -1,7 +1,7 @@
 /**
  * gate-taste.test.mjs - the local grade's own ladder, read at done time.
  *
- * On the eastcoast v3 build `grade-local.mjs` had already judged the built home `somewhat_worse`
+ * On the September v3 build `grade-local.mjs` had already judged the built home `somewhat_worse`
  * than both exemplars, at the 12.9th taste percentile, with `flattery.risk: true` - and nothing
  * read the file. This gate reads it. Pass requires the rung to be `comparable` or `better` AND
  * `flattery.risk` to be falsy; either one failing is a refusal.
@@ -196,7 +196,7 @@ test("a custom --out directory named in the default state file's own out field i
 });
 
 test("a grade written to .palate/grade/ is found, not reported as never run", () => {
-  // THE SKIP THIS GATE WAS WRITTEN FOR. The eastcoast v3 build ran the local grade with
+  // THE SKIP THIS GATE WAS WRITTEN FOR. The September v3 build ran the local grade with
   // `--out .palate/grade`, which `grade-local.mjs` honours and records nowhere, so the gate
   // looked only in `.palate-shots/`, found nothing and printed "the local grade has not run"
   // over a real result that said `somewhat_worse` at the 12.9th percentile.

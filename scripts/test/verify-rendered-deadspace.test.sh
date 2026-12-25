@@ -25,7 +25,7 @@ command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not available"; exit
 node -e "require('$DIR/../reference-capture/node_modules/playwright')" 2>/dev/null \
   || { echo "SKIP: playwright not installed (scripts/reference-capture/setup.sh)"; exit 0; }
 
-# --- THE OFFENDER: the pelvy v1 shape, left-pinned columns in a wide band ------------
+# --- THE OFFENDER: the shape one early build shipped, left-pinned columns in a wide band ------------
 mkdir -p "$TMP/bad"
 cat > "$TMP/bad/index.html" <<'HTML'
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Left-pinned</title>

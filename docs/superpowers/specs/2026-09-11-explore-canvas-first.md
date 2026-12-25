@@ -1,6 +1,6 @@
 # Canvas-first Explore (spec)
 
-Date: 2026-09-11. Decided by Jake on the eastcoast v2 build. Branch: `beta` of the skill repo.
+Date: 2026-09-11. Decided by Jake on the September v2 build. Branch: `beta` of the skill repo.
 
 ## The problem
 
@@ -59,5 +59,5 @@ Compose internals beyond the question round and the proof; the visual rubric; th
 
 ## Proof
 
-The next real build (eastcoast v2 re-run) is the acceptance test: boards visible on the canvas
+The next real build (September v2 re-run) is the acceptance test: boards visible on the canvas
 within minutes of the survey, the pick recorded from the canvas, one Astro build.

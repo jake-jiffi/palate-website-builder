@@ -140,7 +140,7 @@ function artboardFor(b) {
     `<h2 class="section-title">${b.section}</h2><ul class="list"><li class="row">One</li><li class="row">Two</li></ul></section>` +
     `<aside class="motion-note band" data-palate-motion="">${b.motion} It holds once it arrives, and nothing loops.</aside>` +
     `<section class="cta band" data-section-id="${b.id}-cta"><a class="cta-btn" href="#">${b.ctas[1]}</a></section>` +
-    `<footer class="footer band" data-section-id="${b.id}-footer"><p class="footer-line">Ballina, New South Wales</p></footer>` +
+    `<footer class="footer band" data-section-id="${b.id}-footer"><p class="footer-line">Wattlebrook, New South Wales</p></footer>` +
     `</x-dc></body></html>`;
 }
 
@@ -166,7 +166,7 @@ function innerFor(b) {
     `<section class="detail band" data-section-id="${b.id}-inner-detail">` +
     `<h2 class="section-title">What is included</h2><ul class="list"><li class="row">One</li><li class="row">Two</li></ul></section>` +
     `<section class="cta band" data-section-id="${b.id}-inner-cta"><a class="cta-btn" href="#">${b.ctas[1]}</a></section>` +
-    `<footer class="footer band" data-section-id="${b.id}-inner-footer"><p class="footer-line">Ballina, New South Wales</p></footer>` +
+    `<footer class="footer band" data-section-id="${b.id}-inner-footer"><p class="footer-line">Wattlebrook, New South Wales</p></footer>` +
     `</x-dc></body></html>`;
 }
 
@@ -184,7 +184,7 @@ function mobileFor(b) {
     `<section class="${b.section} band" data-section-id="${b.id}-${b.section}">` +
     `<h2 class="section-title">${b.section}</h2><ul class="list"><li class="row">One</li></ul></section>` +
     `<section class="cta band" data-section-id="${b.id}-cta"><a class="cta-btn" href="#">${b.ctas[0]}</a></section>` +
-    `<footer class="footer band" data-section-id="${b.id}-footer"><p class="footer-line">Ballina, New South Wales</p></footer>` +
+    `<footer class="footer band" data-section-id="${b.id}-footer"><p class="footer-line">Wattlebrook, New South Wales</p></footer>` +
     `</x-dc></body></html>`;
 }
 
@@ -486,7 +486,7 @@ test("with no donor the other frames keep their columns", () => {
 });
 
 // ------------------------------------------------------- the artboard contract
-const GOOD = `<!doctype html><html><head><meta charset="utf-8"><script src="./support.js"></script></head><body><x-dc><helmet><style>x-dc{display:block;width:1440px;overflow:hidden}a{color:#000}a:hover{color:#333}</style></helmet><header class="nav" data-section-id="b1-navigation"><a class="nav-logo" href="#">Eastcoast</a><a class="nav-cta" href="#">Ring</a></header><section class="hero" data-section-id="b1-hero"><h1 class="hero-title">Hogan Street</h1><img src="b1-img1.jpg" alt=""></section><section class="services" data-section-id="b1-services"><ul class="list"><li class="row">Doors</li></ul></section><aside class="motion-note" data-palate-motion="">On load the column rules draw down over 800ms on one curve, then hold; nothing loops.</aside><section class="cta" data-section-id="b1-cta"><a class="cta-btn" href="#">Book</a></section><footer class="footer" data-section-id="b1-footer"><p class="footer-line">Ballina</p></footer></x-dc></body></html>`;
+const GOOD = `<!doctype html><html><head><meta charset="utf-8"><script src="./support.js"></script></head><body><x-dc><helmet><style>x-dc{display:block;width:1440px;overflow:hidden}a{color:#000}a:hover{color:#333}</style></helmet><header class="nav" data-section-id="b1-navigation"><a class="nav-logo" href="#">Kestrel Lane</a><a class="nav-cta" href="#">Ring</a></header><section class="hero" data-section-id="b1-hero"><h1 class="hero-title">Hogan Street</h1><img src="b1-img1.jpg" alt=""></section><section class="services" data-section-id="b1-services"><ul class="list"><li class="row">Doors</li></ul></section><aside class="motion-note" data-palate-motion="">On load the column rules draw down over 800ms on one curve, then hold; nothing loops.</aside><section class="cta" data-section-id="b1-cta"><a class="cta-btn" href="#">Book</a></section><footer class="footer" data-section-id="b1-footer"><p class="footer-line">Wattlebrook</p></footer></x-dc></body></html>`;
 
 const fixtureDirs = [];
 function fixtureDirWith(sizes) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Derive a validated slug from a client name.
-# Usage: derive-slug.sh "Addikted to Ink"  ->  prints "addikted-to-ink"
+# Usage: derive-slug.sh "Kestrel Lane"  ->  prints "kestrel-lane"
 # Handles the digit-start edge case (Cloudflare/npm require a letter start) by
 # emitting a suggestion to stderr rather than silently mangling.
 set -euo pipefail

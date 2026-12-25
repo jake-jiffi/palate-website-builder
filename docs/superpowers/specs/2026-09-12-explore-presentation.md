@@ -1,6 +1,6 @@
 # Explore presentation: the canvas as an agency's sign-off deck (spec)
 
-Date: 2026-09-12. Jake, after the eastcoast v3 re-run: "all of what the kit wants should be present
+Date: 2026-09-12. Jake, after the September v3 re-run: "all of what the kit wants should be present
 in the initial canvas design stage, it should look like what a professional website design agency
 would present to get sign off on the direction and style before full build." Also: the process asked
 no questions before drawing; nothing called out the nav, footer, CTAs, feature pages; "rung" is the
@@ -77,6 +77,6 @@ Compose; the bar; a donor inner page on disk; SigLIP priors.
 
 ## Proof
 
-A fresh eastcoast run: the intake is asked before anything is researched, the canvas shows four
+A fresh September run: the intake is asked before anything is researched, the canvas shows four
 artboards plus the donor per direction, every piece names its variation and donor, the judge scores
 three surfaces, and the deck reads as something an agency would put in front of a client.

@@ -17,7 +17,7 @@ const { chromium } = require('playwright');
 const fixture = `---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 ---
-<BaseLayout title="Window study"><main><nav><a href="#windows">Windows</a><a href="tel:0266866667">Call the showroom</a></nav><h1>Open your home to the coast.</h1><p id="windows">Explore our sliding windows.</p><details><summary>Open the window</summary><p>The sash moves aside while the view stays clear.</p></details><div class="sash" aria-hidden="true"></div></main></BaseLayout>
+<BaseLayout title="Window study"><main><nav><a href="#windows">Windows</a><a href="tel:0255500142">Call the showroom</a></nav><h1>Open your home to the coast.</h1><p id="windows">Explore our sliding windows.</p><details><summary>Open the window</summary><p>The sash moves aside while the view stays clear.</p></details><div class="sash" aria-hidden="true"></div></main></BaseLayout>
 <style>main{padding:24px;max-width:900px}nav{display:flex;gap:24px;flex-wrap:wrap}.sash{width:90px;height:90px;background:#285842;transform:translateX(0);transition:transform .6s}details[open]+.sash{transform:translateX(130px)}summary{min-height:48px;padding:12px;cursor:pointer}@media(prefers-reduced-motion:reduce){.sash{transition:none}}</style>`;
 
 test('real Astro gallery progresses, isolates failures, preserves motion and stays out of production', { timeout: 240000 }, async () => {

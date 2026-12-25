@@ -1,6 +1,6 @@
 # Compose as a design act (spec)
 
-Date: 2026-09-12. Branch `beta`. Jake, after reviewing the eastcoast v3 preview (beta.18): "a tonne
+Date: 2026-09-12. Branch `beta`. Jake, after reviewing the September v3 preview (beta.18): "a tonne
 of issues... things are just poorly done in general... it feels like it wasn't even visually self
 reviewed... I think if I went to ChatGPT and one-shotted it it would be better." The review
 (claude.ai/code/artifact/23f85413) found the cause: after the pick nothing in the process is a design
@@ -11,7 +11,7 @@ self-scored 4 of 4 with its defects written as "accepted"; the local grade's pai
 `somewhat_worse` at the 12.9th taste percentile and is wired to nothing. A fresh agent given the
 same facts and photos and forbidden any process out-composed the build in four minutes, and shipped
 two named tells and a phone overflow. Jake's sequencing: build this now, ship it as beta.22 with the
-judge-bar commit (07b00fe), then re-run eastcoast as the acceptance test.
+judge-bar commit (07b00fe), then re-run that build as the acceptance test.
 
 ## The principle
 
@@ -112,7 +112,7 @@ Redrawing the kit; a board per page type (beta.21's one inner board stands); the
 
 ## Proof
 
-A fresh eastcoast run on beta.22: every page type carries a recorded look, every page type is
+A fresh September run on beta.22: every page type carries a recorded look, every page type is
 judged comparable or better against the board or the donor, the home's framing measurements pass
 without an override or with one that names its reason, the local grade's ladder passes at done, and
 Jake's ten changes from the review are not needed on the page he opens first.

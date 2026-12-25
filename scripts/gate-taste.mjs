@@ -4,7 +4,7 @@
  *
  * ========================== THE FAULT THIS CLOSES ==========================
  *
- * On the eastcoast v3 build the local grade's pairwise ladder judged the built home
+ * On the September v3 build the local grade's pairwise ladder judged the built home
  * `somewhat_worse` than both exemplars, at the 12.9th taste percentile, with `flattery.risk:
  * true` - the instrument that says "the honest number is likely lower than this" was already
  * true. Nothing read the file. The done gate ran clean, because every other check measures
@@ -66,7 +66,7 @@ const HOW_TO_RUN = "node scripts/reference-capture/grade-local.mjs --url <the bu
  * `grade-local.mjs` writes `local-grade.json` into whatever `--out` directory it was given
  * (default `.palate-shots`), and its state object records no `out` field, so a build that ran
  * it with `--out .palate/grade` left a real result this gate could not see. That is exactly
- * what the eastcoast v3 build did, and this gate skipped saying "the local grade has not run",
+ * what the September v3 build did, and this gate skipped saying "the local grade has not run",
  * which is false and is the one sentence it exists not to print.
  *
  * So the file is looked for in the order it is likely to be: the flag if one was given, the

@@ -308,7 +308,7 @@ test('the rung scale matches the grader exactly', () => {
 import { flatteryOf, FLATTERY_TASTE_FLOOR, FLATTERY_OVERSCORE } from '../reference-capture/grade-local.mjs';
 
 test('withholds the number below the corpus median, where it is known to flatter', () => {
-  // hightownpharmacy: taste p21.6, local 58, certified 41.
+  // A pharmacy site: taste p21.6, local 58, certified 41.
   const f = flatteryOf({ applicable: true, percentile: 21.6 }, 58);
   assert.ok(f, 'a below-median site must be flagged');
   assert.equal(f.risk, true);
@@ -317,13 +317,13 @@ test('withholds the number below the corpus median, where it is known to flatter
 });
 
 test('the published range contained the certified score on BOTH measured sites', () => {
-  // properly.sg: taste p42.9, local 62, certified 36.
+  // A property agency: taste p42.9, local 62, certified 36.
   const p = flatteryOf({ applicable: true, percentile: 42.9 }, 62);
   assert.ok(p.honestRange[0] <= 36 && 36 <= p.honestRange[1], `36 must sit inside ${JSON.stringify(p.honestRange)}`);
 });
 
 test('states the number normally above the median', () => {
-  // linear.app at p56.6 was within 4 points; nothing to withhold.
+  // A software site at p56.6 was within 4 points; nothing to withhold.
   assert.equal(flatteryOf({ applicable: true, percentile: 56.6 }, 56), null);
   assert.equal(flatteryOf({ applicable: true, percentile: 99.3 }, 91), null);
   assert.equal(flatteryOf({ applicable: true, percentile: FLATTERY_TASTE_FLOOR }, 70), null, 'the floor itself is safe');

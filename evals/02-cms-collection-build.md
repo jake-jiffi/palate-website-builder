@@ -4,7 +4,7 @@
 
 > Build and launch a recruitment site for Harbour Talent. It needs an
 > open-roles job board the team can update themselves. Domain is
-> harbourtalent.com.au - take it all the way to production.
+> harbourtalent.example - take it all the way to production.
 
 ## Expected stage
 

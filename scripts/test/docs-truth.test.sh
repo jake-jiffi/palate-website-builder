@@ -870,7 +870,7 @@ else
   bad "rendered-bug-classes says the repeated silhouette blocks, but verify-rendered.mjs never files it as an interaction failure"
 fi
 
-# THE LOCAL GRADE'S LADDER IS A DONE SUB-GATE. On the eastcoast v3 build grade-local.mjs had
+# THE LOCAL GRADE'S LADDER IS A DONE SUB-GATE. On the September v3 build grade-local.mjs had
 # already judged the home `somewhat_worse` than its exemplar, at the 12.9th taste percentile,
 # with flattery.risk true, and nothing read the file. LEGACY.md A.12 and local-grade.md both have
 # to say it runs before done, not after, or the same silent skip happens again.
