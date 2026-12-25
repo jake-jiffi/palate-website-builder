@@ -18,8 +18,8 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import '../../styles/system.css';
 import Hours from '../../launch/Hours.astro';
 ---
-<BaseLayout title="Contact | Wattle Street Upholstery" description="Open Monday to Friday, 8am to 5pm." image="/img/share.png"><main><h1>Contact</h1><p>We're here Monday to Friday, 8am to 5pm, and Saturday 8am to 12pm. Drop off by 5:00 pm.</p><Hours />
-<label>When suits? <select><option>Before 5pm</option><option>Saturday until 5pm by arrangement</option></select></label><p>Re-webbing from $45.</p></main></BaseLayout>
+<BaseLayout title="Contact | Wattle Street Upholstery" description="Open Monday to Friday, 8am to 5pm." image="/img/share.png"><main><h1>Contact</h1><p>We're here Monday to Friday, 8am to 5pm, and Saturday 8am to 12pm. Drop off by 5:00 pm. We close at 5:00 pm on weekdays.</p><Hours />
+<label>When suits? <select><option>Before 5pm</option><option>Saturday until 5pm by arrangement</option></select></label><p>Our re-webbing is from $45. New arms from $45.</p></main></BaseLayout>
 `);
   link(project); build(project); return made = { root, project };
 };
@@ -30,9 +30,9 @@ const html = (project, page = 'contact/index.html') => read(project, `dist/${pag
 test('closing an hour earlier changes every page, the form, the search labels and the summary, in one go', async () => {
   const project = await fresh(), done = await fact(project, { from: '5pm', to: '4pm' });
   assert.equal(done.ok, true); assert.match(done.say[0], /now Monday to Friday 8am to 4pm, Saturday 8am to 12pm/); assert.match(read(project, 'src/site.ts'), /hours: \['Mo-Fr 08:00-16:00', 'Sa 08:00-12:00'\] as string\[\]/);
-  const page = html(project); assert.match(page, /Monday to Friday, 8am to 4pm, and Saturday 8am to 12pm\. Drop off by 4:00 pm\./); assert.match(page, /<option[^>]*>Before 4pm/); assert.match(page, /content="Open Monday to Friday, 8am to 4pm\."/);
-  assert.match(html(project, 'index.html'), /Mo-Fr 08:00-16:00/); assert.match(html(project, 'index.html'), /open until 4pm on weekdays/); assert.match(read(project, 'dist/llms.txt'), /08:00-16:00/); assert.doesNotMatch(page.replace(/Saturday until 5pm by arrangement/, ''), /5(?::00)? ?pm/);
-  const shows = done.shows.join('\n'); assert.match(shows, /"Before 5pm" is now "Before 4pm"/); assert.match(shows, /What Google is told \(opening hours\)/); assert.match(shows, /answer engines/); assert.deepEqual(done.ask.map(item => /Saturday until 5pm/.test(item.words)), [true]);
+  const page = html(project); assert.match(page, /Monday to Friday, 8am to 4pm, and Saturday 8am to 12pm\. Drop off by 5:00 pm\. We close at 4:00 pm on weekdays\./); assert.match(page, /<option[^>]*>Before 5pm/); assert.match(page, /content="Open Monday to Friday, 8am to 4pm\."/);
+  assert.match(html(project, 'index.html'), /Mo-Fr 08:00-16:00/); assert.match(html(project, 'index.html'), /rebuild chairs in Newtown, open until 5pm on weekdays/); assert.match(read(project, 'dist/llms.txt'), /08:00-16:00/); 
+  const shows = done.shows.join('\n');  assert.match(shows, /What Google is told \(opening hours\)/); assert.match(shows, /answer engines/); const asked = done.ask.map(item => item.words).join('\n'); for (const line of [/Drop off by 5:00 pm/, /Before 5pm/, /Saturday until 5pm/, /rebuild chairs in Newtown/]) assert.match(asked, line, 'a line that could be about anything is asked about'); assert.match(done.say.join(' '), /Should any of them change\?/);
 });
 test('closing early on Fridays says so wherever Monday to Friday was one line', async () => {
   const project = await fresh(), done = await fact(project, { hours: ['Mo-Th 08:00-17:00', 'Fr 08:00-15:00', 'Sa 08:00-12:00'] });
@@ -48,7 +48,7 @@ test('one early finish is one day, and clears itself away', async () => {
 });
 test('a price changes for its own thing, and the same amount elsewhere is only shown', async () => {
   const project = await fresh(), done = await fact(project, { price: 're-webbing', to: '$60' });
-  assert.match(html(project), /Re-webbing from \$60\./); assert.match(read(project, 'src/site.ts'), /'Re-webbing from \$60', 'Zips from \$45'/); assert.ok(done.shows.some(line => /Re-webbing from \$45.*now.*\$60/.test(line)));
+  assert.match(html(project), /Our re-webbing is from \$60\. New arms from \$45\./); assert.ok(done.ask.some(item => /New arms from \$45/.test(item.words))); assert.match(read(project, 'src/site.ts'), /'Re-webbing from \$60', 'Zips from \$45'/); assert.ok(done.shows.some(line => /re-webbing is from \$45.*now.*\$60/.test(line)));
   await assert.rejects(fact(project, { price: 'from', to: '$60' }), /More than one price/); await assert.rejects(fact(project, { price: 'Zips', to: 'sixty' }), /Give the new price/);
 });
 test('hours nobody can read change nothing', async () => {

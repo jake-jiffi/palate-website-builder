@@ -1,16 +1,17 @@
 // Facts typed into a page by hand. A page that types the closing time keeps saying it after the record
-// changes, so each copy is found and, where the page would read exactly the same, made to read the record.
+// changes, so each copy is found. Where it can only be the business's own (whose.mjs), and the page would read
+// exactly the same, it's made to read the record.
 import fs from 'node:fs';
 import path from 'node:path';
 import { listFiles, readState } from '../project.mjs';
 import { readSource, lineAt } from '../drift/parse.mjs';
 import { DAYS, week, daysIn, clock, dialled, opens, closes } from './hours.mjs';
+import { DAYNAME as DAY, MONEY, SPAN, TIME, alone, ownHours, ownPrice, passages, quotedIn, sentence, thingOf } from './whose.mjs';
+
+export { TIME };
 
 const RECORD = 'src/site.ts', WORDING = 'src/launch/facts.ts', OURS = /import\s*\{\s*(?:[^}]*,\s*)?facts\s*(?:,[^}]*)?\}\s*from\s*['"][^'"]*launch\/facts/;
 const quote = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const DAY = '(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?', SPAN = `(?:${DAY}(?:\\s*(?:to|through|-|–|&|and|,)\\s*${DAY})*|weekdays?|week\\s?days?|every day|daily|7 days|weekends?)`;
-/** A time as people write it: 5pm, 5.00 pm, 17:00, midday. */
-export const TIME = '(?<![\\d$£€.:])(?:(?:1[0-2]|0?[1-9])(?:[:.][0-5]\\d)?\\s?(?:am|pm|a\\.m\\.|p\\.m\\.)|(?:[01]\\d|2[0-4]):[0-5]\\d|midday|noon|midnight)(?![\\w])';
 export function minutesOf(text) {
   if (/^(?:midday|noon)$/i.test(text)) return 720; if (/^midnight$/i.test(text)) return 1440;
   const [, hour, minute = '0', half] = /^(\d{1,2})(?:[:.](\d\d))?\s?([ap])?/i.exec(text);
@@ -35,27 +36,42 @@ export function daysSaid(text) {
   return out;
 }
 
-const CLOSING = /\b(?:until|til+|before|after|by|clos(?:e|es|ed|ing)(?: at)?|finish(?:es)?(?: at)?|knock off at|to)\s*:?\s*$|[-–]\s*$/i, OPENING = new RegExp(`\\b(?:from|open(?:s|ing|ed)?(?: at)?|start(?:s)?(?: at)?|before|between)\\s*:?\\s*$|${SPAN}\\s*[,:]?\\s*$`, 'i'), THEN = /^\s*(?:to|until|til+|-|–|and)\s/i;
-/**
- * Each time in this text that is one of the opening or closing times, said as one. `days` are the ones
- * it's said about, and every one of them keeps that time. Anything else is `sure: false`.
- */
-export function timesIn(text, hours) {
-  const all = week(hours), out = [];
-  for (const match of text.matchAll(new RegExp(TIME, 'gi'))) {
-    const at = minutesOf(match[0]), before = text.slice(Math.max(0, match.index - 70), match.index).replace(/<[^>]*>|\{' '\}/g, ' ').split(/[.;|•\n]\s/).at(-1), after = text.slice(match.index + match[0].length, match.index + match[0].length + 40).replace(/<[^>]*>/g, ' ');
-    const keeps = end => DAYS.filter(day => all[day].length && all[day][end ? all[day].length - 1 : 0][end] % 1440 === at % 1440);
-    const said = CLOSING.test(before) && keeps(1).length ? 1 : (OPENING.test(before) || THEN.test(after) || /^\s*[-–]/.test(after)) && keeps(0).length ? 0 : null;
-    if (said === null) { if (keeps(0).length || keeps(1).length) out.push({ index: match.index, text: match[0], sure: false }); continue; }
-    const named = [...before.matchAll(new RegExp(SPAN, 'gi'))].at(-1), days = named ? daysSaid(named[0]).filter(day => all[day].length) : keeps(said);
-    out.push({ index: match.index, text: match[0], end: said, days, sure: days.length > 0 && days.every(day => keeps(said).includes(day)) });
-  }
+const CLOSING = new RegExp(`\\b(?:to|until|till?|(?:clos|shut)\\w*(?: at)?|between\\s+${TIME}\\s+and)\\s*:?\\s*$|[-–—]\\s*$`, 'i'), OPENING = /\b(?:from|open(?:s|ing)?(?: at)?)\s*:?\s*$/i, THEN = new RegExp(`^\\s*(?:to|until|till?|[-–—])\\s*${TIME}`, 'i'), BETWEEN = /\bbetween\s*$/i;
+/** '9-5', '9.30 to 5' and 'until 5': hours with an am or a pm left out, which only a person can be sure of. */
+const HALF = "\\s?(?:am|pm|a\\.m\\.|p\\.m\\.|o['’]clock)", NUMBER = '(?<![\\d$£€.:/-])(?:2[0-4]|1\\d|0?[1-9])(?:[:.][0-5]\\d)?', END = '(?![\\w%:]|[./-]\\d)';
+const LOOSE = new RegExp(`(${NUMBER})(${HALF})?\\s*(?:to|until|till?|[-–—])\\s*((?:2[0-4]|1\\d|0?[1-9])(?:[:.][0-5]\\d)?)(${HALF})?${END}`, 'gi'), ALONE = new RegExp(`(?<=\\b(?:open|opens|clos\\w+|shuts?)\\b[^.;!?]{0,24}\\b(?:until|till?|at|by|from)\\s)(${NUMBER})(\\s?o['’]clock)?${END}`, 'gi');
+const either = text => { const [hour, minute = 0] = text.split(/[:.]/).map(Number); return hour > 12 ? [hour * 60 + minute] : [(hour % 12) * 60 + minute, (hour % 12) * 60 + minute + 720]; };
+function loose(text) {
+  const out = [], add = (index, said, half) => { if (!half || /clock/i.test(half)) out.push({ index, text: said, could: either(said), sure: false }); };
+  for (const match of text.matchAll(LOOSE)) { const [whole, a, x, b, y] = match, lead = text.slice(Math.max(0, match.index - 60), match.index); if ((x && y) || !new RegExp(`(?:${SPAN}|\\bopen\\w*|\\bhours|\\d)[^.;!?]*$`, 'i').test(lead)) continue; add(match.index, a, x); add(match.index + whole.length - (y || '').length - b.length, b, y); }
+  for (const match of text.matchAll(ALONE)) if (!out.some(item => item.index === match.index)) add(match.index, match[1], match[2]);
   return out;
 }
-/** Whole lines of hours that don't match the record: 'Monday to Friday 9am to 5pm' when Friday closes at 3. */
+/**
+ * Each time in a passage that is one of the opening or closing times. `days` are the ones it's said about, and
+ * every one of them keeps that time. It's `sure` only when the sentence can't be about anybody but the business.
+ */
+export function timesIn(given, hours) {
+  const passage = typeof given === 'string' ? alone(given) : given, all = week(hours), out = [], plain = passage.words, times = [...plain.matchAll(new RegExp(TIME, 'gi'))].map(match => ({ index: match.index, text: match[0], at: minutesOf(match[0]) }));
+  const keeps = (at, end) => DAYS.filter(day => all[day].length && all[day][end ? all[day].length - 1 : 0][end] % 1440 === at % 1440);
+  for (const time of times) {
+    const [from, to] = sentence(passage.said, time.index), before = plain.slice(from, time.index), after = plain.slice(time.index + time.text.length, to), days = [...plain.slice(from, to).matchAll(new RegExp(SPAN, 'gi'))].map(match => ({ at: from + match.index, days: daysSaid(match[0]) })), inside = times.filter(one => one.index >= from && one.index < to);
+    const end = CLOSING.test(before) ? 1 : OPENING.test(before) || THEN.test(after) || (BETWEEN.test(before) && /^\s*and\s/i.test(after)) ? 0 : null, item = { index: time.index, text: time.text };
+    if (!keeps(time.at, 0).length && !keeps(time.at, 1).length) continue;
+    // Days are said before their times or after them. A sentence that does both can't be read for certain.
+    const first = days.length && days[0].at < inside[0].index, mixed = first && days.at(-1).at > inside.at(-1).index, named = !days.length ? passage.stands?.just && new RegExp(`^\\W*${SPAN}\\W*$`, 'i').test(passage.stands.just) ? { days: daysSaid(passage.stands.just) } : null : first ? days.filter(one => one.at < time.index).at(-1) : days.find(one => one.at > time.index);
+    const on = named?.days ?? (days.length ? [] : keeps(time.at, end ?? 0)), sure = end !== null && !mixed && on.length > 0 && on.every(day => keeps(time.at, end).includes(day)) && ownHours(passage, [from, to]);
+    out.push(sure ? { ...item, end, days: on, sure } : { ...item, could: [time.at], sure });
+  }
+  return [...out, ...loose(plain).filter(item => item.could.some(at => keeps(at, 0).length || keeps(at, 1).length))].sort((a, b) => a.index - b.index);
+}
+/** Whole lines of hours that don't match the record: 'Monday to Friday 9am to 5pm' when Friday closes at 3, or 'Tue-Fri 9-5'. */
 export function otherHours(text, hours) {
   if (!hours.length || !week) return []; let all; try { all = week(hours); } catch { return []; }
-  return [...new Set([...text.matchAll(new RegExp(`(${SPAN})[\\s,:]*(?:from\\s+)?(${TIME})\\s*(?:to|until|till|-|–)\\s*(${TIME})(?!\\s*\\()`, 'gi'))].filter(([, days, opens, closes]) => daysSaid(days).some(day => !all[day].some(([from, to]) => from % 1440 === minutesOf(opens) % 1440 && to % 1440 === minutesOf(closes) % 1440))).map(([line]) => line.replace(/\s+/g, ' ').trim()))];
+  const found = [...text.matchAll(new RegExp(`(${SPAN})[\\s,:]*(?:from\\s+)?(${TIME})\\s*(?:to|until|till|-|–)\\s*(${TIME})(?!\\s*\\()`, 'gi'))].map(match => [match.index, match[0], match[1], [minutesOf(match[2])], [minutesOf(match[3])]]);
+  const mine = (said, half) => (half && !/clock/i.test(half) ? [minutesOf(said + half.trim())] : either(said));
+  for (const match of text.matchAll(new RegExp(`(${SPAN})[\\s,:]*(?:from\\s+)?${LOOSE.source}(?!\\s*(?:\\(|(?!to\\b|and\\b|or\\b|${SPAN}|closed|open|by\\b)[a-z]))`, 'gi'))) if (!(match[3] && match[5])) found.push([match.index, match[0], match[1], mine(match[2], match[3]), mine(match[4], match[5])]);
+  return [...new Set(found.sort((a, b) => a[0] - b[0]).filter(([, , days, opens, closes]) => daysSaid(days).some(day => !all[day].some(([from, to]) => opens.some(at => at % 1440 === from % 1440) && closes.some(at => at % 1440 === to % 1440)))).map(([, line]) => line.replace(/\s+/g, ' ').trim()))];
 }
 /** 'Mo-Fr' for a run, 'Mo,We' otherwise. */
 export function shortDays(days) {
@@ -68,17 +84,12 @@ function known({ business }) {
   const { street, suburb, state, postcode } = business.address || {}, address = [street, [suburb, state, postcode].filter(Boolean).join(' ')].filter(Boolean).join(', ');
   return [street && [address, 'facts.address'], business.telephone && [business.telephone, 'facts.phone.text'], business.email && [business.email, 'facts.email']].filter(Boolean);
 }
-/** A price somebody typed, beside the words for the thing it's the price of. */
-function pricesIn(text, prices) {
-  const out = [];
-  for (const line of prices) {
-    const [amount] = /[$£€]\s?\d[\d,.]*(?<=\d)/.exec(line) || [], thing = amount && line.slice(0, line.indexOf(amount)).replace(/\b(?:from|starts?(?: at)?|is|at|for|only)\s*$/i, '').replace(/[\s:,–-]+$/, '').trim();
-    if (!thing || thing.length < 3 || prices.filter(other => other.toLowerCase().startsWith(thing.toLowerCase())).length > 1) continue;
-    for (const match of text.matchAll(new RegExp(`${quote(amount)}(?![\\d,]*\\d|\\.\\d)`, 'g'))) {
-      // The thing comes just before its price, with no other price or full stop between them.
-      const before = text.slice(Math.max(0, match.index - 140), match.index).replace(/facts\.price\([^)]*\)/g, '$0'), at = before.toLowerCase().lastIndexOf(thing.toLowerCase());
-      if (at >= 0 && !/[$£€]\s?\d|\.\s/.test(before.slice(at))) out.push({ index: match.index, text: amount, read: `facts.price('${thing.replace(/'/g, "\\'")}')` });
-    }
+/** Each recorded price typed out. `thing` is what it's the price of, or null when it could be another's. */
+export function pricesIn(passage, prices) {
+  const things = prices.map(thingOf).filter(Boolean), clear = things.filter(thing => things.filter(other => other.toLowerCase().startsWith(thing.toLowerCase())).length === 1), out = [];
+  for (const match of passage.text.matchAll(new RegExp(MONEY, 'g'))) {
+    const same = prices.filter(line => new RegExp(MONEY).exec(line)?.[0] === match[0]); if (!same.length) continue;
+    const thing = ownPrice(passage, match.index, things); out.push({ index: match.index, text: match[0], thing: thing && clear.includes(thing) && same.some(line => thingOf(line) === thing) ? thing : null });
   }
   return out;
 }
@@ -130,13 +141,16 @@ export function typed(project, site) {
   const out = [], { business } = site, hours = business.hours || [], facts = known(site), can = fs.existsSync(path.join(project, WORDING));
   for (const file of pageFiles(project)) {
     const text = fs.readFileSync(path.join(project, file), 'utf8'), found = [], add = (start, item) => { if (!found.some(one => one.start < start + item.text.length && one.end > start)) found.push({ file, line: lineAt(text, start), start, end: start + item.text.length, ...item }); };
-    for (const [value, read] of facts) for (const match of text.matchAll(new RegExp(`(?<![\\w@.+-])${quote(value)}(?![\\w@])`, 'g'))) add(match.index, { text: value, read });
+    const quoted = quotedIn(file, text, site);
+    for (const [value, read] of facts) for (const match of text.matchAll(new RegExp(`(?<![\\w@.+-])${quote(value)}(?![\\w@])`, 'g'))) add(match.index, { text: value, read: quoted(match.index, match.index + value.length) ? null : read });
     if (business.telephone) { const href = `tel:${dialled(business.telephone, business.address)}`; for (const match of text.matchAll(/tel:\+?[\d\s().-]{6,}\d/g)) if (match[0] === href) add(match.index, { text: href, read: 'facts.phone.href' }); }
-    for (const item of pricesIn(text, business.prices || [])) add(item.index, { text: item.text, read: item.read });
-    if (hours.length) for (const item of timesIn(text, hours)) {
-      if (!item.sure) { add(item.index, { text: item.text, read: null, time: true }); continue; }
-      const same = shortDays(item.days), how = item.end ? closes : opens;
-      add(item.index, { text: item.text, end_: item.end, days: item.days, time: true, read: how(hours, same) === item.text ? `facts.hours.${item.end ? 'closes' : 'opens'}('${same}')` : null });
+    for (const passage of passages(file, text, site)) {
+      for (const item of pricesIn(passage, business.prices || [])) add(passage.start + item.index, { text: item.text, read: item.thing && `facts.price('${item.thing.replace(/'/g, "\\'")}')` });
+      if (hours.length) for (const item of timesIn(passage, hours)) {
+        if (!item.sure) { add(passage.start + item.index, { text: item.text, read: null, time: true }); continue; }
+        const same = shortDays(item.days), how = item.end ? closes : opens;
+        add(passage.start + item.index, { text: item.text, days: item.days, time: true, read: how(hours, same) === item.text ? `facts.hours.${item.end ? 'closes' : 'opens'}('${same}')` : null });
+      }
     }
     out.push(...found.map(item => (can && /\.(?:astro|[jt]sx?|mjs)$/.test(file) ? item : { ...item, read: null })));
   }
