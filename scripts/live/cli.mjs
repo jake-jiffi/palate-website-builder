@@ -279,7 +279,7 @@ export async function execute(args) {
   if (args.command === 'seo') { if (args.action !== 'check') fail('Use seo check.'); return seoCheck(resolveProject(args.project)); }
   if (args.command === 'audit') { if (args.action && !['preview', 'details'].includes(args.action)) fail('Use audit, audit details or audit preview.'); return audit(resolveProject(args.project), { preview: args.action === 'preview', details: args.action === 'details' }); }
   if (args.command === 'facts') { if (args.action !== 'check') fail('Use facts check.'); return factsCheck(resolveProject(args.project)); }
-  if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return motionCheck(resolveProject(args.project), { tell: line => process.stderr.write(`${line}\n`) }); }
+  if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return motionCheck(resolveProject(args.project), { page: args.page ?? null, tell: line => process.stderr.write(`${line}\n`) }); }
   if (args.command === 'palette') return palette(resolveProject(args.project), input);
   if (args.command === 'status') return { ok: true, ...readStatus(resolveProject(args.project)) };
   if (args.command === 'verify' && args.check) {
@@ -384,7 +384,7 @@ node scripts/palate.mjs seo check       gate-seo over dist: sitemap, robots, can
 node scripts/palate.mjs audit           the whole finished site, in plain words; "audit details" lists every page and the name an exception needs. seo check runs it too
 node scripts/palate.mjs facts check     gate-facts over dist, plus the claims in .palate/evidence/facts.json
 node scripts/palate.mjs palette --input FILE   colours to choose from, as pages: {"brand":["#00B2A9"]} or "photo":"src/shop.jpg" or "word":"waratah" or "subject":[{"name":"hammer felt","hex":"#C81E3A"}] or nothing; plus "name", "line", "action", "items", "object" (a cut-out), "count", "seed"
-node scripts/palate.mjs motion check           measures the built site in a real browser: the signature moment, touch, less movement, hidden words, half-finished stops, slow phones, jumps. Where it can't tell, it says so (exit 2) and gives pictures to look at
+node scripts/palate.mjs motion check           measures the built site in a real browser: the signature moment, touch, less movement, hidden words, half-finished stops, slow phones, jumps. Where it can't tell, it says so (exit 2) and gives pictures to look at. --page /repairs/ checks one page while you work on it, and never counts as a pass for the site
 node scripts/palate.mjs verify --check is read-only and refuses stale source/build evidence.
 release input, after deploying the verified build: {"url":"https://example.com/","host":"vercel","production":true}
 node scripts/palate.mjs release --input FILE --expect REV --op ID   needs current verification; opens the live site and refuses one that hides from search or names another address. "production":false records a preview

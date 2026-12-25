@@ -54,6 +54,10 @@ SITES.ask = {
 };
 const change = (site, file, from, to) => { assert.ok(site[file].includes(from), `the fault has something to change: ${from}`); return { ...site, [file]: site[file].replace(from, to) }; };
 const inHead = (site, file, html) => change(site, file, '</head>', `${html}</head>`);
+// A strip with four stops on it, carried sideways past the visitor. The last stop is 346 pixels from the end:
+// whole at 390 and 360 wide, and 26 pixels short at 320.
+const STRIP = (move, set = '') => ({ ...SITES.survey, 'pegs/index.html': page('The walk', `<section class="walk" data-motion="pin" style="padding:0"><div data-stage><div class="frame"><div class="strip">${['We ring you', 'We find the pegs', 'We draw it up', 'You sign it'].map((name, i) => `<div class="stop" style="left:${[20, 440, 860, 1254][i]}px"><h2>${name}</h2><p>It takes a day, and you can come along.</p></div>`).join('')}</div></div></div></section>${more}`, { script: '/walk.js', head: '<style>.frame{overflow:hidden;height:100svh}.strip{position:relative;width:1600px;height:100%;background:#e8dfc8}.stop{position:absolute;top:20%;width:250px}.stop h2,.stop p{font-size:1.5rem}.walk[data-stacked] .strip{width:auto}.walk[data-stacked] .stop{position:static}</style>' }), 'walk.js': `import { pin, along } from '/motion.js'; const strip = document.querySelector('.strip'), stops = strip.children; ${set} pin(document.querySelector('.walk'), ({ p }) => { ${move} }, { steps: 3, length: 0.6, phone: { length: 0.5 } });` });
+const TALL = style => ({ ...SITES.survey, 'pegs/index.html': page('The pegs', `<section class="tall" data-motion="pin"><div data-stage style="${style}background:#e8dfc8"><h2>Finding old pegs</h2>${['Most of them are under a fence.', 'Some are under a tree that was not there at the time.', 'A few were moved by somebody who meant well.', 'We write down which is which, and where we looked.'].map(words => `<p style="margin-top:1.4rem">${words}</p>`).join('')}</div></section>${more}`, { script: '/tall.js' }), 'tall.js': "import { pin } from '/motion.js'; pin(document.querySelector('.tall'), undefined, { phone: { length: 0.6 } });" });
 const FAULTS = [
   ['no-signature', 'nothing is marked as the moment', ['moment'], () => change(SITES.ferry, 'index.html', 'data-signature="the tide coming in"', '')],
   ['dead-signature', 'the moment is marked but nothing happens', ['moment'], () => change(SITES.ferry, 'index.html', 'calc(.12 + var(--p,1)*.7)', '.5')],
@@ -100,6 +104,13 @@ const FAULTS = [
   ['hidden-link', 'a phone number beside a calculator, when both are out of sight', ['words'], () => change(SITES.ask, 'index.html', '<p>Most yards need between twenty and sixty metres.</p><label class="later">', '<p style="opacity:0">Or ring <a href="tel:0355500199">(03) 5550 0199</a>.</p><label style="opacity:0">')],
   ['hidden-link', 'a booking button nobody gets on a phone, beside a menu that works', ['words'], () => change(SITES.survey, 'index.html', '<main>', '<style>@media(max-width:600px){.bk{opacity:0}}</style><header><a class="bk" role="button" aria-controls="x" href="/pegs/#book">Book a survey</a></header><main>')],
   ['stuck-hidden', 'a paragraph the same colour as the page', ['words'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<p style="color:#fff">Every price here includes the drive out.</p><p>A house block is')],
+  ['stuck-hidden', 'price cards stuck at no size at all', ['words'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<div class="card" style="transform:scale(0);overflow:hidden"><h3>House block</h3><p>Nineteen hundred dollars, and the plan is yours.</p></div><p>A house block is')],
+  ['stuck-hidden?', 'a card kept only for screen readers', ['words'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<div style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"><h4>Corner block</h4><p>Twenty-three hundred dollars.</p></div><p>A house block is')],
+  ['hidden-form', 'every field in an enquiry form squeezed to no width', ['words'], () => inHead(SITES.ask, 'index.html', '<style>form input,form textarea{width:0;padding:0 !important;border:0 !important}</style>')],
+  ['stuck-hidden', 'a paragraph folded to no height above another one', ['words'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<div style="height:0;overflow:hidden"><p>Every price here includes the drive out and back.</p></div><p>A house block is')],
+  ['hidden-picture', 'a photo that never shows', ['words'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<img alt="The price list on our wall" width="300" height="200" style="opacity:0" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27300%27 height=%27200%27%3E%3Crect width=%27300%27 height=%27200%27 fill=%27teal%27/%3E%3C/svg%3E"><p>A house block is')],
+  ['hidden-without-script?', 'a photo that waits for a script', ['words'], () => ({ ...change(SITES.blinds, 'index.html', '<h2 data-motion="arrive">Measured by us</h2>', '<img class="ph" style="opacity:0" alt="A fence we built" width="300" height="200" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27300%27 height=%27200%27%3E%3Crect width=%27300%27 height=%27200%27 fill=%27teal%27/%3E%3C/svg%3E"><h2 data-motion="arrive">Measured by us</h2>'), 'blind.js': `${SITES.blinds['blind.js']}document.querySelector('.ph').style.opacity=1;` })],
+  ['stuck-hidden?', 'a sentence cut into pieces that never come back', ['words'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<style>.motion-piece{opacity:0}</style><p class="cut">We walk it twice before we sign.</p><script type="module">import { pieces } from "/motion.js"; pieces(document.querySelector(".cut"))</script><p>A house block is')],
   ['stuck-hidden', 'a paragraph hidden only on a computer', ['words'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<style>@media(min-width:900px){.wide{opacity:0}}</style><p class="wide">Every price here includes the drive out.</p><p>A house block is')],
   ['cut-words?', 'a price list that scrolls sideways with nothing to say so', ['rest'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<div style="overflow-x:scroll"><div style="width:900px;display:grid;grid-template-columns:350px 550px;font-size:1.3rem"><span>House block</span><span>Nineteen hundred</span></div></div><p>A house block is')],
   ['stuck-hidden', 'a two-word headline hidden only on a phone', ['words'], () => inHead(SITES.blinds, 'index.html', '<style>@media(max-width:600px){h1{opacity:0}}</style>')],
@@ -116,6 +127,8 @@ const FAULTS = [
   ['covered-words?', 'the last words sit under a bar at the bottom', ['rest'], () => change(SITES.survey, 'index.html', '</main>', '<div style="position:fixed;inset:auto 0 0;height:110px;background:#222"></div></main>')],
   ['half-picture?', 'a patterned cover slides off a picture', ['rest'], () => { const site = FAULTS.find(([name]) => name === 'half-picture?')[3](); return { ...site, 'fares/index.html': site['fares/index.html'].replace('inset:0;background:#111', 'inset:0;background:linear-gradient(45deg,#111,#345)') }; }],
   ['half-picture?', 'a photo behind a panel wherever you stop', ['rest'], () => change(SITES.survey, 'index.html', '<p>A house block is', '<div style="position:relative;width:340px;height:260px"><img alt="A peg in long grass" width="340" height="260" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27340%27 height=%27260%27%3E%3Crect width=%27340%27 height=%27260%27 fill=%27teal%27/%3E%3C/svg%3E"><div style="position:absolute;inset:0;background:#f3efe4">Every peg is photographed.</div></div><p>A house block is')],
+  ['cut-words', 'a pinned strip whose last stop is cut off on a small phone and nowhere else', ['rest'], () => STRIP('strip.style.transform = `translateX(${-p * (strip.offsetWidth - innerWidth)}px)`')],
+  ['cut-words', 'a pinned scene with a fixed height, and more words than a small phone can hold', ['rest'], () => TALL('height:100svh;overflow:hidden;')],
   ['scroll-trap', 'a finger on the moment cannot scroll the page', ['moment'], () => inHead(SITES.blinds, 'index.html', '<style>.blind{touch-action:none !important}</style>')],
 ];
 
@@ -141,6 +154,51 @@ for (const [name, what, parts, make] of FAULTS) test(`fault, ${name}: ${what}`, 
   assert.ok(list.some(item => item.code === code), `found ${[...result.problems, ...result.unsure].map(item => item.code).join(', ') || 'nothing'} instead`);
   assert.equal(result.ok, result.problems.length ? false : null);
   for (const item of [...result.problems, ...result.unsure]) { assert.ok(item.says && item.fix); if (parts[0] === 'rest' || /^hidden|^stuck/.test(code)) { assert.ok(item.look.length, 'there is a picture to look at'); for (const name of item.look) assert.ok(fs.statSync(path.join(project, name)).size > 1000); } }
+});
+test('a strip moved by along() shows every stop whole, on the smallest phone too', async t => {
+  const result = await motionCheck(build(t, STRIP('go(p)', 'const go = along(strip, stops);')), { parts: ['rest'] });
+  assert.deepEqual([result.problems, result.unsure], [[], []]);
+  const html = STRIP('go(p)', 'const go = along(strip, stops);'); await live(t, html['pegs/index.html'].replace('</body>', `<script type="module">${html['walk.js']}</script></body>`).replace('<script type="module" src="/walk.js"></script>', ''), async view => {
+    const room = await view.run(() => document.querySelector('.walk').offsetHeight - innerHeight);
+    for (let i = 0; i < 4; i++) { await roll(view, i ? (room * (i - 1)) / 3 : 0, (room * i) / 3); await settle(); const [left, right] = await view.run(i => { const box = document.querySelectorAll('.stop')[i].getBoundingClientRect(); return [box.left, box.right]; }, i); assert.ok(left >= 8 && right <= 312, `stop ${i + 1} runs from ${left} to ${right}`); }
+  }, { width: 320, height: 568, touch: true });
+});
+test('a scene with more words than the screen can hold is read to the end before it stays put', async t => {
+  assert.deepEqual((({ problems, unsure }) => [problems, unsure])(await motionCheck(build(t, TALL('')), { parts: ['rest'] })), [[], []]);
+  const html = TALL(''); await live(t, html['pegs/index.html'].replace('<script type="module" src="/tall.js"></script>', `<script type="module">${html['tall.js']}</script>`), async view => {
+    const [over, room] = await view.run(() => { const stage = document.querySelector('[data-stage]'); return [stage.offsetHeight - innerHeight, document.querySelector('.tall').offsetHeight - innerHeight]; }); assert.ok(over > 40, `it is taller than the screen by ${over}`);
+    await roll(view, 0, over + 60); await settle(); const { bottom, p } = await view.run(() => ({ bottom: [...document.querySelectorAll('.tall p')].at(-1).getBoundingClientRect().bottom, p: getComputedStyle(document.querySelector('.tall')).getPropertyValue('--p') }));
+    assert.ok(bottom < 569, `the last words end at ${bottom}`); assert.equal(Number(p), 1, 'and then the scene plays'); assert.ok(room > over + 200);
+  }, { width: 320, height: 568, touch: true });
+});
+test('one page can be checked by itself, and that never reads as a pass for the site', async t => {
+  const project = build(t, SITES.survey), one = await motionCheck(project, { page: '/pegs/', parts: ['words'] });
+  assert.deepEqual([one.pages, one.ok, one.problems, one.unsure], [['/pegs/'], false, [], []]);
+  const whole = await motionCheck(project, { page: 'pegs' });
+  assert.deepEqual([whole.pages, whole.problems, whole.ok, whole.verdict], [['/pegs/'], [], null, 'nothing wrong on /pegs/, and the rest was not checked']); assert.match(whole.next, /without --page/);
+  await assert.rejects(motionCheck(project, { page: '/nowhere/' }), error => error.code === 'NO_PAGE' && /\/pegs\//.test(error.message));
+});
+test('a browser that cannot start says why, and what to do', { skip: process.platform === 'win32' }, async t => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'palate-motion-')), saved = process.env.PALATE_BROWSER; t.after(() => { fs.rmSync(folder, { recursive: true, force: true }); if (saved === undefined) delete process.env.PALATE_BROWSER; else process.env.PALATE_BROWSER = saved; });
+  const fake = (name, lines) => { const file = path.join(folder, name); fs.writeFileSync(file, `#!/bin/sh\n${lines}\n`, { mode: 0o755 }); process.env.PALATE_BROWSER = file; };
+  fake('sandboxed', 'echo "FATAL:mach_port_rendezvous_mac.cc: bootstrap_check_in: Permission denied (1100)" >&2; exit 1');
+  await assert.rejects(openBrowser(), error => error.code === 'NO_BROWSER' && /sandbox/.test(error.message) && /Permission denied/.test(error.message) && /Nothing was measured/.test(error.message));
+  fake('broken', 'echo "cannot open shared object file: libnss3.so" >&2; exit 127');
+  await assert.rejects(openBrowser(), error => /libnss3/.test(error.message) && !/sandbox/.test(error.message));
+});
+test('words lost only when the script fails are shown on the page where they are lost', async t => {
+  const project = build(t, change(SITES.survey, 'index.html', '<p>A house block is', '<script>document.documentElement.classList.add("js")</script><style>.js .fee:not(.in){opacity:0}</style><p class="fee">Call-outs $165</p><script type="module" src="/fee.js"></script><p>A house block is'));
+  fs.writeFileSync(path.join(project, 'dist/fee.js'), "document.querySelector('.fee').classList.add('in')");
+  const { unsure: [item, ...others] } = await motionCheck(project, { parts: ['words'] });
+  assert.deepEqual([item.code, others], ['hidden-without-script', []]); assert.match(item.says, /if a script fails to load.*Call-outs/); assert.match(item.look[0], /script-blocked/);
+});
+test('a price inside a bigger number does not count as the same words', async t => {
+  const result = await motionCheck(build(t, change(SITES.survey, 'index.html', '<p>A house block is', '<p>Boxes 1650 each</p><style>@media(max-width:600px){.x{display:none}}</style><p class="x">650</p><p>A house block is')), { parts: ['words'] });
+  assert.match(result.unsure.map(item => item.says).join(), /"650"/); assert.match(result.unsure[0].says, /no place of its own/);
+});
+test('one thing left out on several pages is asked about once', async t => {
+  const pause = '<main><p hidden>Pause the film</p>', result = await motionCheck(build(t, change(change(SITES.survey, 'index.html', '<main>', pause), 'pegs/index.html', '<main>', pause)), { parts: ['words'] });
+  assert.deepEqual(result.unsure.map(item => item.page), ['/']);
 });
 test('the same fault in the bar on every page is said once', async t => {
   const bar = '<header style="padding:1rem"><a href="tel:0355500100" style="color:#fff">(03) 5550 0100</a></header><main>', result = await motionCheck(build(t, change(change(SITES.survey, 'index.html', '<main>', bar), 'pegs/index.html', '<main>', bar)), { parts: ['words'] });
