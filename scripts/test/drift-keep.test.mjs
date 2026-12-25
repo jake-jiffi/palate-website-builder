@@ -39,7 +39,8 @@ test('a stray colour is matched, said once in plain words, and not mentioned aga
 });
 
 test('what cannot be settled is put once, then stops blocking', async t => {
-  const project = await finished(room(t)); fakeBuild(project);
+  // Still being built, so an open question is still owed. On a finished site it waits for the owner.
+  const project = await finished(room(t)); fakeBuild(project); edit(project, 'palate.project.json', '"stage":"verified"', '"stage":"selected"');
   edit(project, 'src/components/JobCard.astro', 'color: var(--color-brick)', 'color: #ff00ff');
   const first = await run(project, 'keep', { event: 'edit' });
   assert.deepEqual([first.ok, first.repeat, first.left.length], [false, false, 1]); assert.match(first.left[0].say, /^That \w+ isn't one of your colours\. The closest is .*Keep the new/); assert.doesNotMatch(first.left[0].say, JARGON); assert.deepEqual(first.say, []);
@@ -152,6 +153,22 @@ test('a preview build hides every page from search, and that excuses none of the
   assert.match((await run(project, 'keep', { event: 'start' })).say[0], /has 3 pages/);
 });
 
+test('finished means verified or released, and nothing else', async t => {
+  const project = await finished(room(t)); fakeBuild(project); const file = path.join(project, 'palate.project.json');
+  const as = value => { const state = JSON.parse(fs.readFileSync(file)); for (const key of ['release', 'keep']) delete state[key]; fs.writeFileSync(file, JSON.stringify({ ...state, stage: 'selected', verification: [], ...value })); };
+  const status = async () => (await run(project, 'status')).finished, passed = { id: 'v', at: new Date().toISOString(), result: 'passed', required: [], checks: [] };
+  // Chosen and built, and nobody has checked it. An edit makes the plugin's own folder, which says nothing.
+  as({}); await run(project, 'keep', { event: 'edit' }); assert.ok(fs.existsSync(path.join(project, '.palate/keep')), 'the folder is there');
+  assert.equal(await status(), false);
+  const back = await run(project, 'keep', { event: 'start' });
+  assert.doesNotMatch(back.say.join(' '), /It's finished|put it online/); assert.match(back.say.join(' '), /isn't finished/); assert.match(back.do, /live-build\.md/); assert.match(back.do, /critic/); assert.match(back.do, /`verify`/); assert.doesNotMatch(back.do, /This is a finished Palate site/);
+  as({ stage: 'building' }); assert.equal(await status(), false); as({ keep: { before: 'x', at: 'y' } }); assert.equal(await status(), false, 'an older site met half way');
+  as({ verification: [{ ...passed, result: 'failed' }] }); assert.equal(await status(), false);
+  as({ stage: 'verified' }); assert.equal(await status(), true); as({ stage: 'building', verification: [passed] }); assert.equal(await status(), true, 'edited since it was verified');
+  const release = { url: 'https://wattlestreet.example/', at: new Date().toISOString() };
+  as({ stage: 'released', release }); assert.equal(await status(), true); as({ release: { ...release, production: false } }); assert.equal(await status(), false, 'a preview is not a release');
+  as({ release: { ...release, waitingFor: 'https://x.example' } }); assert.equal(await status(), false, 'nor is an address nobody has connected');
+});
 test('coming back: two lines on the site, then a few things worth doing', async t => {
   const project = await finished(room(t)); fakeBuild(project);
   let result = await run(project, 'keep', { event: 'start' });

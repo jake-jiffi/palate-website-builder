@@ -301,7 +301,7 @@ export async function execute(args) {
   if (args.command === 'look') return look(resolveProject(args.project), { page: args.page, tell: line => process.stderr.write(`${line}\n`) });
   if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return motionCheck(resolveProject(args.project), { tell: line => process.stderr.write(`${line}\n`) }); }
   if (args.command === 'palette') return palette(resolveProject(args.project), input);
-  if (args.command === 'status') return { ok: true, ...readStatus(resolveProject(args.project)) };
+  if (args.command === 'status') { const status = readStatus(resolveProject(args.project)); return { ok: true, finished: wasFinished(status.state), ...status }; }
   if (args.command === 'verify' && args.check) {
     const status = readStatus(resolveProject(args.project));
     if (!status.validity.verificationCurrent) fail('No current passing verification for the selected source and build.', 'NOT_VERIFIED');
@@ -348,10 +348,13 @@ export async function execute(args) {
       const verification = runVerification(project, state, input); state.verification.push(verification); state.stage = verification.result === 'passed' ? 'verified' : 'building'; details.verification = verification;
     } else if (args.command === 'release') {
       const status = readStatus(project);
-      if (!status.validity.verificationCurrent) fail('Release needs a current passing verification of the selected source and build. Run verify, then deploy that build.', 'NOT_VERIFIED');
-      const verification = [...state.verification].reverse().find(record => record.result === 'passed' && record.sourceFingerprint === status.validity.sourceFingerprint && record.buildFingerprint === status.validity.buildFingerprint);
-      state.release = { ...receipt, at: new Date().toISOString(), decisionId: state.selection.decisionId, verificationId: verification.id, sourceFingerprint: status.validity.sourceFingerprint, buildFingerprint: status.validity.buildFingerprint };
-      state.stage = receipt.production && !receipt.waitingFor ? 'released' : 'verified'; details.release = state.release;
+      const { ungraded } = status.validity.verificationCurrent ? {} : status.validity;
+      if (ungraded && input.ungraded !== true) fail(`The only thing missing is the taste grade: ${ungraded} To release without it, add "ungraded":true to the input, and tell the person it wasn't graded.`, 'NOT_GRADED');
+      if (!status.validity.verificationCurrent && !ungraded) fail('Release needs a current passing verification of the selected source and build. Run verify, then deploy that build.', 'NOT_VERIFIED');
+      const verification = ungraded ? state.verification.at(-1) : [...state.verification].reverse().find(record => record.result === 'passed' && record.sourceFingerprint === status.validity.sourceFingerprint && record.buildFingerprint === status.validity.buildFingerprint);
+      state.release = { ...receipt, ...(ungraded && { ungraded }), at: new Date().toISOString(), decisionId: state.selection.decisionId, verificationId: verification.id, sourceFingerprint: status.validity.sourceFingerprint, buildFingerprint: status.validity.buildFingerprint };
+      if (receipt.production && !receipt.waitingFor) state.stage = 'released'; else if (!ungraded) state.stage = 'verified';
+      details.release = state.release; if (ungraded) details.say = `Released without a taste grade. Tell the person this site wasn't graded, and why: ${ungraded}`;
     } else if (args.action === 'create') details.checkpoint = createCheckpoint(project, state);
     else if (args.action === 'restore') {
       if (!args.into) fail('checkpoint restore needs --into <empty directory>.');

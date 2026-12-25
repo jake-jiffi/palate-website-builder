@@ -26,6 +26,8 @@ export async function finished(root) {
   for (const id of ['a', 'b']) { write(project, `src/directions/${id}/index.astro`, `<h1>${id}</h1>`); await mutate(project, 'option', { id, status: 'ready', referenceDecisions: [{ slug: 'aesop' }], readsUnchecked: 'a test fixture reads no library', label: id, previewUrl: `http://127.0.0.1:4321/_palate/directions/${id}` }); }
   await mutate(project, 'select', { optionId: 'a' });
   fs.cpSync(overlay, project, { recursive: true });
+  // Verified once. The checks themselves are tested elsewhere.
+  const file = path.join(project, 'palate.project.json'), state = JSON.parse(fs.readFileSync(file, 'utf8')); fs.writeFileSync(file, JSON.stringify({ ...state, stage: 'verified' }));
   return project;
 }
 let packages = null;

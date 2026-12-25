@@ -324,6 +324,16 @@ test('seo, facts and taste bind verification, and release needs a verified build
   assert.equal(unread.result, 'failed'); assert.deepEqual(unread.why, ["taste wasn't judged: The model could not be downloaded."]);
   await assert.rejects(mutate(project, 'verify', { ...never, reviews: [never.reviews[0], { scope: 'taste', unjudged: ' ' }] }), /passed or failed/);
   await assert.rejects(mutate(project, 'verify', { ...never, reviews: [{ scope: 'browser', unjudged: 'No browser.' }] }), /passed or failed/);
+  // It can still go live, if somebody says so in as many words. The record says it wasn't graded.
+  const web = await (await import('node:http')).createServer((req, res) => res.end('ok')); await new Promise(resolve => web.listen(0, '127.0.0.1', resolve)); t.after(() => web.close());
+  const put = { url: `http://127.0.0.1:${web.address().port}/`, host: 'vercel', production: false };
+  write(project, 'src/ungraded.txt', 'a site that has never passed'); await ready(project); const alone = (await mutate(project, 'verify', never)).verification; assert.deepEqual(alone.why, ["taste wasn't judged: The model could not be downloaded."]);
+  await assert.rejects(mutate(project, 'release', put), /only thing missing is the taste grade.*"ungraded":true.*wasn't graded/s);
+  const gone = await mutate(project, 'release', { ...put, ungraded: true });
+  assert.equal(gone.release.ungraded, 'The model could not be downloaded.'); assert.match(gone.say, /wasn't graded/); assert.equal(gone.stage, 'building', 'a preview of an unverified site is still being built');
+  // It excuses the grade and nothing else.
+  await ready(project); await mutate(project, 'verify', { ...never, reviews: [never.reviews[1]] }); await assert.rejects(mutate(project, 'release', { ...put, ungraded: true }), /current passing verification/, 'the journeys were never walked');
+  await ready(project); await mutate(project, 'verify', never); write(project, 'src/late.txt', 'late'); await assert.rejects(mutate(project, 'release', { ...put, ungraded: true }), /current passing verification/, 'changed since'); fs.rmSync(path.join(project, 'src/late.txt'));
   // Release: refused without a current verification, refused when the URL does not answer, recorded when it does.
   const http = await import('node:http');
   const server = http.createServer((req, res) => { res.statusCode = req.url === '/' ? 200 : 404; res.end('ok'); });

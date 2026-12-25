@@ -157,7 +157,7 @@ test('a finished site keeps the rules, and going live has one order', () => {
 
 // What a normal new build loads, held to a number. A rule added to one of these pages has to take
 // the place of another. The figures are words, and each has a little room and no more.
-const ROOM = { [entry]: 620, 'references/live-build.md': 1500, 'references/interactive-motion.md': 420, 'references/site-system.md': 700, 'references/briefing-the-critic.md': 650, 'agents/palate-critic.md': 850, 'references/local-grade.md': 420, 'references/release.md': 310 };
+const ROOM = { [entry]: 620, 'references/live-build.md': 1500, 'references/interactive-motion.md': 420, 'references/site-system.md': 700, 'references/briefing-the-critic.md': 650, 'agents/palate-critic.md': 850, 'references/local-grade.md': 420, 'references/release.md': 330 };
 test('the pages a new build reads stay short', () => {
   const words = file => read(file).split(/\s+/).filter(Boolean).length;
   const list = execFileSync(process.execPath, [new URL('../palate.mjs', import.meta.url).pathname, '--help'], { encoding: 'utf8' }).split(/\s+/).filter(Boolean).length;

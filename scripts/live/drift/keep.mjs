@@ -92,6 +92,8 @@ export async function keep(project, event, { build: make = runBuild, look = chec
   // site, and that is no reason to stop checking a finished one.
   if (event !== 'publish' && (!chosen || (!built(project) && !(event === 'edit' && readLast(project).known)))) return idle;
   if (event === 'publish' && !chosen) return { ...idle, ok: false, active: true, say: ['This site has no chosen design yet, so it isn\'t ready to go live.'], do: 'Select a direction and build the site before publishing.', notRun: ['No direction is chosen yet.'] };
+  // Chosen and built isn't finished. Whoever comes back to it carries on where the checks are still to do.
+  if (event === 'start' && !wasFinished(state)) { const name = siteName(project); return { ...idle, active: true, finished: false, say: [`${name} isn't finished yet. The design is chosen and it's built, and the final checks haven't passed.`], do: `This site isn't finished, so it isn't ready to publish. Run ${command('status')} --project "${project}", then carry on from step 4 of references/live-build.md in the Palate package: the pages still to do, the independent critic, the facts, each journey in a browser, and \`verify\`. Speak to the owner in plain words.` }; }
   if (event === 'start') { await meet(project, chosen, { all: true }); if (!readLast(project).known) saveLast(project, { known: routes(project) }); return welcome(project, readState(project), chosen); }
 
   await meet(project, chosen, { all: false });
@@ -187,10 +189,11 @@ function siteFacts(project) {
   return facts;
 }
 const day = value => new Date(value).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' });
+const cleanTitle = text => text.replace(/&amp;/g, '&').replace(/&(?:#39|rsquo|apos);/g, '’').split(/\s+[|·–—]\s+/)[0].trim();
+/** What the owner would call it. */
+function siteName(project, home = readBuilt(project, { heads: true }).pages.find(page => page.route === '/')) { const { name } = siteFacts(project); return name && name !== 'Website project' ? name : cleanTitle(home?.title || 'Your site'); }
 function welcome(project, state, chosen) {
-  const { pages } = readBuilt(project, { heads: true }), shown = pages.filter(page => !page.redirect && !page.error && !page.noindex), facts = siteFacts(project);
-  const clean = text => text.replace(/&amp;/g, '&').replace(/&(?:#39|rsquo|apos);/g, '’').split(/\s+[|·–—]\s+/)[0].trim();
-  const home = shown.find(page => page.route === '/'), name = facts.name && facts.name !== 'Website project' ? facts.name : clean(home?.title || 'Your site');
+  const { pages } = readBuilt(project, { heads: true }), shown = pages.filter(page => !page.redirect && !page.error && !page.noindex), clean = cleanTitle, home = shown.find(page => page.route === '/'), name = siteName(project, home);
   const menu = menuWords(home);
   const rest = shown.filter(page => page !== home && !isPlain(page.route)).map(page => menu.get(page.route) || clean(page.title)).filter(Boolean);
   const list = rest.length ? `: home${rest.length > 4 ? `, ${rest.slice(0, 4).join(', ')} and ${rest.length - 4} more` : `, ${rest.join(', ')}`}` : '';

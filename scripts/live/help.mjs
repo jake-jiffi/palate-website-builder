@@ -40,7 +40,7 @@ ${run} system add --input FILE    {"name":"Red","colour":"#c8102e"} or {"name":"
   [['keep'], `${run} keep --event start|edit|publish    a finished site: where it's up to, after an edit, before going live`],
   [['release'], `${run} release --input FILE --expect REVISION --op UNIQUE_ID    after deploying the verified build
 {"url":"https://example.com/","host":"vercel","production":true}
-Needs a current verification. Opens the live site, and refuses one that hides from search or names another address. "production":false records a preview.`],
+Needs a current verification. If all it lacks is a taste grade that couldn't run, add "ungraded":true and tell the person it wasn't graded. Opens the live site, and refuses one that hides from search or names another address. "production":false records a preview.`],
   [['checkpoint'], `${run} checkpoint create --expect REVISION --op UNIQUE_ID
 ${run} checkpoint restore --id HASH --into /absolute/empty-target --expect REVISION --op UNIQUE_ID
 The original stays as it is, and the new folder records where it came from. Verify the restored site again.

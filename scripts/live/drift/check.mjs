@@ -16,7 +16,8 @@ const LAST = '.palate/keep/last.json';
 export const readLast = project => { try { return json(confined(project, LAST)); } catch { return { keys: [], at: 0 }; } };
 export function saveLast(project, value) { fs.mkdirSync(confined(project, '.palate/keep'), { recursive: true }); atomicJson(confined(project, LAST), { ...readLast(project), ...value }); }
 /** Once a site has been finished, something different on it may be what its owner asked for. Until then it is only unfinished. */
-export const wasFinished = state => ['verified', 'released'].includes(state.stage) || Boolean(state.release || state.keep) || (state.verification || []).some(item => item.result === 'passed');
+/** Verified once, or released. Nothing else: not a chosen design, a build, or the folder this keeps its notes in. */
+export const wasFinished = state => ['verified', 'released'].includes(state.stage) || Boolean(state.release && state.release.production !== false && !state.release.waitingFor) || (state.verification || []).some(item => item.result === 'passed');
 export const keyOf = item => [item.rule, item.file, item.selector || item.name || '', item.property || '', item.value || '', item.route || ''].join('|');
 
 /** Findings recorded when this check first met an older site. Its hash sits in the project record, so

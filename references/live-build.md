@@ -67,7 +67,7 @@ Then run `node scripts/palate.mjs verify` with its input. It needs all of these 
 - `seo check`, which runs the whole site audit and says in plain words what to fix.
 - `node scripts/palate.mjs facts check`. In `.palate/evidence/facts.json`, quote every year, count, price, rating, guarantee, area, named customer and testimonial with its client source, and name the strongest fact as `opening`. Correct or remove what has no source.
 - A browser review: each journey walked, with normal motion, then reduced, then no JavaScript.
-- Taste: the second judge, separate from the builder and the critic. `node <package>/scripts/reference-capture/grade-local.mjs --url <preview> --out .palate/grade` prints each step as you reach it. It needs a one-off download of about 356MB. If you can't have that, record why as `unjudged` and say so at handover. It passes at `comparable` or `better`; worse is a design gap to fix, then grade again.
+- Taste: the second judge, separate from the builder and the critic. `node <package>/scripts/reference-capture/grade-local.mjs --url <preview> --out .palate/grade` prints each step as you reach it. It needs a one-off download of about 356MB. If you can't have that, record why as `unjudged` and say at handover that it wasn't graded: `verify` then fails for that alone, and `release` still takes it, marked ungraded, if the person agrees. It passes at `comparable` or `better`; worse is a design gap to fix, then grade again.
 
 Before handing over, run `npm audit`. Reopen the preview after the native session returns, so you never hand over a dead link. Say plainly whether the critic's target was met and what you couldn't test.
 
