@@ -8,10 +8,11 @@ import { pathToFileURL } from 'node:url';
 import { audit, say } from './index.mjs';
 import { readSite } from './site.mjs';
 import { WORDS } from './words.mjs';
+import { keyIn } from './checks.mjs';
 import { menuWords, isPlain } from '../drift/built.mjs';
 
 const ADDRESS = new Set(['address_unknown', 'address_mismatch', 'local_address']);
-const HARM = new Set(['hidden_from_search', 'home_missing', 'page_forwarded', 'crawler_exclusion_review', 'form_goes_nowhere', 'address_mismatch', 'local_address']);
+const HARM = new Set(['hidden_from_search', 'home_missing', 'page_forwarded', 'crawler_exclusion_review', 'form_goes_nowhere', 'address_mismatch', 'local_address', 'secret_published']);
 const own = (project, name) => path.join(project, '.palate/runtime/live/audit', name);
 /** Made with a copy that already asked the audit before publishing, so it was held to it from the start. */
 export const heldToIt = project => fs.existsSync(own(project, 'publish.mjs'));
@@ -30,6 +31,13 @@ export async function judge(project, { asLive = false, address = null, details =
   const order = Object.keys(WORDS), rank = item => (WORDS[item.code]?.never ? 0 : 1000) + order.indexOf(item.code);
   return { result, stops, newer: findings.filter(item => !stops.includes(item)).sort((a, b) => rank(a) - rank(b)), unsure: findings.length < result.findings.length };
 }
+
+/** Private keys in the finished copy, asked on its own so that nothing else going wrong can hide one. */
+export function keysIn(project) {
+  const root = path.join(project, 'dist'); if (!fs.existsSync(root)) return [];
+  return fs.readdirSync(root, { recursive: true }).map(String).filter(name => /\.(?:html?|m?js|json|txt|css|xml|map|svg)$/i.test(name)).flatMap(name => { const file = path.join(root, name); if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return []; const key = keyIn(fs.readFileSync(file, 'utf8')); return key ? [{ code: 'secret_published', page: null, detail: `${key} in ${name}` }] : []; });
+}
+export const keyWords = items => `There's a private key in the finished site (${[...new Set(items.map(item => item.detail))].slice(0, 4).join('; ')}). Anyone could use it. Take it out, and replace it with the service that issued it, because it can't be trusted now.`;
 
 const listed = (items, result, head) => say({ ...result, left: items, excused: [], notes: [], ok: false, details: true }).replace(/^[^\n]*/, head);
 /** `audit` on a finished site that came from an older copy: the same words, with what stops it first. */

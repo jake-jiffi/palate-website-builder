@@ -139,7 +139,7 @@ export const WORDS = {
   headers_missing: w('The site is missing some of the safety instructions browsers follow.', "They stop other sites from tricking your visitors or misusing your pages.", "I'll put them back."),
   policy_blocks_content: w("The site's safety settings would block something a page needs.", 'It works on this computer and breaks once the site is live.', "I'll host it with the site, or allow that one source."),
   draft_published: w('Private working files are in the finished site.', 'Anyone could open them.', "I'll take them out and build again.", true),
-  secret_published: w('A private key is in the finished site.', 'Anyone could copy it and use your account.', "I'll take it out. Then you should replace that key with whoever issued it, because it can't be trusted now.", true),
+  secret_published: w('A private key is in the finished site.', 'Anyone could use it.', "I'll take it out. Then replace it with the service that issued it, because it can't be trusted now.", true),
   tracking_without_consent: w('Visitor tracking starts before anyone has agreed to it.', 'That can break privacy rules, and visitors were not asked.', "I'll move it behind the yes or no question."),
   measurement_id_wrong: w("A visitor-counting ID isn't right, so nothing would be counted.", "You'd see no visits and not know why.", "I'll check the ID with you."),
 

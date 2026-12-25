@@ -17,7 +17,7 @@ import { addToGuide, refreshGuideFiles } from './guide.mjs';
 import { holdUp } from './compare.mjs';
 import { checkFinish } from './finish.mjs';
 import { readSystem } from './tokens.mjs';
-import { judge, heldToIt, offer, row, todo } from '../audit/publish.mjs';
+import { judge, heldToIt, offer, row, todo, keysIn, keyWords } from '../audit/publish.mjs';
 
 const live = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const template = () => [path.join(live, '../template'), path.join(live, '../../templates/live-astro-project')].find(at => fs.existsSync(at));
@@ -73,7 +73,7 @@ function putBack(project) { const [aside, dist] = [confined(project, '.palate/ke
 async function outgoing(project, { build, spent, took }) {
   if (heldToIt(project)) return judge(project, { asLive: true, address: true });
   const release = readState(project).release, address = process.env.SITE_URL || (release && release.production !== false ? new URL(release.url).origin : null);
-  if (spent + took * 1.3 > LIMIT) return { stops: [], newer: [], skipped: "The site takes too long to build for it to be looked over as its host would build it, so it couldn't be checked for being hidden from search or for forms that go nowhere." };
+  if (spent + took * 1.3 > LIMIT) return { stops: [], newer: [], tell: "I skipped looking the site over for being hidden from search or for forms that go nowhere, because it takes too long to build. It's still going out. Want me to look it over now?", skipped: "The site takes too long to build for it to be looked over as its host would build it, so it couldn't be checked for being hidden from search or for forms that go nowhere." };
   fs.mkdirSync(confined(project, '.palate/keep'), { recursive: true }); fs.renameSync(confined(project, 'dist'), confined(project, '.palate/keep/dist'));
   try {
     const problem = await build(project, { SITE_ENV: 'production', ...(address && { SITE_URL: address }) });
@@ -144,15 +144,18 @@ export async function keep(project, event, { build: make = runBuild, look = chec
   const done = finish(result); if (!done.ok) return done;
   if (silent.length) { saveLast(project, { held: [...new Set([...(readLast(project).held || []), ...silent.map(keyOf)])] }); return { ...done, ok: false, do: `${report([], result, project, silent).do}\n\nThen publish again. What is left as it is by then goes live that way, and won't hold it again.` }; }
   // The site as visitors and search engines will meet it. An audit that breaks is said, and stops nobody.
+  const secret = found => ({ ...done, ok: false, say: [...done.say, keyWords(found)], do: `This has to be fixed before the site goes live. Tell the owner, and never repeat the key:\n${keyWords(found)}\n\nTake it out of the source and build again. If the site needs it, it belongs in the host's settings, read on the server.` });
+  const keys = keysIn(project); if (keys.length) return secret(keys);
   let sent; try { sent = await inspect(project, { build, spent: Date.now() - began, took: Math.max(took, last.took || 0) }); } catch (error) { sent = { stops: [], newer: [], skipped: `The finished site couldn't be checked for being hidden from search or for forms that go nowhere: ${error.message}` }; }
   saveLast(project, { took, at: Date.now() });
+  const late = sent.stops.filter(item => item.code === 'secret_published'); if (late.length) return secret(late);
   if (sent.stops.length) return { ...done, ok: false, do: `This has to be fixed before the site goes live:\n${todo(sent.stops)}\n\nFix each one, build and publish again. If the owner means a page to stay out of search, record that: ${command('audit details')} --project "${project}" names it.` };
   const heard = readLast(project).heard || [], name = item => `${item.code}|${item.page || ''}`, newer = sent.newer.filter(item => !heard.includes(name(item))), offered = offer(newer);
   const context = [offered && `The person has been told about these and asked if they want them fixed. Fix them if they say yes:\n${newer.slice(0, 40).map(row).join('\n')}\nAll of it: ${command('audit details')} --project "${project}"`, sent.unsure && !heard.includes('unsure') && "Couldn't tell whether search engines can find this site, because its address isn't recorded. Open it once it's live and look at /robots.txt.", sent.skipped].filter(Boolean).join('\n\n');
   const hear = () => saveLast(project, { heard: [...heard, ...newer.map(name), ...(sent.unsure ? ['unsure'] : [])] });
   // What nobody answered goes live as it is. The owner hears about it, once.
-  const told = readLast(project).told || [], alone = (result.asked || []).filter(item => !told.includes(keyOf(item))), left = leftAlone(project, alone), live = [left, offered].filter(Boolean).join(' ') || undefined, before = done.say;
-  if (live || context) { saveLast(project, { told: [...told, ...alone.map(keyOf)] }); hear(); Object.assign(done, { ...(live && { live, say: [...done.say, ...[left, offered].filter(Boolean)] }), ...(context && { context }) }); }
+  const told = readLast(project).told || [], alone = (result.asked || []).filter(item => !told.includes(keyOf(item))), left = leftAlone(project, alone), live = [left, offered, sent.tell].filter(Boolean).join(' ') || undefined, before = done.say;
+  if (live || context) { saveLast(project, { told: [...told, ...alone.map(keyOf)] }); hear(); Object.assign(done, { ...(live && { live, say: [...done.say, ...[left, offered, sent.tell].filter(Boolean)] }), ...(context && { context }) }); }
   if (!last.known) return done;
   // A page nobody has published before is held once against its siblings. Once: a small page can be what the owner wants.
   const held = last.held || [], fresh = result.pages.filter(page => !last.known.includes(page.route) && !held.includes(page.route) && !page.noindex && !page.error && !isPlain(page.route)).slice(0, 3), notes = [];

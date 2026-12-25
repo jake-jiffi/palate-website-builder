@@ -7,7 +7,9 @@ import { samePage, isLocal, sha } from './site.mjs';
 import { allowed, readSitemap, everyPageHeaders, policyAllows, forwards } from './rules.mjs';
 
 const TAGS = [/googletagmanager\.com\/gt(?:ag|m)/i, /\bgtag\s*\(/, /google-analytics\.com/i, /connect\.facebook\.net|\bfbq\s*\(/i, /clarity\.ms\/tag/i, /snap\.licdn\.com/i, /bat\.bing\.com/i, /analytics\.tiktok\.com/i, /static\.hotjar\.com/i, /plausible\.io\/js/i, /cdn\.segment\.com/i];
-const SECRETS = /\bsk_live_\w{8,}|\brk_live_\w{8,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\bghp_\w{30,}|\bxox[bp]-[\w-]{20,}|\bsk-ant-[\w-]{20,}|\bre_[A-Za-z0-9]{8,}_[A-Za-z0-9]{12,}/;
+const SECRETS = [['a Stripe', /\b[sr]k_live_\w{8,}/], ['an Amazon Web Services', /\bAKIA[0-9A-Z]{16}\b/], ['a GitHub', /\bghp_\w{30,}/], ['a Slack', /\bxox[bp]-[\w-]{20,}/], ['an Anthropic', /\bsk-ant-[\w-]{20,}/], ['a Resend', /\bre_[A-Za-z0-9]{8,}_[A-Za-z0-9]{12,}/], ['a server\'s', /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/]];
+/** What kind of private key a file holds, as "a Stripe key". Never the key. */
+export const keyIn = text => { const found = SECRETS.find(([, pattern]) => pattern.test(text || '')); return found ? `${found[0]} key` : null; };
 const PLACEHOLDER = /[Ll]orem ipsum|\{\{|\}\}|\bWebsite project\b|The project is ready for design|\[(?:[Ii]nsert|[Yy]our|[Aa]dd)\b[^\]]*\]|\[object Object\]|\b[Yy]our text here\b/;
 /** Fine inside a sentence ("date TBC"), unfinished as a heading or on its own. */
 const UNFINISHED = /\b(?:TBC|TBD|TODO)\b|^(?:coming soon|untitled|your text here)$/i;
@@ -387,7 +389,7 @@ export function check(site, { preview = false } = {}) {
 
   // ---------------------------------------------------------------- what must never be published
   const drafts = site.names.filter(name => /^(?:_palate|directions|style-guide|\.palate|src)\/|(?:^|\/)\.env|palate\.project\.json$|\.map$|(?:^|\/)\.git\//.test(name)); if (drafts.length) add('draft_published', null, drafts.slice(0, 5).join(', '));
-  for (const name of site.names.filter(one => /\.(?:html?|m?js|json|txt|css|xml)$/i.test(one))) if (SECRETS.test(site.text(`/${name}`) || '')) add('secret_published', null, name);
+  for (const name of site.names.filter(one => /\.(?:html?|m?js|json|txt|css|xml)$/i.test(one))) { const key = keyIn(site.text(`/${name}`)); if (key) add('secret_published', null, `${key} in ${name}`); }
   const ids = facts.measurement || {};
   if ((ids.gtmId && (ids.ga4Id || ids.metaPixelId)) || (ids.ga4Id && !/^G-[A-Z0-9]+$/.test(ids.ga4Id)) || (ids.metaPixelId && !/^[1-9]\d+$/.test(ids.metaPixelId)) || (ids.gtmId && !/^GTM-[A-Z0-9]+$/.test(ids.gtmId))) add('measurement_id_wrong');
   for (const page of pages) if (page.of('script', 'noscript', 'iframe', 'img').some(item => { const text = `${item.attrs.src || ''} ${item.raw || ''}`; return !/privacy-choice/.test(text) && !/json/.test(item.attrs.type || '') && TAGS.some(tag => tag.test(text)); })) add('tracking_without_consent', page);

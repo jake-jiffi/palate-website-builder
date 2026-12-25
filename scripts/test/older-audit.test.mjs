@@ -99,6 +99,26 @@ test('an audit that breaks does not stop an older site, and never reads as a pas
   assert.equal(answer.ok, true); assert.match(answer.context, /couldn't be checked/i);
 });
 
+// Put together here so no key-shaped text sits in this file.
+const KEY = ['sk', 'live', 'a1B2'.repeat(6)].join('_'), leaky = (route, html) => route === '/about/' ? html.replace('</main>', `<script>const k='${KEY}'</script></main>`) : html;
+const slow = project => { const at = '.palate/keep/last.json'; write(project, at, JSON.stringify({ ...JSON.parse(read(project, at)), took: 200000 })); };
+for (const [name, extra, before] of [['on an older site', {}], ['when the look-over is skipped for time', {}, slow], ['when the look-over breaks', { inspect: async () => { throw new Error('broken'); } }]]) test(`a private key always stops it, ${name}, and is never shown`, async t => {
+  const project = await site(t, 'first'); await settle(project);
+  for (let i = 0; i < 3; i++) {
+    before?.(project); const answer = await publish(project, leaky, undefined, extra), all = JSON.stringify(answer); assert.equal(answer.ok, false, `try ${i + 1} went through`); assert.equal(answer.live, undefined);
+    for (const text of [answer.do, answer.say.join(' ')]) { assert.match(text, /private key/); assert.match(text, /Stripe/); assert.match(text, /[Aa]nyone could use it/); assert.match(text, /[Rr]eplace it with the service that issued it/); }
+    assert.ok(!all.includes(KEY) && !all.includes(KEY.slice(8, 20)), 'the key itself is never repeated');
+  }
+});
+test('and on a site made by this copy, and in the check command', async t => {
+  const project = await site(t, 'now'); const answer = await publish(project, leaky); assert.equal(answer.ok, false); assert.match(answer.say.join(' '), /private key/); assert.ok(!JSON.stringify(answer).includes(KEY.slice(8, 20)));
+  const older = await site(t, 'first'); build(older, leaky); const check = await execute({ command: 'audit', project: older, action: 'details' }); assert.equal(check.ok, false); assert.match(check.output, /private key/); assert.ok(!JSON.stringify(check).includes(KEY.slice(8, 20)));
+});
+test('the owner is told when the look-over was skipped for time, and the site still goes out', async t => {
+  const project = await site(t, 'first'); await settle(project); slow(project); const answer = await publish(project);
+  assert.equal(answer.ok, true, answer.do); assert.match(answer.live, /skipped/); assert.match(answer.live, /too long to build/); assert.match(answer.live, /\?$/); assert.doesNotMatch(answer.live, JARGON); assert.ok(answer.say.includes(answer.live)); assert.match(answer.context, /couldn't be checked/);
+});
+
 test('the check command says what is new and what stops it, from the plugin\'s copy', async t => {
   const project = await site(t, 'first'); build(project, misnamed); const answer = await execute({ command: 'audit', project, action: 'details' });
   assert.equal(answer.ok, true); assert.match(answer.output, /^Nothing here stops this site going live\./); assert.match(answer.output, /name_differs/);
