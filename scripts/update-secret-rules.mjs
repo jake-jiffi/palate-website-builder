@@ -5,7 +5,7 @@
 // Only rules whose keys start with something unmistakable are taken. The ones that guess from nearby
 // words would stop honest sites. What gitleaks doesn't cover is in secrets.mjs, by hand.
 import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { invokedDirectly } from './lib/invoked-directly.mjs';
 
 const TAKE = {
   'a Shopify key': /^shopify-/, 'a GitHub token': /^github-/, 'a Stripe key': /^stripe-/, 'a Google key': /^gcp-api-key$/, 'an Amazon Web Services key': /^aws-/,
@@ -37,7 +37,7 @@ WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEM
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.`.split('\n').map(line => `// ${line}`.trimEnd()).join('\n');
 const [file, tag] = process.argv.slice(2);
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (invokedDirectly(import.meta.url)) {
   if (!file || !/^v\d+\.\d+\.\d+$/.test(tag || '')) { console.error('Usage: node scripts/update-secret-rules.mjs <gitleaks.toml> <tag, such as v8.30.1>'); process.exit(2); }
   const rules = [];
   for (const block of fs.readFileSync(file, 'utf8').split(/^\[\[rules\]\]$/m).slice(1)) {
