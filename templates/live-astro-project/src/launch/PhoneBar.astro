@@ -1,0 +1,33 @@
+---
+// A bar along the bottom of a phone, under the thumb: ring, or go to the form. It steps aside while the form
+// is on the screen or somebody is typing, and wider screens never see it. Put it on any page, after the
+// footer, and restyle it. `to` is where the form is.
+import { facts } from './facts';
+interface Props { to?: string; ask?: string; ring?: string }
+const { to = '/#enquire', ask = 'Enquire', ring = 'Ring us' } = Astro.props, { phone } = facts;
+---
+<nav class="phone-bar" aria-label="Get in touch" data-phone-bar>
+  {phone.text && <a class="phone-bar_ring" href={phone.href}>{ring}</a>}
+  <a class="phone-bar_ask" href={to}>{ask}</a>
+</nav>
+<script>
+  const bar = document.querySelector<HTMLElement>('[data-phone-bar]');
+  if (bar) {
+    const hide = { form: false, typing: false }, show = () => { bar.toggleAttribute('data-away', hide.form || hide.typing); }, field = (on: EventTarget | null) => on instanceof HTMLElement && on.matches('input, textarea, select');
+    const watch = new IntersectionObserver(seen => { for (const one of seen) hide.form = one.isIntersecting; show(); }, { threshold: 0.15 }); const form = document.querySelector('[data-enquiry]'); if (form) watch.observe(form);
+    addEventListener('focusin', event => { hide.typing = field(event.target); show(); }); addEventListener('focusout', () => { hide.typing = false; show(); });
+  }
+</script>
+<style>
+  .phone-bar { display: none; }
+  @media (max-width: 47.99rem) {
+    .phone-bar { position: fixed; inset: auto 0 0; z-index: 40; display: flex; padding-block-end: env(safe-area-inset-bottom); color: Canvas; background: CanvasText; transition: translate var(--motion-settle, 300ms) var(--motion-ease, ease-out), visibility var(--motion-settle, 300ms); }
+    .phone-bar a { flex: 1; display: grid; place-items: center; min-height: 3.5rem; padding: 0.5rem 1rem; color: inherit; font-weight: 700; text-decoration: none; }
+    .phone-bar a + a { border-inline-start: 1px solid currentColor; }
+    .phone-bar[data-away] { translate: 0 100%; visibility: hidden; }
+    /* Room for it at the end of the page, so it never sits on the last line. */
+    :global(body:has([data-phone-bar])) { padding-block-end: calc(3.5rem + env(safe-area-inset-bottom)); }
+  }
+  @media (prefers-reduced-motion: reduce) { .phone-bar { transition: none; } }
+  @media print { .phone-bar { display: none; } }
+</style>

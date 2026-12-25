@@ -183,8 +183,8 @@ export async function openReport(project) {
   return {
     ok: true, open: site.isOpen, enquiries: site.enquiries.answer === 'yes' ? 'yes' : site.enquiries.answer === 'no form' ? 'no form' : site.enquiries.say || NOBODY,
     say: [`${c.headline}. ${c.lead}`, ...(c.alarm ? [c.alarm] : []), ...(c.isOpen ? [...c.proven, ...c.works] : []), ...(next ? [`${c.isOpen ? 'Worth doing next' : 'Next'}: ${next.title.toLowerCase()}.`, ...next.clicks] : [])],
-    steps: site.steps.map(step => `${step.done ? 'done' : 'to do'}: ${step.title}`), ...(c.asked.length && { asked: c.asked }),
-    do: `${next ? `Take the owner through this one step, in the words in "say", and wait for them at each one. Your part: ${next.claude} ` : ''}Give them the page to open: ${path.join(project, 'GUIDE.html')}. It has every step and how to run the site.`,
+    steps: site.steps.map(step => `${step.done ? 'done' : 'to do'}: ${step.title}`), ...(site.questions.length && { questions: site.questions }), ...(c.asked.length && { asked: c.asked }),
+    do: `${site.questions.length ? `Ask everything in "questions" in one message, and nothing else first.${site.questions.some(line => /old site\?/.test(line)) ? ' Give the old address to `old-site`.' : ''}${site.questions.some(line => /inbox/.test(line)) ? ' Give the inbox to `open inbox`.' : ''} ` : ''}${next ? `Take the owner through this one step, in the words in "say", and wait for them at each one. Your part: ${next.claude} ` : ''}Give them the page to open: ${path.join(project, 'GUIDE.html')}. It has every step and how to run the site.`,
   };
 }
 /** Something only the owner can tell us they did. */
