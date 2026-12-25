@@ -84,7 +84,9 @@ type Scene = { steps?: number; /** screens of scrolling for each step */ length?
  *
  * `phone` is not optional. A phone is tall, narrow and scrolled in flicks, so a scene made for a desk
  * leaves it with empty screens. Say "stack" for no pinning at all (the section takes its natural height
- * and shows its last state, so lay it out as a list), or give a shorter scene.
+ * and shows its last state, so lay it out as a list), or give a shorter scene. Somebody who asked for less
+ * movement gets the stacked version too, on any screen. If the scene covers words, style [data-stacked] so
+ * they can all be read, and do the same for a page with no script, where data-step is never set.
  */
 export function pin(section: HTMLElement, onChange: ((state: { p: number; step: number; within: number }) => void) | undefined, options: Scene & { phone: 'stack' | Scene }): Stop {
   let stop: Stop = () => {};

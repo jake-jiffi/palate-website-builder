@@ -29,20 +29,20 @@ export function inspect() {
   const lid = (el, picture) => { const frame = el.parentElement; if (!frame?.contains(picture)) return false; const a = frame.getBoundingClientRect(), b = picture.getBoundingClientRect(); return a.width * a.height < b.width * b.height * 1.6; };
   const faded = el => { let opacity = 1; for (let up = el; up; up = up.parentElement) opacity *= Number(getComputedStyle(up).opacity); return opacity; };
   /** The part of a box that's left once everything around it has cropped it, as a share of what the screen itself leaves. Things meant to scroll sideways are left alone. */
-  const uncut = (el, box) => {
+  const uncut = (el, box, scroller = false) => {
     let left = Math.max(0, box.left), right = Math.min(W, box.right), top = Math.max(0, box.top), bottom = Math.min(H, box.bottom);
     const whole = Math.max(1, right - left) * Math.max(1, bottom - top);
     for (let up = el; up && up !== document.documentElement; up = up.parentElement) {
       const style = getComputedStyle(up), own = up.getBoundingClientRect(), inset = /^inset\(([^)]*)\)/.exec(style.clipPath);
-      if (/auto|scroll/.test(style.overflowX + style.overflowY) && up !== document.body) return null;
-      if (up !== document.body && up !== el && /hidden|clip/.test(style.overflowX)) { left = Math.max(left, own.left); right = Math.min(right, own.right); }
-      if (up !== document.body && up !== el && /hidden|clip/.test(style.overflowY)) { top = Math.max(top, own.top); bottom = Math.min(bottom, own.bottom); }
+      if (/auto|scroll/.test(style.overflowX + style.overflowY) && up !== document.body && !scroller) return null;
+      if (up !== document.body && up !== el && /hidden|clip|auto|scroll/.test(style.overflowX)) { left = Math.max(left, own.left); right = Math.min(right, own.right); }
+      if (up !== document.body && up !== el && /hidden|clip|auto|scroll/.test(style.overflowY)) { top = Math.max(top, own.top); bottom = Math.min(bottom, own.bottom); }
       if (inset) { const part = (value = '0', of) => (value.endsWith('%') ? (parseFloat(value) / 100) * of : parseFloat(value) || 0), [t, r = t, b = t, l = r] = inset[1].split(' round')[0].trim().split(/\s+/); top = Math.max(top, own.top + part(t, own.height)); right = Math.min(right, own.right - part(r, own.width)); bottom = Math.min(bottom, own.bottom - part(b, own.height)); left = Math.max(left, own.left + part(l, own.width)); }
     }
     return (Math.max(0, right - left) * Math.max(0, bottom - top)) / whole;
   };
   // A drawing much wider than the screen, like a map or a planner, is cropped by it on purpose.
-  const scope = document.querySelector('main') || document.body;
+  const scope = document.body;
   const spans = new Map(), span = el => { if (!spans.has(el)) { let left = 0, right = 0; for (const one of [...el.querySelectorAll('*')].slice(0, 400)) { const box = one.getBoundingClientRect(); if (box.width && box.width < W * 1.2) { left = Math.min(left, box.left); right = Math.max(right, box.right); } } spans.set(el, right - left); } return spans.get(el); };
   const board = (el, line) => { if (line.width > W * 0.6) return false; for (let up = el.parentElement; up && up !== scope && !up.matches('section,article,main,body'); up = up.parentElement) if (span(up) > W * 1.25) return true; return false; };
   const quiet = '[aria-hidden="true"],script,style,noscript,template,[hidden]';
@@ -58,7 +58,7 @@ export function inspect() {
       if (line.width < 6 || line.height < 6 || line.bottom <= 4 || line.top >= H - 4 || line.right <= 0 || line.left >= W) continue;
       const own = el.getBoundingClientRect(); if (own.width <= 2 || own.height <= 2) continue;
       if (line.top < 0 || line.bottom > H) continue; // half off the screen, like any page
-      const strength = faded(el), left = uncut(el, line); if (left === null) continue;
+      const strength = faded(el), left = uncut(el, line); if (left === null) { if (uncut(el, line, true) < 0.86) excused.push(['cut-words', text, row]); else if (strength >= 0.55) fine.push(`${text}#${row}`); continue; }
       if (strength < 0.1 || left < 0.12) continue; // not there at all, which is a state of its own
       letters += text.length;
       if (strength < 0.55 && !el.closest(':disabled,[aria-disabled="true"]')) found.push(['half-shown', text, '', row]);
@@ -95,10 +95,11 @@ export function inspect() {
   // picture that is always partly behind a panel was composed that way.
   const pictures = [...scope.querySelectorAll('img,video')].map((picture, index) => {
     const box = picture.getBoundingClientRect(); if (box.width < 80 || box.height < 80 || box.bottom < 40 || box.top > H - 40 || faded(picture) < 0.1) return null;
-    let points = 0, hidden = 0;
-    for (let ix = 0; ix < 6; ix++) for (let iy = 0; iy < 6; iy++) { const x = box.left + (box.width * (ix + 0.5)) / 6, y = box.top + (box.height * (iy + 0.5)) / 6; if (x < 0 || y < 0 || x >= W || y >= H) continue; points += 1; const top = document.elementsFromPoint(x, y).find(hit => solid(hit) || hit === picture); if (top && !related(top, picture) && !top.textContent.trim() && !passing(top, picture) && plainBlock(top) && lid(top, picture)) hidden += 1; }
+    // Behind another picture is how a drawing is built up. Behind a panel is something else.
+    let points = 0, hidden = 0, behind = 0, layered = 0;
+    for (let ix = 0; ix < 6; ix++) for (let iy = 0; iy < 6; iy++) { const x = box.left + (box.width * (ix + 0.5)) / 6, y = box.top + (box.height * (iy + 0.5)) / 6; if (x < 0 || y < 0 || x >= W || y >= H) continue; points += 1; const top = document.elementsFromPoint(x, y).find(hit => solid(hit) || hit === picture); if (top && !related(top, picture)) { if (/^(?:img|video|canvas)$/i.test(top.tagName) || top instanceof SVGElement) layered += 1; else behind += 1; } if (top && !related(top, picture) && !top.textContent.trim() && !passing(top, picture) && plainBlock(top) && lid(top, picture)) hidden += 1; }
     const left = uncut(picture, box), carried = picture.closest('[data-motion="uncover"]') || document.getAnimations().some(item => item.effect?.target && (item.effect.target === picture || item.effect.target.contains(picture)));
-    return points < 6 ? null : { index, name: words(picture.alt || picture.currentSrc?.split('/').pop() || 'a picture'), hidden: Math.max(hidden / points, left !== null && carried ? 1 - left : 0) };
+    return points < 6 ? null : { index, behind: behind / points, layered: (behind + layered) / points, name: words(picture.alt || picture.currentSrc?.split('/').pop() || 'a picture'), hidden: Math.max(hidden / points, left !== null && carried ? 1 - left : 0) };
   }).filter(Boolean);
   lens.remove();
   return { found, fine, excused, suspects, pictures, letters };
@@ -153,6 +154,7 @@ export async function rests(page, { scroll, size }) {
     for (const [code, text, row] of state.excused) if (!excused.has(`${text}#${row}`)) excused.set(`${text}#${row}`, { code, text, row, y });
     const known = item => faults.get(`${item.code}|${item.text}`)?.rows.has(item.row);
     const fresh = state.suspects.filter(item => !known(item)), across = fresh.filter(item => item.aside), sliding = across.length ? await slides(across, y) : [];
+    fresh.forEach(item => { if (sliding[across.indexOf(item)] && !excused.has(`${item.text}#${item.row}`)) excused.set(`${item.text}#${item.row}`, { ...item, y }); });
     // Wholly out of sight is a finished state: the cloth is down. A sliver of it showing isn't.
     const suspects = fresh.filter(item => !sliding[across.indexOf(item)]), seen = await showing(page, suspects.map(item => ({ ...item, selector: `[data-palate-suspect~="${item.id}"]` })));
     // And whether the thing on top really hides them: a clear canvas or a sheen of glass doesn't.
@@ -180,6 +182,9 @@ export async function rests(page, { scroll, size }) {
     for (const [code, text, by, row] of left) note(code, text, y, by, row);
   }
   for (const all of pictures.values()) { const shares = all.map(item => item.hidden), caught = all.find(item => item.hidden > 0.1 && item.hidden < 0.9); if (caught && Math.max(...shares) - Math.min(...shares) > 0.15) { await visitAgain(caught.y); note('half-picture', caught.name, caught.y); } }
+  // Behind something at every stop: composed that way, or never seen.
+  for (const all of pictures.values()) if (all.every(item => item.behind > 0.7) && !faults.has(`half-picture|${all[0].name}`)) { await visitAgain(all[0].y); note('half-picture', all[0].name, all[0].y); }
+  const built = [...pictures.values()].filter(all => all.every(item => item.layered > 0.7 && item.behind <= 0.7)).map(all => all[0].name);
   // Before saying something is never right, scroll a little either way, as a person would to read it.
   const doubts = () => [...[...faults.values()].flatMap(item => (/words|shown/.test(item.code) ? [...item.rows].map(row => ({ line: `${item.text}#${row}`, y: item.y })) : [])), ...[...under, ...excused].map(([line, item]) => ({ line, y: item.y }))].filter(item => !whole.has(item.line));
   const triedBothWays = new Set([...new Set(doubts().map(item => Math.round(item.y)))].slice(0, 14));
@@ -189,11 +194,11 @@ export async function rests(page, { scroll, size }) {
   }
   // Out of sight at one stop is fine if it can be read at another. Never readable anywhere is not.
   for (const [line, item] of under) if (!whole.has(line)) note(item.code, item.text, item.y, item.by, item.row);
-  // A bar or the edge of a wide drawing may cut words that can be read at another moment. If there's no such
+  // A bar, a band sliding past, something that scrolls sideways or the edge of a wide drawing may cut words that can be read at another moment. If there's no such
   // moment, somebody has to look.
   for (const [line, item] of excused) if (!whole.has(line) && !faults.has(`${item.code}|${item.text}`)) { await visitAgain(item.y); note(item.code, item.text, item.y, '', 'excused'); }
   // Sure only when it never comes right. Something that is whole at one stop and not at another may be the
   // design, so that goes back with a picture of the stop for somebody to look at.
   const sure = ({ code, text, rows, y }) => (code === 'half-picture' || rows.has('excused') ? false : code === 'empty-screen' ? parseInt(text, 10) > BARE * 100 : triedBothWays.has(y) && [...rows].some(row => !whole.has(`${text}#${row}`)));
-  return [...faults.values()].map(({ rows, ...item }) => ({ ...item, sure: sure({ ...item, rows }), frame: frames.get(item.y) || null }));
+  return Object.assign([...faults.values()].map(({ rows, ...item }) => ({ ...item, sure: sure({ ...item, rows }), frame: frames.get(item.y) || null })), { built });
 }
