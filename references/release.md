@@ -2,7 +2,7 @@
 
 Only when the person says so, and only the build that passed `verify`. A preview is not a release.
 
-**If only the taste grade couldn't run,** the site can still go out when the person agrees: add `"ungraded":true` in step 4, and tell them it wasn't graded and why.
+**If only the taste grade couldn't run,** the site can still go out when the person agrees: add `"ungraded":true` in step 4, and tell them it wasn't graded.
 
 **After an edit to a finished site, in this order,** because each step looks at what the one before it left:
 

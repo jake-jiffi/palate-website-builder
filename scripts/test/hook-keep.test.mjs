@@ -150,10 +150,10 @@ test("Claude hears what the person was offered, so it can do it", () => {
   const { json } = publish(pack({ ...good, live: "One thing. Want me to fix it?", context: "name_differs on /about/" }), site(), "vercel --prod");
   assert.deepEqual(json, { systemMessage: "One thing. Want me to fix it?", hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: "name_differs on /about/" } });
 });
-test("no answer is not a pass: going live is refused", () => {
+test("no answer stops nobody, and is never called a pass: the person hears it wasn't checked", () => {
   const { json } = publish(pack("Segmentation fault"), site(), "vercel --prod");
-  assert.equal(json.hookSpecificOutput.permissionDecision, "deny");
-  assert.match(json.hookSpecificOutput.permissionDecisionReason, /couldn't be checked/);
+  assert.equal(json.hookSpecificOutput, undefined);
+  assert.match(json.systemMessage, /^I couldn't check this site before it went live/);
 });
 test("hooks.json asks about going live, gives the check time, and costs other commands nothing", () => {
   const hooks = JSON.parse(fs.readFileSync(path.join(PACKAGE, "hooks/hooks.json"), "utf8")).hooks;

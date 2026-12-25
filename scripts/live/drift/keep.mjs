@@ -10,13 +10,15 @@ import { fileURLToPath } from 'node:url';
 import { fail, readState } from '../project.mjs';
 import { readSource } from './parse.mjs';
 import { fingerprint, atomicJson, confined, json, sha256, stable } from '../project.mjs';
-import { checkSite, fixSite, keyOf, olderSite, recordBefore, readBefore, readLast, saveLast, swapFixes, wasFinished } from './check.mjs';
+import { checkSite, fixSite, keyOf, olderSite, recordBefore, readBefore, readLast, saveLast, swapFixes, isFinished, unrecorded } from './check.mjs';
 import { scanSource, isPage, routeOf, partName, words as spell } from './source.mjs';
 import { scanBuilt, readBuilt, staleBuild, isPlain, menuWords, wordsOn, labelled } from './built.mjs';
 import { addToGuide, refreshGuideFiles } from './guide.mjs';
 import { holdUp } from './compare.mjs';
 import { checkFinish } from './finish.mjs';
 import { readSystem } from './tokens.mjs';
+import { couldnt, decide, reasonGiven, wayPast, within } from '../guard.mjs';
+import { WORDS } from '../audit/words.mjs';
 import { judge, heldToIt, offer, row, todo, keysIn, keyWords } from '../audit/publish.mjs';
 
 const live = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -40,7 +42,7 @@ function report(fixed, result, project, left = result.findings) {
   return { say: spoken([...loud, ...rest.filter(item => !item.quiet)].map(item => item.say)), do: lines.join('\n\n'), fixed: fixed.map(plain), left: left.map(plain), asked: (result.asked || []).map(plain), notRun: result.notRun };
 }
 /** How much is left for Claude to put right. A question put to it on a finished site isn't owed. */
-const owing = (project, list) => list.filter(item => !(item.ask && wasFinished(readState(project)))).length;
+const owing = (project, list) => list.filter(item => !(item.ask && isFinished(project, readState(project)))).length;
 /** The questions put so far that are still open, with these. One that was settled is forgotten, so it can be put again. */
 const nowAsked = (project, result, more, { pages }) => { const open = new Set([...result.asked, ...more].map(keyOf)); if (!pages) for (const key of readLast(project).asked || []) if (!key.endsWith('|')) open.add(key); return [...open]; };
 
@@ -82,7 +84,7 @@ async function outgoing(project, { build, spent, took }) {
   } finally { putBack(project); }
 }
 
-export async function keep(project, event, { build: make = runBuild, look = checkFinish, inspect = outgoing } = {}) {
+async function check(project, event, { build: make = runBuild, look = checkFinish, inspect = outgoing } = {}) {
   const began = Date.now(); let took = 0; const build = async (...given) => { const from = Date.now(); try { return await make(...given); } finally { took = Math.max(took, Date.now() - from); } };
   if (!['start', 'edit', 'publish'].includes(event)) fail('Use keep --event start, edit or publish.');
   putBack(project);
@@ -93,8 +95,8 @@ export async function keep(project, event, { build: make = runBuild, look = chec
   if (event !== 'publish' && (!chosen || (!built(project) && !(event === 'edit' && readLast(project).known)))) return idle;
   if (event === 'publish' && !chosen) return { ...idle, ok: false, active: true, say: ['This site has no chosen design yet, so it isn\'t ready to go live.'], do: 'Select a direction and build the site before publishing.', notRun: ['No direction is chosen yet.'] };
   // Chosen and built isn't finished. Whoever comes back to it carries on where the checks are still to do.
-  if (event === 'start' && !wasFinished(state)) { const name = siteName(project); return { ...idle, active: true, finished: false, say: [`${name} isn't finished yet. The design is chosen and it's built, and the final checks haven't passed.`], do: `This site isn't finished, so it isn't ready to publish. Run ${command('status')} --project "${project}", then carry on from step 4 of references/live-build.md in the Palate package: the pages still to do, the independent critic, the facts, each journey in a browser, and \`verify\`. Speak to the owner in plain words.` }; }
-  if (event === 'start') { await meet(project, chosen, { all: true }); if (!readLast(project).known) saveLast(project, { known: routes(project) }); return welcome(project, readState(project), chosen); }
+  if (event === 'start' && !isFinished(project, state)) { const name = siteName(project); return { ...idle, active: true, finished: false, say: [`${name} isn't finished yet. The design is chosen and it's built, and the final checks haven't passed.`], do: `This site isn't finished, so it isn't ready to publish. Run ${command('status')} --project "${project}", then carry on from step 4 of references/live-build.md in the Palate package: the pages still to do, the independent critic, the facts, each journey in a browser, and \`verify\`. Speak to the owner in plain words.` }; }
+  if (event === 'start') { await meet(project, chosen, { all: true }); if (!readLast(project).known) saveLast(project, { known: routes(project) }); const answer = welcome(project, readState(project), chosen); saveLast(project, { askedOnline: true, toldUngraded: true }); return answer; }
 
   await meet(project, chosen, { all: false });
   const last = readLast(project), changedAt = newest(project);
@@ -144,20 +146,21 @@ export async function keep(project, event, { build: make = runBuild, look = chec
   // Questions nobody has answered are listed once more, for whoever is editing. After that the silence stands.
   const silent = (result.asked || []).filter(item => !(last.held || []).includes(keyOf(item)));
   const done = finish(result); if (!done.ok) return done;
-  if (silent.length) { saveLast(project, { held: [...new Set([...(readLast(project).held || []), ...silent.map(keyOf)])] }); return { ...done, ok: false, do: `${report([], result, project, silent).do}\n\nThen publish again. What is left as it is by then goes live that way, and won't hold it again.` }; }
+  if (silent.length) { saveLast(project, { held: [...new Set([...(readLast(project).held || []), ...silent.map(keyOf)])] }); return { ...done, ok: false, do: `${report([], result, project, silent).do}\n\nThen publish again. What is left as it is by then goes live that way, and won't hold it again.`, once: true }; }
   // The site as visitors and search engines will meet it. An audit that breaks is said, and stops nobody.
-  const secret = found => ({ ...done, ok: false, say: [...done.say, keyWords(found)], do: `This has to be fixed before the site goes live. Tell the owner, and never repeat the key:\n${keyWords(found)}\n\nTake it out of the source and build again. If the site needs it, it belongs in the host's settings, read on the server.` });
-  const keys = keysIn(project); if (keys.length) return secret(keys);
-  let sent; try { sent = await inspect(project, { build, spent: Date.now() - began, took: Math.max(took, last.took || 0) }); } catch (error) { sent = { stops: [], newer: [], skipped: `The finished site couldn't be checked for being hidden from search or for forms that go nowhere: ${error.message}` }; }
+  const found = keysIn(project); if (found.length) return holdKeys(done, found);
+  let sent; try { sent = await inspect(project, { build, spent: Date.now() - began, took: Math.max(took, last.took || 0) }); } catch (error) { sent = { stops: [], newer: [], tell: [couldnt('whether this site can be found in search and its forms send', "Open it once it's up, and ask me to look it over.")], skipped: `The finished site couldn't be checked for being hidden from search or for forms that go nowhere: ${error.message}` }; }
   saveLast(project, { took, at: Date.now() });
-  const late = sent.stops.filter(item => item.code === 'secret_published'); if (late.length) return secret(late);
-  if (sent.stops.length) return { ...done, ok: false, do: `This has to be fixed before the site goes live:\n${todo(sent.stops)}\n\nFix each one, build and publish again. If the owner means a page to stay out of search, record that: ${command('audit details')} --project "${project}" names it.` };
+  const late = sent.stops.filter(item => /^(?:secret|settings)_published$/.test(item.code)); if (late.length) return holdKeys(done, late);
+  if (sent.stops.length) return { ...done, ok: false, stops: sent.stops, do: `This has to be fixed before the site goes live:\n${todo(sent.stops)}\n\nFix each one, build and publish again. If the owner means a page to stay out of search, record that: ${command('audit details')} --project "${project}" names it.` };
   const heard = readLast(project).heard || [], name = item => `${item.code}|${item.page || ''}`, newer = sent.newer.filter(item => !heard.includes(name(item))), offered = offer(newer);
-  const context = [offered && `The person has been told about these and asked if they want them fixed. Fix them if they say yes:\n${newer.slice(0, 40).map(row).join('\n')}\nAll of it: ${command('audit details')} --project "${project}"`, sent.unsure && !heard.includes('unsure') && "Couldn't tell whether search engines can find this site, because its address isn't recorded. Open it once it's live and look at /robots.txt.", ...(sent.result?.unproven || []).filter(item => !heard.includes(`form|${item.page}`)).map(item => `Nobody has seen the form on ${item.page} send anything: ${item.why}. Fill it in once the site is live, and ask the owner whether the message arrived.`), sent.skipped].filter(Boolean).join('\n\n');
-  const hear = () => saveLast(project, { heard: [...heard, ...newer.map(name), ...(sent.unsure ? ['unsure'] : []), ...(sent.result?.unproven || []).map(item => `form|${item.page}`)] });
+  const context = [offered && `The person has been told about these and asked if they want them fixed. Fix them if they say yes:\n${newer.slice(0, 40).map(row).join('\n')}\nAll of it: ${command('audit details')} --project "${project}"`, sent.unsure && !heard.includes('unsure') && "Couldn't tell whether search engines can find this site, because its address isn't recorded. Open it once it's live and look at /robots.txt.", sent.skipped].filter(Boolean).join('\n\n');
+  // Whatever couldn't be told, or needs doing, in the owner's own words. Once each.
+  const said = [sent.tell || []].flat().filter(line => !heard.includes(`tell|${line}`)), worry = [...said, ...(sent.unsure && !heard.includes('unsure') ? [couldnt('whether Google can find this site, because its address was never recorded', "Once it's up, tell me the address and I'll look.")] : [])];
+  const hear = () => saveLast(project, { heard: [...heard, ...newer.map(name), ...(sent.unsure ? ['unsure'] : []), ...said.map(line => `tell|${line}`)] });
   // What nobody answered goes live as it is. The owner hears about it, once.
-  const told = readLast(project).told || [], alone = (result.asked || []).filter(item => !told.includes(keyOf(item))), left = leftAlone(project, alone), live = [left, offered, sent.tell].filter(Boolean).join(' ') || undefined, before = done.say;
-  if (live || context) { saveLast(project, { told: [...told, ...alone.map(keyOf)] }); hear(); Object.assign(done, { ...(live && { live, say: [...done.say, ...[left, offered, sent.tell].filter(Boolean)] }), ...(context && { context }) }); }
+  const told = readLast(project).told || [], alone = (result.asked || []).filter(item => !told.includes(keyOf(item))), left = leftAlone(project, alone), live = [...worry, left, offered].filter(Boolean).join(' ') || undefined, before = done.say;
+  if (live || context) { saveLast(project, { told: [...told, ...alone.map(keyOf)] }); hear(); Object.assign(done, { ...(live && { live, say: [...done.say, ...[...worry, left, offered].filter(Boolean)] }), ...(context && { context }) }); }
   if (!last.known) return done;
   // A page nobody has published before is held once against its siblings. Once: a small page can be what the owner wants.
   const held = last.held || [], fresh = result.pages.filter(page => !last.known.includes(page.route) && !held.includes(page.route) && !page.noindex && !page.error && !isPlain(page.route)).slice(0, 3), notes = [];
@@ -165,7 +168,29 @@ export async function keep(project, event, { build: make = runBuild, look = chec
   if (!notes.length) { saveLast(project, { known: routes(project) }); return done; }
   // Held after all, so nothing has gone live to tell anybody about yet.
   saveLast(project, { held: [...held, ...fresh.map(page => page.route)], told, heard });
-  return { ...done, live: undefined, context: undefined, say: before, ok: false, do: `${notes.join('\n\n')}\n\nFix what is right for this page, build and publish again. It won't be held for this twice.` };
+  return { ...done, live: undefined, context: undefined, say: before, ok: false, once: true, do: `${notes.join('\n\n')}\n\nFix what is right for this page, build and publish again. It won't be held for this twice.` };
+}
+/** A private key stops it for good. A settings file with none in it is the owner's to choose. */
+function holdKeys(done, found) {
+  const locked = found.some(item => item.code === 'secret_published'), words = locked ? keyWords(found) : `${WORDS.settings_published.wrong} (${found.map(item => item.detail).slice(0, 4).join('; ')}) ${WORDS.settings_published.why}`;
+  return { ...done, ok: false, locked, stops: found, say: [...done.say, words], do: `This has to be fixed before the site goes live. Tell the owner, and never repeat what it holds:\n${words}\n\nTake it out of the source and build again. If the site needs it, it belongs in the host's settings, read on the server.` };
+}
+const ANYWAY = '.palate/keep/anyway.json', PUBLISH = 160_000; // the hook gives up at 180 seconds
+/** Before going live. What it found is settled by the one rule in guard.mjs. */
+export async function keep(project, event, { anyway, limit = PUBLISH, ...options } = {}) {
+  if (event !== 'publish') return check(project, event, options);
+  const answer = await within(limit, () => check(project, event, options), () => { putBack(project); return { gaveUp: true, ok: false, active: true, repeat: false, say: [], do: '', fixed: [], left: [], asked: [], notRun: ["Couldn't finish: it took too long."] }; });
+  if (answer.ok) return answer;
+  const keys = keysIn(project), locked = answer.locked || keys.some(item => item.code === 'secret_published'); if (locked && !answer.locked) return holdKeys(answer, keys);
+  const unsure = answer.notRun.length > 0 && !answer.left.length && !answer.stops && answer.notRun.every(line => /^Couldn't /.test(line));
+  const now = sha256(stable({ source: fingerprint(project), stops: (answer.stops || []).map(item => `${item.code}|${item.page || ''}`).sort() })); let saved = null; try { saved = json(confined(project, ANYWAY)); } catch { /* nobody has chosen that */ }
+  const reason = reasonGiven(anyway) || (saved?.of === now ? saved.reason : ''), sentence = text => (/[.!?]$/.test(text) ? text : `${text}.`);
+  const stops = unsure ? [] : [...new Set([...(answer.stops || []).map(item => WORDS[item.code]?.wrong || item.code), ...answer.left.map(item => item.say), ...(answer.stops ? [] : answer.notRun), ...(answer.stops || answer.left.length || answer.notRun.length ? [] : answer.say)].filter(Boolean).map(sentence))].slice(0, 4);
+  const why = unsure ? answer.notRun[0].replace(/^Couldn't \w+: /, '').split('. ')[0].replace(/\.$/, '') : '';
+  const settled = decide({ stops: stops.length || unsure ? stops : ['Something was left to finish.'], unsure: unsure ? [couldnt(`this site before it went live, because ${why}`, "Open it once it's up, and ask me to look it over.")] : [], locked, reason });
+  if (!settled.go) return settled.past && !answer.once ? { ...answer, do: `${answer.do}\n\n${wayPast(`${command('keep --event publish')} --project "${project}" --anyway "<their reason>"`)}` } : answer;
+  if (reasonGiven(anyway)) { fs.mkdirSync(confined(project, '.palate/keep'), { recursive: true }); atomicJson(confined(project, ANYWAY), { of: now, reason, at: new Date().toISOString(), left: stops }); }
+  return { ...answer, ok: true, do: '', live: settled.tell.join(' '), say: settled.tell };
 }
 /** Did a fix reach the words? Pages can differ between builds for reasons of their own (a clock, a quote of the day), so the difference has to hold something the fixes wrote or took out. */
 function changedWords(before, after, fixes) {
@@ -175,8 +200,9 @@ function changedWords(before, after, fixes) {
   return false;
 }
 function runBuild(project, settings = {}) {
-  if (!fs.existsSync(path.join(project, 'node_modules'))) return 'The site\'s packages are not installed, so it could not be built. Run npm install, then try again.';
+  if (!fs.existsSync(path.join(project, 'node_modules'))) return "Couldn't build: the site's packages are not installed. Run npm install, then try again.";
   const run = spawnSync('npm', ['run', 'build'], { cwd: project, encoding: 'utf8', timeout: 160000, env: { ...process.env, ...settings }, maxBuffer: 32 * 1024 * 1024 });
+  if (run.error?.code === 'ETIMEDOUT') return "Couldn't build: it took too long.";
   return run.status === 0 ? null : `The site did not build: ${`${run.stderr || ''}\n${run.stdout || ''}`.replace(/\u001b\[[\d;]*m/g, '').trim().split('\n').filter(line => /error|fail|cannot|unexpected/i.test(line)).slice(0, 4).join(' ') || run.error?.message || 'no reason given'}`;
 }
 
@@ -200,9 +226,11 @@ function welcome(project, state, chosen) {
   // A preview is recorded too, and is not a live site.
   const release = state.release?.production === false ? null : state.release, changed = release && newest(project) > Date.parse(release.at) + 1000;
   const say = [`${name} has ${shown.length} ${shown.length === 1 ? 'page' : 'pages'}${list}.`];
-  say.push(!release ? 'It\'s finished here, and I have no record of it being published.' : `It's live at ${new URL(release.url).host}, last published ${day(release.at)}. ${changed ? 'There are changes since then that aren\'t online yet.' : 'Everything you\'ve done is online.'}`);
+  const guess = unrecorded(project, state), ask = guess && !readLast(project).askedOnline;
+  say.push(!release ? ask ? "I can't tell whether it's already online. Is it?" : state.online?.yes ? "It's online, and I have no record of when it was last published." : guess ? 'I have no record of when it was published.' : 'It\'s finished here, and I have no record of it being published.' : `It's live at ${new URL(release.url).host}, last published ${day(release.at)}. ${changed ? 'There are changes since then that aren\'t online yet.' : 'Everything you\'ve done is online.'}`);
   const routes = shown.map(page => page.route).join(' '), text = shown.map(page => page.title).join(' '), next = [];
-  if (!release) next.push('put it online'); else if (changed) next.push('publish the changes that are waiting');
+  if (release?.ungraded && !readLast(project).toldUngraded) say.push(`It went out without a taste grade, so its design wasn't graded: ${release.ungraded.replace(/\.$/, '')}. Want me to try the grade again?`);
+  if (!release) { if (!guess && !state.online?.yes) next.push('put it online'); } else if (changed) next.push('publish the changes that are waiting');
   const missing = (state.profile?.unresolved || []).map(item => typeof item === 'string' ? item : item?.question || item?.label || '').find(item => item && item.length < 110 && !/[`/{}_<>]|--/.test(item));
   if (missing) next.push(`settle what was left open last time (${missing.replace(/[.\s]+$/, '')})`);
   if (!/faq|question|answers/i.test(routes + text) && !shown.some(page => /FAQPage/.test(page.html))) next.push('add answers to the questions customers ask you most');
@@ -211,6 +239,6 @@ function welcome(project, state, chosen) {
   if (release && Date.now() - Date.parse(release.at) > 60 * 864e5) next.push('check your prices, hours and photos are still right');
   if (next.length) say.push(`Worth doing next: ${next.slice(0, 3).join('; ')}.`);
   const waiting = readBefore(project, state)?.size || 0;
-  return { ok: true, active: true, repeat: false, say, fixed: [], left: [], asked: [], notRun: [], do: `This is a finished Palate site. Before adding or changing anything, run ${command('system guide')} --project "${project}" and build only from what it lists: its colours, sizes, parts, motion and way of talking. A new part goes into the style guide first. When you finish an edit run ${command('keep --event edit')} --project "${project}", and before publishing the same with --event publish, unless a hook has just done it. Speak to the owner in plain words.${waiting ? ` ${waiting} older departures from the style guide are on record and are not yours to fix unless asked.` : ''}` };
+  return { ok: true, active: true, repeat: false, say, fixed: [], left: [], asked: [], notRun: [], do: `${ask ? `When they say whether it's online, record it: ${command('online yes')} --project "${project}", or online no. ` : ''}This is a finished Palate site. Before adding or changing anything, run ${command('system guide')} --project "${project}" and build only from what it lists: its colours, sizes, parts, motion and way of talking. A new part goes into the style guide first. When you finish an edit run ${command('keep --event edit')} --project "${project}", and before publishing the same with --event publish, unless a hook has just done it. Speak to the owner in plain words.${waiting ? ` ${waiting} older departures from the style guide are on record and are not yours to fix unless asked.` : ''}` };
 }
 export { isPage, routeOf };

@@ -5,6 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { fail, confined, json } from './project.mjs';
+import { decide, reasonGiven, wayPast } from './guard.mjs';
+import { keyWords } from './audit/publish.mjs';
 import { audit } from './audit/index.mjs';
 import { readPage, isLocal } from './audit/site.mjs';
 import { allowed, readSitemap } from './audit/rules.mjs';
@@ -22,7 +24,7 @@ function runGate(project, name) {
 export async function seoCheck(project) {
   const { status, output } = runGate(project, 'gate-seo.mjs');
   const result = await audit(project, { details: true });
-  return { ok: status === 0 && result.ok, scope: 'seo', findings: result.findings, output: `${result.output}\n\n${output}` };
+  return { ok: status === 0 && result.ok, scope: 'seo', findings: result.findings, tell: result.tell, enquiries: result.enquiries, output: `${result.output}\n\n${output}` };
 }
 
 const visibleText = html => html
@@ -127,7 +129,7 @@ const HOST_ADDRESS = /\.(?:vercel\.app|netlify\.app|pages\.dev|workers\.dev|gith
  * engines and names that address. The host builds its own copy, so the one checked here says
  * nothing about what went live. "production": false records a preview, which must stay hidden.
  */
-export async function probeRelease(input, project, get = fetch) {
+async function probe(input, project, get) {
   let url;
   try { url = new URL(input.url); } catch { fail('Release needs the deployed "url".'); }
   const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname), production = input.production !== false;
@@ -136,9 +138,10 @@ export async function probeRelease(input, project, get = fetch) {
   if (production && isLocal(url.hostname)) fail('That address only opens on this computer, so the site is not live. Release needs its public address. To record a preview, set "production" to false.', 'NOT_LIVE');
   const ready = production ? await audit(project) : null;
   if (production) {
+    const keys = ready.findings.filter(item => item.code === 'secret_published'); if (keys.length) fail(keyWords(keys), 'PRIVATE_KEY');
     if (!ready.ok) fail(`The site isn't ready to go live.\n${ready.output}`, 'NOT_READY');
   }
-  const receipt = { url: url.href, host: input.host.trim(), production };
+  const receipt = { url: url.href, host: input.host.trim(), production, ...(ready?.tell.length && { tell: ready.tell }) };
   const open = async address => { try { return await get(address, { redirect: 'follow', signal: AbortSignal.timeout(20000) }); } catch (error) { fail(`The deployed site did not answer at ${address}: ${error.message}`, 'NOT_LIVE'); } };
   let response = await open(url.href);
   // A preview behind the host's own sign-in is as hidden as it gets. Vercel does this to new projects.
@@ -154,7 +157,7 @@ export async function probeRelease(input, project, get = fetch) {
     at = new URL(response.url || named).origin; home = readPage(await response.text(), '/'); named = originOf(home.rel('canonical')[0]?.attrs.href); receipt.url = `${at}/`;
   }
   const robotsAnswer = await open(`${at}/robots.txt`);
-  if (!robotsAnswer.ok) fail('The live site has no instructions for search engines, so nobody can say whether it can be found. Deploy it again and check.', 'NOT_LIVE');
+  if (!robotsAnswer.ok) fail('The live site has no instructions for search engines, so nobody can say whether it can be found. Deploy it again and check.', 'NOT_FINDABLE');
   const robots = await robotsAnswer.text(), closed = ['Googlebot', 'Bingbot'].some(agent => !allowed(robots, agent, '/'));
   const quiet = (answer, page) => /\b(?:noindex|none)\b/i.test((answer.headers?.get('x-robots-tag') || '').replace(/max-image-preview\s*:\s*none/gi, '')) || ['robots', 'googlebot', 'bingbot'].some(name => /\b(?:noindex|none)\b/i.test(page.meta(name).join(',').replace(/max-image-preview\s*:\s*none/gi, '')));
   if (!production) {
@@ -169,9 +172,9 @@ export async function probeRelease(input, project, get = fetch) {
   }
   // The home page can be fine while a rule on the host hides the rest, so open some others too.
   // Until the domain points here, its pages are read at the host's address.
-  const here = address => (waitingFor && address.startsWith(waitingFor) ? at + address.slice(waitingFor.length) : address), unreadable = () => fail("The live site's list of pages for search engines can't be read. Deploy it again and check.", 'NOT_LIVE');
+  const here = address => (waitingFor && address.startsWith(waitingFor) ? at + address.slice(waitingFor.length) : address), unreadable = () => fail("The live site's list of pages for search engines can't be read. Deploy it again and check.", 'NOT_FINDABLE');
   const maps = [...robots.matchAll(/^sitemap:\s*(\S+)/gim)].map(match => match[1]), pages = [];
-  if (!maps.length) fail("The live site doesn't tell search engines where its list of pages is. Deploy it again and check.", 'NOT_LIVE');
+  if (!maps.length) fail("The live site doesn't tell search engines where its list of pages is. Deploy it again and check.", 'NOT_FINDABLE');
   for (let turn = 0; maps.length && turn < 4; turn++) {
     const next = maps.shift(); if (!originOf(next)) unreadable();
     const answer = await open(here(next)), map = answer.ok ? readSitemap(await answer.text()) : { broken: true };
@@ -180,8 +183,19 @@ export async function probeRelease(input, project, get = fetch) {
   }
   if (pages.some(address => originOf(address) !== (waitingFor || at))) fail(`The live list of pages names another address than ${waitingFor || at}. Put the right address in src/site.ts and deploy again.`, 'WRONG_ADDRESS');
   for (const address of pages.filter(address => new URL(address).pathname !== '/').slice(0, 3)) {
-    const answer = await open(here(address)); if (!answer.ok) fail(`A page on the live site's own list answered ${answer.status}: ${address}`, 'NOT_LIVE');
+    const answer = await open(here(address)); if (!answer.ok) fail(`A page on the live site's own list answered ${answer.status}: ${address}`, 'NOT_FINDABLE');
     if (quiet(answer, readPage(await answer.text(), new URL(address).pathname))) fail(`The live page ${new URL(address).pathname} asks not to be listed in search, though the site's own list of pages includes it. Look for a rule on the host that covers that page.`, 'HIDDEN_FROM_SEARCH');
   }
   return { ...receipt, status: response.status, ...(waitingFor ? { waitingFor, note: `The site is up and ready at ${at}, but ${waitingFor} isn't connected to it yet, so it isn't released. Connect that address on the host, then record it with that address.` } : {}) };
+}
+
+/** What the owner may choose to go ahead with. A private key isn't here, and nor is a site that isn't there to record. */
+const CHOICE = new Set(['NOT_READY', 'HIDDEN_FROM_SEARCH', 'WRONG_ADDRESS', 'PREVIEW_IS_PUBLIC', 'NOT_FINDABLE']);
+export async function probeRelease(input, project, get = fetch) {
+  try { return await probe(input, project, get); } catch (error) {
+    if (!CHOICE.has(error.code)) throw error;
+    const settled = decide({ stops: [error.message.split('\n').filter(line => line.trim()).slice(0, 4).join(' ')], reason: reasonGiven(input.anyway) });
+    if (!settled.go) { error.message += `\n\n${wayPast('add "anyway":"<their reason>" to the release input.')}`; throw error; }
+    return { url: new URL(input.url).href, host: input.host.trim(), production: input.production !== false, anyway: reasonGiven(input.anyway), tell: settled.tell };
+  }
 }

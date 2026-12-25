@@ -29,7 +29,7 @@ Where the site gives two values for one thing, fix it or explain it under "disag
   [['verify'], `verify: after npm run build. All seven are required, these five commands exactly.
 {"commands":[{"scope":"check","argv":["npm","run","check"]},{"scope":"build","argv":["npm","run","build"]},{"scope":"system","argv":["node","scripts/palate.mjs","system","check"]},{"scope":"seo","argv":["node","scripts/palate.mjs","seo","check"]},{"scope":"facts","argv":["node","scripts/palate.mjs","facts","check"]}],"reviews":[{"scope":"browser","path":".palate/evidence/browser.json","result":"passed"},{"scope":"taste","path":".palate/grade/local-grade.json","result":"passed"}]}
 browser.json: {"cases":[{"name":"enquiry journey","result":"passed"}]}, one for each journey walked.
-taste is the file grade-local.mjs writes. If the grade never started, send {"scope":"taste","unjudged":"<reason>"}: it's recorded, and the site stays unverified. If it ran but couldn't judge, add "unjudged" beside the path.
+taste is the file grade-local.mjs writes. If it never started, send {"scope":"taste","unjudged":"<reason>"}. If it ran but couldn't judge, add "unjudged" beside the path. Either way the site stays unverified.
 ${run} verify --check    changes nothing; says whether the last one still holds`],
 ];
 const MORE = [
@@ -37,10 +37,11 @@ const MORE = [
 ${run} system compare    what the finished pages have, before adding one; --page /weddings/ holds a new page against them
 ${run} system add --input FILE    {"name":"Red","colour":"#c8102e"} or {"name":"Poster","size":"8rem","once":"why"}`],
   [['fact'], `${run} fact --input FILE    {"from":"02 5550 0100","to":"02 5550 0199"}: one fact, every place; no "to" only looks`],
-  [['keep'], `${run} keep --event start|edit|publish    a finished site: where it's up to, after an edit, before going live`],
+  [['keep'], `${run} keep --event start|edit|publish    a finished site: where it's up to, after an edit, before going live. --anyway "<their reason>" records that the owner chose to publish with something left`],
+  [['online'], `${run} online yes|no    the owner's answer, once, for an older site nobody recorded: is it already live?`],
   [['release'], `${run} release --input FILE --expect REVISION --op UNIQUE_ID    after deploying the verified build
 {"url":"https://example.com/","host":"vercel","production":true}
-Needs a current verification. If all it lacks is a taste grade that couldn't run, add "ungraded":true and tell the person it wasn't graded. Opens the live site, and refuses one that hides from search or names another address. "production":false records a preview.`],
+Needs a current verification. If all it lacks is a taste grade, add "ungraded":true and tell the person it wasn't graded. When the owner chooses to go ahead with anything else, add "anyway":"<their reason>". Opens the live site, and refuses one that hides from search or names another address. "production":false records a preview.`],
   [['checkpoint'], `${run} checkpoint create --expect REVISION --op UNIQUE_ID
 ${run} checkpoint restore --id HASH --into /absolute/empty-target --expect REVISION --op UNIQUE_ID
 The original stays as it is, and the new folder records where it came from. Verify the restored site again.
@@ -62,5 +63,5 @@ const about = topic => [...PARTS, ...MORE].filter(([names]) => names.includes(to
 export function help(topic) {
   const only = topic ? about(topic) : [];
   if (only.length) return `${only.join('\n')}\n`;
-  return `${PARTS.map(([, text]) => text).join('\n\n')}\n\nAdd --help to one for its own part. For later: system guide, fact, keep, release, checkpoint, media.\n`;
+  return `${PARTS.map(([, text]) => text).join('\n\n')}\n\nAdd --help to one for its own part. For later: system guide, fact, keep, online, release, checkpoint, media.\n`;
 }

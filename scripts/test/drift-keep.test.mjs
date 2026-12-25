@@ -118,11 +118,12 @@ test('an older site is met as it is: its history is on record, a new slip still 
   assert.equal((await run(project, 'system', { action: 'check' })).summary.fromBefore, 0, 'a tampered record excuses nothing');
 });
 
-test('publishing builds afresh, and a build that fails or cannot run is never a pass', async t => {
+test('publishing builds afresh, a build that fails stops it, and one that cannot run is said', async t => {
   const project = await finished(room(t)); fakeBuild(project); edit(project, 'src/pages/about/index.astro', 'Nell cuts', 'Nell also cuts');
   const broken = await keep(project, 'publish', { build: async () => 'The site did not build: Unexpected token' });
   assert.equal(broken.ok, false); assert.match(broken.do, /Not checked, so not passed/);
-  const none = await keep(project, 'publish'); assert.equal(none.ok, false); assert.match(none.notRun[0], /packages are not installed/);
+  // Nobody knows anything is wrong, so it goes, and the person hears it wasn't checked.
+  const none = await keep(project, 'publish'); assert.equal(none.ok, true); assert.match(none.notRun[0], /packages are not installed/); assert.match(none.live, /^I couldn't check this site before it went live, because the site's packages are not installed\. /);
   let builds = 0; const fine = await keep(project, 'publish', { build: async () => { builds++; return fakeBuild(project); }, inspect: async () => ({ stops: [], newer: [] }) });
   assert.deepEqual([fine.ok, builds], [true, 1], JSON.stringify(fine));
 });
