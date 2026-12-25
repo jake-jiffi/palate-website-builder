@@ -254,7 +254,15 @@ function runVerification(project, state, input) {
   const source = fingerprint(project), build = buildFingerprint(project);
   const status = readStatus(project);
   const passed = before === source && build && status.validity.selectionCurrent && Object.keys(PINNED).every(scope => checks.some(check => check.scope === scope && check.kind === 'executed-command' && check.result === 'passed')) && required.every(scope => checks.some(check => check.scope === scope && check.result === 'passed')) && checks.every(check => check.result === 'passed');
-  return { id: crypto.randomUUID(), at: new Date().toISOString(), decisionId: state.selection.decisionId, scope: input.scope || 'full-site', required, checks, sourceFingerprint: source, buildFingerprint: build, result: passed ? 'passed' : 'failed', sourceChangedDuringChecks: before !== source };
+  // A failure always says why. Every check could pass and the whole still fail, because the record of the chosen direction was old.
+  const why = passed ? [] : [
+    before !== source && 'The site changed while it was being checked. Run it again.',
+    !build && 'There is no finished build. Run npm run build.',
+    !status.validity.selectionCurrent && 'The chosen direction has changed since it was last looked at. Open it again, refresh its record with `option`, then verify.',
+    ...required.filter(scope => !checks.some(check => check.scope === scope)).map(scope => `${scope} was not run.`),
+    ...checks.filter(check => check.result !== 'passed').map(check => `${check.scope} failed: see ${check.path}.`),
+  ].filter(Boolean);
+  return { id: crypto.randomUUID(), at: new Date().toISOString(), decisionId: state.selection.decisionId, scope: input.scope || 'full-site', required, checks, sourceFingerprint: source, buildFingerprint: build, result: passed ? 'passed' : 'failed', sourceChangedDuringChecks: before !== source, ...(why.length && { why }) };
 }
 async function media(args, input) {
   if (args.action === 'detect') {

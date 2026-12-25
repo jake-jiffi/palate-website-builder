@@ -302,7 +302,7 @@ test('seo, facts and taste bind verification, and release needs a verified build
   write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
   // Taste: a worse rung or flattery risk cannot be marked passed; a ladder that did not run must say why.
   assert.equal((await mutate(project, 'verify', { ...verifyInput, reviews: [verifyInput.reviews[0]] })).verification.result, 'failed', 'taste is required');
-  assert.equal((await mutate(project, 'verify', { ...verifyInput, commands: verifyInput.commands.slice(0, 4) })).verification.result, 'failed', 'facts is required');
+  const short = (await mutate(project, 'verify', { ...verifyInput, commands: verifyInput.commands.slice(0, 4) })).verification; assert.equal(short.result, 'failed', 'facts is required'); assert.match(short.why.join(' '), /facts was not run/);
   for (const grade of [{ ladder: { applicable: true, rung: 'somewhat_worse' }, flattery: { risk: false } }, { ladder: { applicable: true, rung: 'comparable' }, flattery: { risk: true } }]) {
     write(project, '.palate/grade/local-grade.json', grade); await assert.rejects(mutate(project, 'verify', verifyInput), /cannot be marked passed/);
   }
@@ -318,7 +318,9 @@ test('seo, facts and taste bind verification, and release needs a verified build
   const origin = `http://127.0.0.1:${server.address().port}`;
   write(project, 'src/new.txt', 'new');
   await assert.rejects(mutate(project, 'release', { url: `${origin}/`, host: 'vercel', production: false }), /current passing verification/);
-  await ready(project); assert.equal((await mutate(project, 'verify', unjudged)).verification.result, 'passed');
+  await ready(project); const fine = (await mutate(project, 'verify', unjudged)).verification; assert.equal(fine.result, 'passed');
+  assert.equal(fine.why, undefined); fs.appendFileSync(path.join(project, 'src/site.ts'), '\n// a small edit\n');
+  const stale = (await mutate(project, 'verify', unjudged)).verification; assert.equal(stale.result, 'failed'); assert.match(stale.why.join(' '), /chosen direction has changed since it was last looked at.*`option`/); await ready(project); await mutate(project, 'verify', unjudged);
   await assert.rejects(mutate(project, 'release', { url: `${origin}/missing`, host: 'vercel', production: false }), /answered 404/);
   await assert.rejects(mutate(project, 'release', { url: 'http://example.com/', host: 'vercel' }), /https/);
   // An address only this computer can open is never a release, whether or not production is spelt out.

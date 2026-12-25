@@ -5,7 +5,7 @@ Only when the person says so, and only the build that passed `verify`. A preview
 **After an edit to a finished site, in this order,** because each step looks at what the one before it left:
 
 1. `keep --event publish`, from the plugin. It can still correct the styles, so it goes first.
-2. Open the chosen direction again and refresh its record with `option`. Any edit makes that record out of date, and `verify` fails without saying so.
+2. Open the chosen direction again and refresh its record with `option`. Any edit makes that record out of date, and `verify` fails until it is refreshed.
 3. `verify`, with [what it needs](live-build.md#5-prove-it).
 
 ## Going live
