@@ -5,7 +5,7 @@ argument-hint: "[--dry-run] [github-owner] [contact email]"
 
 For a project with `palate.project.json` (including a parent directory), use the live-design route below. If the marker is corrupt or unsupported, report it and leave state unchanged.
 
-Report the selected site, working journeys, actual test and deployment evidence, and any remaining launch integrations. A local synthetic form receipt is not proof of customer delivery. `node scripts/palate.mjs --help` in the project has the exact commands and what they take. Then finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
+Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs" open --project <site>`. It writes `GUIDE.html`, the owner's own page on how to run the site, where everything lives and what is left to do. Give them that page and take them through the next step it names. Then report the selected site, working journeys, actual test and deployment evidence, and any remaining launch integrations. A local synthetic form receipt is not proof of customer delivery. `node scripts/palate.mjs --help` in the project has the exact commands and what they take. Then finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
 
 
 # /palate-website-builder:handover

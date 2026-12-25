@@ -16,6 +16,7 @@ What the evidence says the site is:
 
 - **Shopify only with products and a checkout.** Pictures on Shopify's servers aren't a shop. Design first, then [live-commerce.md](live-commerce.md).
 - **Another shop, a booking system or an app:** keep it, and link to where it already lives. A move is the person's decision.
+- **A site it replaces:** run `old-site` with its address now, and again once every page is built.
 - **A purchase you can't support** (subscriptions, trade prices, accounts) keeps its current destination and blocks launch, not design.
 
 ## 2. Find the direction
@@ -52,8 +53,8 @@ These give a machine-made page away: a small label above a heading, a heading in
 1. Record it with `select`. Ask one round for what is still open: details the site needs and nobody has given (phone, area, hours, prices), where it will be hosted (recommend Vercel), whether anyone edits it without a developer (recommend no CMS, or Sanity if they do) and where enquiries go. Save the answers under `integrations`.
 2. Turn the chosen design into the system before any other page: [site-system.md](site-system.md). Reuse its parts in `src/pages/`.
 3. Run the **selected-direction pass** in [briefing-the-critic.md](briefing-the-critic.md). It comes after the initial live options were shared, not as a gate on every option.
-4. Finish all promised routes and journeys, with menus, focus, loading, empty, error and success states where they apply. Fill in `src/site.ts`, including the real address in `url`: every page, the labels for search engines and `/llms.txt` read it. Leave blank what the client hasn't given.
-5. A form needs a real destination, agreed before launch. Until then it says it's a demonstration.
+4. Finish all promised routes and journeys, with menus, focus, loading, empty, error and success states where they apply. Fill in `src/site.ts`, including the real address in `url`: every page, the labels for search engines and `/llms.txt` read it. Leave blank what the client hasn't given. Pages say the phone, address, prices and hours through `src/launch/facts.ts` and `<Hours />`, never typed.
+5. Put a form's fields and button inside `<Enquiry>` (`src/launch/Enquiry.astro`), which emails the owner. `open inbox` sets where.
 
 A later change to shared source or to the profile makes the chosen option's record stale. Open it again and refresh it with `option`; the choice stands. For a different choice after the full site exists, make a `checkpoint` first.
 
@@ -70,5 +71,7 @@ Then run `node scripts/palate.mjs verify` with its input. It needs all of these 
 - Taste: the second judge, separate from the builder and the critic. `node <package>/scripts/reference-capture/grade-local.mjs --url <preview> --out .palate/grade` prints each step as you reach it. It needs a one-off download of about 356MB. If you can't have that, record why as `unjudged` and say at handover that it wasn't graded: `verify` then fails for that alone, and `release` still takes it, marked ungraded, if the person agrees. It passes at `comparable` or `better`; worse is a design gap to fix, then grade again.
 
 Before handing over, run `npm audit`. Reopen the preview after the native session returns, so you never hand over a dead link. Say plainly whether the critic's target was met and what you couldn't test.
+
+Finish with `node scripts/palate.mjs open`. It writes the owner's guide and gives the next step, in words to say to them.
 
 To put it online, read [release.md](release.md). `node scripts/palate.mjs release --input` is the only thing that marks a site released.
