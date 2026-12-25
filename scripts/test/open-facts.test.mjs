@@ -44,6 +44,10 @@ test('a typed fact is swapped wherever the page would read exactly the same, how
   assert.ok(swapped.length >= 14, String(swapped.length)); assert.ok(left.some(item => item.text === '5:00pm')); assert.ok(left.some(item => item.file.endsWith('notes.json')));
   const again = swapTyped(project, site); assert.deepEqual(again.swapped, [], 'and there is nothing to do twice');
 });
+test('system fix makes a typed fact read the record, and the words stay the same', async t => {
+  const project = await finished(room(t)); edit(project, about, 'Nell cuts', 'Ring 02 5550 0120. Open until 4pm. Nell cuts'); const done = await execute({ command: 'system', action: 'fix', project });
+  assert.deepEqual(done.nowReads.filter(item => item.file === about).map(item => item.text), ['02 5550 0120', '4pm']); assert.ok(done.nowReads.some(item => item.read === 'facts.phone.href')); assert.match(read(project, about), /Ring \{facts\.phone\.text\}\. Open until \{facts\.hours\.closes\('Mo-Fr'\)\}\. Nell/);
+});
 test('a site made before the shared wording is left as it is', async t => {
   const project = await finished(room(t)); fs.rmSync(`${project}/src/launch/facts.ts`); edit(project, about, 'Nell cuts', 'Open until 5pm. Nell cuts');
   assert.equal(swapTyped(project, site).swapped.length, 0); assert.ok(typed(project, site).some(item => item.text === '5pm')); assert.match(read(project, about), /until 5pm/);

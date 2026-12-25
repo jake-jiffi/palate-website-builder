@@ -3,6 +3,7 @@
 //          and in use, and every built page has a title, a sharing picture, a way in, sized pictures
 //          and the site's motion. Read-only; exits 1 on a finding, or when something could not be read.
 //   fix    applies every fix that has one right answer, in CSS and the style guide only, then checks.
+//          A phone number, price or time typed by hand reads the record from then on, word for word the same.
 //   guide  what the site is made of, for whoever adds to it next.
 //   compare  the finished pages written down, before a new one; with --page, that page held against them.
 //   add    a new colour or size, by name.
@@ -15,6 +16,7 @@ import { addToSystem } from './drift/add.mjs';
 import { holdUp, siblingsOf } from './drift/compare.mjs';
 import { checkFinish, readPages } from './drift/finish.mjs';
 import { readSystem } from './drift/tokens.mjs';
+import { swapFacts } from './open/wording.mjs';
 export { declarations } from './drift/css.mjs';
 
 const shape = result => {
@@ -34,7 +36,7 @@ const shape = result => {
 export const checkSystem = project => shape(checkSite(project));
 export function system(action, project, input, page) {
   if (action === 'check') return checkSystem(project);
-  if (action === 'fix') { const { fixed, result } = fixSite(project); return { ...shape(result), fixed: fixed.map(({ edits, ...item }) => item), say: [...new Set([...fixed.filter(item => !item.quiet), ...result.findings].map(item => item.say))] }; }
+  if (action === 'fix') { const { fixed, result } = fixSite(project); return swapFacts(project).then(nowReads => ({ ...shape(result), ...(nowReads.length && { nowReads }), fixed: fixed.map(({ edits, ...item }) => item), say: [...new Set([...fixed.filter(item => !item.quiet), ...result.findings].map(item => item.say))] })); }
   if (action === 'add') return addToSystem(project, input);
   if (action === 'guide') { const { chosen } = checkSite(project, { pages: false }); if (!chosen) fail('No direction is chosen yet, so there is no style guide.'); return summary(project, scanSource(project, { chosen }), !/not been built|no home page/.test(staleBuild(project, chosen) || '')); }
   if (action === 'compare') { if (!page) return siblingsOf(project, readSystem(project), readPages); return holdUp(project, readSystem(project), `/${page.replace(/^\/|\/$/g, '')}/`.replace('//', '/'), checkFinish); }

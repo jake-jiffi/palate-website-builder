@@ -153,3 +153,5 @@ export function swapTyped(project, site) {
   }
   return { swapped: swapped.map(({ file, line, text, read }) => ({ file, line, text, read })), left: typed(project, site) };
 }
+/** The same for a command that isn't about facts: quiet, and never the reason it fails. */
+export async function swapFacts(project) { try { const { readRecord } = await import('./record.mjs'); return swapTyped(project, await readRecord(project)).swapped; } catch { return []; } }
