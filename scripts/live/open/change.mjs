@@ -8,7 +8,7 @@ import { readSource, lineAt } from '../drift/parse.mjs';
 import { DAYS, week, special, sentence, sayDays, today } from './hours.mjs';
 import { RECORD, readRecord, setRecord } from './record.mjs';
 import { TIME, inShape, minutesOf, pageFiles, swapTyped, timesIn } from './wording.mjs';
-import { MONEY, passages, thingOf } from './whose.mjs';
+import { MONEY, passages, sentence as sentenceAt, thingOf } from './whose.mjs';
 import { around, tell } from './shown.mjs';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -39,7 +39,11 @@ const and = list => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join
 function found(project, site, look, files = pageFiles(project)) {
   const out = new Map(); for (const file of files) { const text = fs.readFileSync(path.join(project, file), 'utf8'); for (const passage of passages(file, text, site)) for (const [index, said] of look(passage, file)) { const item = placed(file, text, passage, index, said); out.set(`${file}:${passage.start + index}`, item); } } return [...out.values()];
 }
-const placed = (file, text, passage, index, said) => ({ file, line: lineAt(text, passage.start + index), words: passage.text.slice(Math.max(0, index - 90), index + said.length + 60).replace(/\s+/g, ' ').trim(), ...(passage.quoted(index, index + said.length) && { quote: true }) });
+/** The sentence it's in, cut down when it's a long one. */
+function placed(file, text, passage, index, said) {
+  const [from, to] = sentenceAt(passage.said, index), start = index - from > 110 ? passage.text.indexOf(' ', index - 110) + 1 : from, end = to - index > 90 ? passage.text.lastIndexOf(' ', index + 90) : to + 1;
+  return { file, line: lineAt(text, passage.start + index), words: passage.text.slice(start, Math.max(end, index + said.length)).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(), ...(passage.quoted(index, index + said.length) && { quote: true }) };
+}
 /** The same line said once, however many times are in it. */
 const lines = list => { const out = []; for (const item of list) if (!out.some(one => one.file === item.file && (one.words === item.words || (one.line === item.line && one.words.slice(0, 40) === item.words.slice(0, 40))))) out.push(item); return out; };
 
@@ -66,7 +70,7 @@ function changeTyped(project, site, before, after) {
 }
 /** What was left alone, in one line for the owner. */
 export function leftAlone(ask, what) {
-  const other = ask.filter(item => !item.quote), short = item => { const words = item.words.replace(/<[^>]*>/g, ' ').replace(/^[^<]*>|<[^>]*$/g, ' ').replace(/\s+/g, ' ').trim(); return `"${words.length > 90 ? `${words.slice(0, 87)}...` : words}"`; };
+  const other = ask.filter(item => !item.quote), short = item => { const words = item.words.replace(/<[^>]*>/g, ' ').replace(/^[^<]*>|<[^>]*$/g, ' ').replace(/\s+/g, ' ').replace(/ (?=[.,!?])/g, '').trim().replace(/[,;:]$/, ''); return `"${words.length > 90 ? `${words.slice(0, 87)}...` : words}"`; };
   return ask.length ? [`${ask.length} other ${ask.length === 1 ? 'line says' : 'lines say'} ${what}, and could be about something else, so I've left ${ask.length === 1 ? 'it as it is' : 'them as they are'}${other.length ? `: ${other.slice(0, 4).map(short).join(', ')}${other.length > 4 ? ` and ${other.length - 4} more` : ''}` : ''}.${other.length < ask.length ? ` ${ask.length - other.length === 1 ? (ask.length === 1 ? 'It\'s' : 'One is') : `${ask.length - other.length} are`} in somebody else's words.` : ''} Should any of them change?`] : [];
 }
 /** Builds, and puts together what to tell the owner. */
@@ -76,7 +80,7 @@ function report(project, finish, say, { swapped = [], changed = [], ask = [], wh
     ok: !built?.failed, say: [...say, ...leftAlone(ask, what)], ...(shows && { shows }), ...(swapped.length && { nowReads: swapped }), ...(changed.length && { changed }), ...(ask.length && { ask }),
     next: [built?.failed ? `The site didn't build: ${built.failed} Put that right and build it again.` : built ? `Read the owner every line in "shows": it's what now reads differently on the finished pages${built.others ? ', with anything else changed since the last build' : ''}.` : 'Build the site, then show the owner each page that says it.',
       shows?.some(line => !/What Google is told/.test(line) && /\([^)]*(?:day|closed)[^)]*\)/.test(line.split('is now').pop())) && 'Where a line now carries a day in brackets, reword it so it reads well, with the times still from `facts`.',
-      ask.length && 'Read the lines in "ask". Where one is plainly the business\'s own, make it read `facts`. Ask the owner about the rest, in one question. Never change one marked "quote": it\'s somebody else\'s words.', hint, 'Look at each page on a phone, to see nothing wrapped badly.'].filter(Boolean).join(' '),
+      ask.length && 'Read the lines in "ask". Where one is plainly the business\'s own, make it read `facts`, or change the words themselves in src/site.ts. Ask the owner about the rest, in one question. Never change one marked "quote": it\'s somebody else\'s words.', hint, 'Look at each page on a phone, to see nothing wrapped badly.'].filter(Boolean).join(' '),
   };
 }
 

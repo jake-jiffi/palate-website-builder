@@ -27,6 +27,10 @@ test('two things changed since the last copy are never undone as one without ask
   const one = undo(project, { only: [about] }); assert.equal(one.ok, true); assert.match(one.say[0], /before the about page changed\./); assert.match(read(project, about), /Nell cuts/); assert.equal(fs.existsSync(path.join(project, 'public/img/new.jpg')), true, 'the photo stays'); assert.throws(() => undo(project, { only: ['src/nope.astro'] }), /hasn't changed/);
   undo(project); assert.match(read(project, about), /Nobody cuts/, 'and that can be undone'); assert.equal(undo(project, { all: true }).ok, true);
 });
+test('a change after an undo is measured from where the undo left things', async t => {
+  const project = await finished(room(t)); remember(project); edit(project, about, 'Nell cuts', 'Nobody cuts'); remember(project); undo(project); assert.match(read(project, about), /Nell cuts/); write(project, 'public/img/new.jpg', 'x');
+  const done = undo(project); assert.equal(done.ok, true); assert.match(done.say[0], /before a picture or file changed\./); assert.match(read(project, about), /Nell cuts/, 'what was undone stays undone'); assert.equal(fs.existsSync(path.join(project, 'public/img/new.jpg')), false);
+});
 test('it says the live site still has a change only when it does', async t => {
   const project = await finished(room(t)), file = path.join(project, 'palate.project.json'), publish = () => { const state = JSON.parse(fs.readFileSync(file, 'utf8')); fs.writeFileSync(file, JSON.stringify({ ...state, release: { url: 'https://wattlestreet.example/', host: 'vercel', production: true, at: new Date().toISOString(), sourceFingerprint: fingerprint(project) } })); };
   remember(project); publish(); edit(project, about, 'Nell cuts', 'Nobody cuts'); assert.doesNotMatch(undo(project).say.join(' '), /still has/); assert.match(read(project, about), /Nell cuts/);

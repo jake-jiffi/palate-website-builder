@@ -32,6 +32,7 @@ const THEIRS = {
   'a bare "before"': '<h1>Contact</h1><p>Before 5pm</p>', 'a bare "by"': '<h1>Contact</h1><p>By 5pm</p>', 'a choice in a form': '<h1>Contact</h1><select><option>Before 5pm</option><option>Until 5pm</option></select>', 'the past': '<h1>Contact</h1><p>We closed at 5pm yesterday.</p>', 'a season': '<h1>Contact</h1><p>In winter we’re open until 5pm.</p>', 'an exception': '<h1>Contact</h1><p>We’re open until 5pm except in January.</p>', 'a condition after a comma': '<h1>Contact</h1><p>We’re open until 5pm, weather permitting.</p>', 'a condition before one': '<h1>Contact</h1><p>In winter, we’re open until 5pm.</p>', 'not open': '<h1>Contact</h1><p>We’re not open until 5pm.</p>',
   'a day that closes at another time': '<h1>Contact</h1><p>We’re open until 5pm on Saturday.</p>', 'a day it isn\'t open': '<h1>Contact</h1><p>We’re open until 5pm every day.</p>', 'hours said twice over': '<h1>Contact</h1><p>Open Monday to Friday 8am to 5pm, 8am to 12pm Saturday.</p>',
   'one price for two things': '<h1>Prices</h1><p>Drop in for firing, or take home a glaze kit for $45.</p>', 'a price down the road': '<h1>Prices</h1><p>At the pottery down the road, firing is $45.</p>', 'a price with conditions': '<h1>Prices</h1><p>Firing from $45 until June.</p>', 'somebody else\'s price list': '<h1>Prices</h1><h2>What others charge</h2><p>Firing from $45.</p>', 'a different kind of the same thing': '<h1>Prices</h1><p>Bisque firing from $45.</p>', 'a price in a quote': '<h1>Prices</h1><p>“Firing from $45, a bargain”</p>',
+  'a price after somebody else\'s': '<h1>Prices</h1><p>The shop down the road is dearer. Firing from $45.</p>', 'a price somebody signed for': '<h1>Prices</h1><p>Our firing is $45. — Ana</p>',
   'a number in a quote': '<h1>Contact</h1><blockquote>I rang 02 5550 0120 and they picked up.</blockquote>',
 };
 for (const [name, body] of Object.entries(THEIRS)) test(`left alone: ${name}`, async () => assert.deepEqual(await swapped(body), []));
@@ -91,6 +92,10 @@ test('a time or an amount on its own is never swapped blind', async t => {
 test('a phone number or a name in a quote stays, and is shown', async t => {
   const at = await ready(t, ['Tu-Fr 09:00-17:00']); edit(at, about, '<blockquote>', '<blockquote>I rang 02 5550 0120 and Nell answered. '); edit(at, about, '<h1>Contact</h1>', '<h1>Contact</h1><p>Ring 02 5550 0120.</p>');
   const done = await fact(at, { from: '02 5550 0120', to: '02 5550 0199' }); assert.match(read(at, about), /<p>Ring 02 5550 0199\./); assert.match(read(at, about), /I rang 02 5550 0120/); assert.ok(done.ask.some(item => /I rang/.test(item.words) && item.quote)); assert.doesNotMatch(done.say.join(' '), /is gone/);
+});
+test('a page that can\'t be read, and labels typed by hand, are asked about and never changed', async t => {
+  const at = await ready(t, ['Tu-Fr 09:00-17:00']); write(at, 'src/pages/odd.astro', '<h1>Contact</h1><p>We\'re open until 5pm.</p><p class="x>'); edit(at, about, '<h1>Contact</h1>', '<script type="application/ld+json" is:inline>{"openingHours":"Tu-Fr 09:00-17:00"}</script><h1>Contact</h1>'); const odd = read(at, 'src/pages/odd.astro');
+  const done = await fact(at, { from: '5pm', to: '4pm' }); assert.equal(read(at, 'src/pages/odd.astro'), odd); assert.match(read(at, about), /"Tu-Fr 09:00-17:00"/); for (const said of [/We're open until 5pm/, /openingHours/]) assert.ok(done.ask.some(item => said.test(item.words)), String(said));
 });
 test('hours with no am or pm are noticed when they no longer match', () => {
   assert.deepEqual(otherHours('Tue-Fri 9-5, Sat 9-2', ['Tu-Fr 09:00-17:00', 'Sa 09:00-14:00']), []); assert.deepEqual(otherHours('Tue-Fri 9-5, Sat 9-2', ['Tu-Fr 09:00-16:00', 'Sa 09:00-14:00']), ['Tue-Fri 9-5']);

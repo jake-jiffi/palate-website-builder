@@ -52,6 +52,7 @@ export function undo(project, input = {}) {
   const live = readState(project).release, wasLive = live && live.production !== false && live.sourceFingerprint === fingerprint(project), said = between(back, now), finish = around(project); remember(project, 'just before undoing');
   for (const [name, hash] of Object.entries(back)) if (now[name] !== hash) { const at = confined(project, name); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.copyFileSync(path.join(store, hash), at); }
   for (const name of Object.keys(now)) if (!(name in back)) fs.rmSync(confined(project, name));
-  const built = finish(); let shows; if (built?.shows) shows = tell(project, built.shows);
+  // Kept as it now stands, so the next change is measured from here and not from what was just undone.
+  const built = finish(); remember(project, 'after undoing'); let shows; if (built?.shows) shows = tell(project, built.shows);
   return { ok: !built?.failed, say: [input.only ? `That part is back to how it was on ${when(target.at)}, before ${said}. Nothing else moved.` : `Your site is back to how it was on ${when(target.at)}, before ${said}.`, ...(wasLive ? ['The live site still has the change until this is published.'] : [])], ...(shows && { shows }), earlier: points(project).slice(0, 6), next: `${built?.failed ? `The site didn't build: ${built.failed} ` : built ? '' : 'Build the site. '}Show the owner the page. To go back further, run it with {"to":"<id>"} from "earlier". To undo the undo, run it again.` };
 }

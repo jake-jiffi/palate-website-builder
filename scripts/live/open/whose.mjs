@@ -78,7 +78,7 @@ const texts = element => element.attributes.filter(item => LABELS.test(item.name
 export function passages(file, text, site) {
   const theirs = SOMEBODY.test(file); let doc;
   if (!/\.(?:astro|[cm]?[jt]sx?|html)$/.test(file)) return lines(file, text, site, theirs);
-  try { doc = readSource(file, text); } catch { return []; }
+  try { doc = readSource(file, text); } catch { return lines(file, text, site, theirs, true); } // nothing on a page that can't be read is certain
   const out = [], home = isPage(file) && routeOf(file) === '/', blocks = page(file, text, doc).map(block => ({ ...block, words: block.said, said: known(block.said, site) })), things = (site.business.prices || []).map(thingOf).filter(Boolean);
   const neutral = said => nobodyElse(said, things);
   const own = (elements, layout) => elements.filter(item => !/Layout$/.test(item.name) || layout).flatMap(texts).every(value => neutral(known(plain(value).split(/\s[|·–—]\s/)[0], site)));
@@ -107,6 +107,8 @@ export function passages(file, text, site) {
     }
   }
   for (const token of [...strings, ...keyed(doc.code)]) { const raw = text.slice(token.start + 1, token.end - 1), words = plain(raw, text[token.start] === '`' ? 'template' : ''); out.push(passage(token.start + 1, raw, words, token.elements || holding(doc, token.start, token.end), { theirs: token.theirs, stands: token.clear ? { just: null, clear: Boolean(token.about), cue: false } : null })); }
+  // Labels for search engines typed out by hand. What they say is looked at, and never changed unasked.
+  for (const { name, raw, attributes } of doc.elements) if (name === 'script' && raw && attributes.some(item => /json/.test(item.value))) out.push(...lines('labels.json', raw.text, site, theirs).map(one => ({ ...one, start: one.start + raw.start })));
   return out;
 
   /** Strings, each with whether its list or object is somebody's words, and whether anything beside it names somebody. */
@@ -127,11 +129,11 @@ const declared = (tokens, i) => { for (let at = i - 1; at >= 0 && i - at < 16 &&
 /** `name="Firing" price="from $45"`: the thing beside its price. */
 const labelled = (element, things) => { const [value] = texts(element); return value && things.some(thing => thing.toLowerCase() === value.trim().toLowerCase()) ? value : null; };
 /** Markdown a line at a time. Lists of data have no words around them to go by, so nothing in one is certain. */
-function lines(file, text, site, theirs) {
-  const out = [], prose = /\.mdx?$/.test(file); let at = 0;
+function lines(file, text, site, theirs, unread = false) {
+  const out = [], md = /\.mdx?$/.test(file), prose = md || unread; let at = 0;
   for (const line of text.split('\n')) {
     const words = plain(line), quotes = prose ? marked(words) : [], quotedLine = theirs || (prose ? /^\s*>/.test(line) : SOMEBODY.test(/^\s*["']?([\w-]+)["']?\s*:/.exec(line)?.[1] || ''));
-    out.push({ start: at, text: line, words, said: known(words, site), quoted: (from, to) => quotedLine || quotes.some(([a, z]) => a < to && z > from), stands: prose ? { just: null, clear: false, cue: false } : null }); at += line.length + 1;
+    out.push({ start: at, text: line, words, said: known(words, site), quoted: (from, to) => quotedLine || quotes.some(([a, z]) => a < to && z > from), stands: md ? { just: null, clear: false, cue: false } : null }); at += line.length + 1;
   }
   return out;
 }
@@ -147,19 +149,19 @@ const SIGNED = /^\s*(?:[—–]|--?\s)\s*\p{Lu}/u, CUE = /\b(?:open(?:s|ing)?|cl
 export function sentence(said, at) {
   let from = 0; for (const stop of said.matchAll(/[.!?;|•\n](?=\s|$)|,(?=\s+so\s)/g)) { if (stop.index >= at) return [from, stop.index]; from = stop.index + 1; } return [from, said.length];
 }
-/** Can the hours in this sentence only be the business's own? */
-export function ownHours(passage, [from, to]) {
-  const said = passage.said.slice(from, to), { stands } = passage; if (!stands || passage.quoted(from, to) || !only(said, HOUR_WORDS) || SIGNED.test(passage.words.slice(to).replace(/^[.!?\s]+/, ''))) return false;
-  const lead = passage.said.slice(0, from).replace(/[.!?;|•]/g, ' ');
-  if (SUBJECT.test(said)) return CUE.test(said) && !/:\s*$/.test(passage.said.slice(0, from));
-  return stands.clear && (!lead.trim() || nobodyElse(lead)) && (stands.cue || CUE.test(said) || CUE.test(lead));
+/** Can this sentence only be about the business? Every word in it is one we know, it isn't a quote or somebody's signed words, and it says whose it is or stands where nobody else is named. */
+function about(passage, [from, to], known, cue) {
+  const said = passage.said.slice(from, to), { stands } = passage, lead = passage.said.slice(0, from).replace(/[.!?;|•]/g, ' '); if (!stands || passage.quoted(from, to) || !known(said) || SIGNED.test(passage.words.slice(to).replace(/^[.!?\s]+/, ''))) return false;
+  if (SUBJECT.test(said)) return (!cue || CUE.test(said)) && !/:\s*$/.test(passage.said.slice(0, from));
+  return stands.clear && (!lead.trim() || known(lead) || nobodyElse(lead)) && (!cue || stands.cue || CUE.test(said) || CUE.test(lead));
 }
+/** Can the hours in this sentence only be the business's own? */
+export const ownHours = (passage, range) => about(passage, range, said => only(said, HOUR_WORDS), true);
 export const thingOf = line => { const [amount] = new RegExp(MONEY).exec(line) || [], thing = amount && line.slice(0, line.indexOf(amount)).replace(/\b(?:from|starts?(?: at)?|is|at|for|only)\s*$/i, '').replace(/[\s:,–-]+$/, '').trim(); return thing && thing.length > 2 ? thing : null; };
 const without = (said, things) => [...things].sort((a, b) => b.length - a.length).reduce((rest, thing) => rest.replace(new RegExp(`(?<![\\w-])${quote(thing)}(?![\\w-])`, 'gi'), match => PRICE.repeat(match.length)), said);
 /** Which of the business's own things this amount is the price of, or null when it could be anybody's. */
 export function ownPrice(passage, at, things) {
-  const [from, to] = sentence(passage.said, at), said = passage.said.slice(from, to), { stands } = passage; if (!stands || passage.quoted(from, to) || !only(without(said, things), PRICE_WORDS)) return null;
-  if (!stands.clear && !SUBJECT.test(said)) return null;
+  const [from, to] = sentence(passage.said, at), said = passage.said.slice(from, to), { stands } = passage; if (!about(passage, [from, to], text => only(without(text, things), PRICE_WORDS), false)) return null;
   const near = said.slice(0, at - from), find = text => things.filter(thing => new RegExp(`(?<![\\w-])${quote(thing)}\\W*(?:\\b(?:is|are|for|from|at|starts?|starting|costs?|only|just|price)\\b\\W*)*$`, 'i').test(text)).sort((a, b) => b.length - a.length)[0] || null;
   return find(near) || (!near.replace(/\b(?:from|only|just)\b|[\s\u0000]/gi, '') && stands.just ? find(stands.just) : null);
 }
