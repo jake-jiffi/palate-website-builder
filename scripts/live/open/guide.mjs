@@ -134,6 +134,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 details { margin-top: 0.75rem; }
 summary { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 700; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
+summary:hover { text-decoration-thickness: 0.15em; }
 details ol { max-width: 40rem; padding-left: 1.5rem; list-style: lower-alpha; }
 details ol li { padding: 0.375rem 0 0.375rem 0.25rem; }
 .done li { max-width: 40rem; padding: 0.5rem 0 0.5rem 2rem; position: relative; }
