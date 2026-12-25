@@ -50,8 +50,8 @@ plain words.
 Higgsfield connector works as well as its command line, and you're told when the budget you agreed is
 spent. If you don't use it, you never hear about it.
 
-**Less for Claude to read.** The instructions behind a normal new build are less than half the length
-they were, so more of its attention goes on your site.
+**Less for Claude to read.** The instructions behind a normal new build are much shorter than they
+were, so more of its attention goes on your site.
 
 **No borrowed claims.** A design option can't say it learned from a reference nobody read.
 

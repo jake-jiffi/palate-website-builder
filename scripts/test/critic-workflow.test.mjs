@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,7 +31,7 @@ test('host skill, live workflow, commands and verifier resolve the same critic p
 
 test('nobody reads the critic instructions twice', () => {
   assert.doesNotMatch(critic, /critic-review\.md/, 'the critic would load the coordinator\'s half as well');
-  assert.match(protocol, /don't read or repeat them/);
+  assert.match(protocol, /don't open them, and don't send it this page/);
 });
 
 test('every page the new-site route links to is in the package', () => {
@@ -131,7 +132,7 @@ test('commands send people to where the commands are', () => {
     const route = read(`commands/${name}.md`).split('\n# ')[0];
     assert.doesNotMatch(route, /live-build\.md` for the exact commands/, `${name}: that page no longer lists them`);
   }
-  for (const name of ['adopt', 'handover', 'pick', 'rollback', 'status']) assert.match(read(`commands/${name}.md`), /palate\.mjs --help/, name);
+  for (const name of ['adopt', 'handover', 'pick', 'rollback', 'status']) assert.match(read(`commands/${name}.md`), /palate\.mjs (?:\w+ )?--help/, name);
   assert.match(read('commands/preview.md'), /npm run preview:live/); assert.match(read('commands/publish.md'), /references\/release\.md/);
 });
 
@@ -159,5 +160,7 @@ test('a finished site keeps the rules, and going live has one order', () => {
 const ROOM = { [entry]: 620, 'references/live-build.md': 1500, 'references/interactive-motion.md': 420, 'references/site-system.md': 700, 'references/critic-review.md': 650, 'agents/palate-critic.md': 850, 'references/local-grade.md': 420, 'references/release.md': 310 };
 test('the pages a new build reads stay short', () => {
   const words = file => read(file).split(/\s+/).filter(Boolean).length;
+  const list = execFileSync(process.execPath, [new URL('../palate.mjs', import.meta.url).pathname, '--help'], { encoding: 'utf8' }).split(/\s+/).filter(Boolean).length;
+  assert.ok(list <= 430, `--help is ${list} words: put what a build doesn't need in its own part`);
   for (const [file, most] of Object.entries(ROOM)) assert.ok(words(file) <= most, `${file} is ${words(file)} words and has room for ${most}: take something out before adding`);
 });

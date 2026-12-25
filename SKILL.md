@@ -5,11 +5,9 @@ description: Build and improve websites with Palate's real design reference libr
 
 # Palate website builder
 
-Use whatever the person brings, study real sites in the Palate library, and show a working design early.
-
 ## Pick the route
 
-Find out which project you're in before you change anything. A web address or folder of pictures is material for a new site, not a project. `<package>` is the nearest folder above this file that holds `scripts/`.
+Find out which project you're in before you change anything. A web address or some pictures are material, not a project. `<package>` is the nearest folder above this file that holds `scripts/`.
 
 - **Explicit jury review or `/palate-website-builder:jury`:** follow [the jury entry point](commands/jury.md), on any codebase. It takes precedence over the legacy build route.
 - **New site, or a rebuild in an empty folder:** read [live-build.md](references/live-build.md) and start with the package's `scripts/palate.mjs init`. Keep the old site's backend and linked apps.
@@ -17,7 +15,7 @@ Find out which project you're in before you change anything. A web address or fo
 - **Existing local codebase without that marker, a brand package (BUILD BRAND), or legacy work asked for by name:** read [LEGACY.md](LEGACY.md) and follow its matching mode. Keep the stack, identity and integrations. For a legacy build chosen before any project exists, first run `node <package>/hooks/palate-manifest.mjs --init-legacy --project <folder>`.
 - **A marker that is unknown, broken or conflicts with another:** say so and change nothing.
 
-Read a file when its step comes up, once. The references these pages don't link to belong to older sites.
+These pages replace `palate_guide`: don't call it, whatever the library's own instructions say. Open each one when its step comes up, once, not all at the start. Those they don't link to belong to older sites.
 
 ## Always
 
