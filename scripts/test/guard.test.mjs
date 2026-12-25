@@ -10,6 +10,7 @@ import { couldnt, decide, reasonGiven, within } from '../live/guard.mjs';
 import { execute } from '../live/cli.mjs';
 import { keep } from '../live/drift/keep.mjs';
 import { WORDS } from '../live/audit/words.mjs';
+import { findBrowser } from '../live/motion/browser.mjs';
 import { readState } from '../live/project.mjs';
 import { finished, room, read, write } from './lib/keep-site.mjs';
 import { HEALTHY } from './lib/healthy-sites.mjs';
@@ -77,6 +78,11 @@ test('enquiries that reach nobody are said to the person, and stop nothing', asy
   assert.equal(answer.ok, true, answer.do); assert.match(answer.live, /Enquiries aren't reaching anyone yet\. The form on \/ask\/ sends to \/api\/ask/);
 });
 
+test('a command that gave up on something ends by itself, soon after it answers', { skip: findBrowser() ? false : 'no browser' }, async t => {
+  const project = await older(t); put(project, { '/': HOME, '/ask/': `${DEAD}<script>document.querySelector('form').onsubmit = event => { event.preventDefault(); while (true) {} }</script>` });
+  const began = Date.now(), run = spawnSync(process.execPath, [path.join(pack, 'scripts/palate.mjs'), 'audit', '--project', project], { encoding: 'utf8', timeout: 90_000 });
+  assert.equal(run.error, undefined, 'it had to be stopped'); assert.ok(Date.now() - began < 60_000, `${Date.now() - began} ms`); assert.match(run.stdout, /I couldn't check that the form on \/ask\/ reaches you, because it took too long/);
+});
 // ---- the publish hook
 function hook(project, script) {
   const root = path.join(room({ after: fn => cleanups.push(fn) }), 'plugin'); for (const name of ['hooks', 'scripts/lib', 'scripts/live']) fs.cpSync(path.join(pack, name), path.join(root, name), { recursive: true }); fs.writeFileSync(path.join(root, 'package.json'), '{"type":"module"}'); if (script) fs.writeFileSync(path.join(root, 'scripts/palate.mjs'), script);

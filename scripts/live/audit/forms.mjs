@@ -115,10 +115,12 @@ function afterwards(index) {
 }
 
 const STEPS = 8; // presses, over a form of several steps or one that wants a second go
-async function attempt(browser, stand, page, index, nobody) {
-  const tab = await browser.newPage({ width: 1280, height: 900, block: ['https://*'] }), opened = Date.now();
+async function attempt(browser, stand, page, index, nobody, given) {
+  // Once it's been given up on it has to stop, not carry on asking a browser that has gone.
+  const tab = await browser.newPage({ width: 1280, height: 900, block: ['https://*'] }), opened = Date.now(), still = () => { if (given.up) throw new Error('given up'); };
   const left = async () => [...stand.got.map(item => ({ ...item, own: true })), ...(await tab.run(() => window.__palateSent || []).catch(() => []))].filter(item => !COUNTING.test(item.url) && !(item.own && item.method === 'GET' && /\.\w{2,5}$/.test(item.url)));
   const outcome = async () => {
+    still();
     const seen = await left(), carried = seen.filter(item => item.said.includes(MARK));
     // Handed to a finished page, with nothing there to take it: it left the form and nobody has it.
     const real = carried.find(item => !(item.own && item.page && (item.method === 'GET' || nobody)));
@@ -131,6 +133,7 @@ async function attempt(browser, stand, page, index, nobody) {
     await tab.run(() => { window.__palateSent.length = 0; }); stand.got.length = 0;
     const outside = scripts(page).some(item => /^(?:https?:)?\/\//i.test(item.attrs.src || '') && !COUNTING.test(item.attrs.src)); let state = {}, again = 0;
     for (let round = 0; round < STEPS; round++) {
+      still();
       const pressed = await tab.run(fillAndPress, index, MARK, round).catch(error => { if (/did not answer/.test(error.message)) throw error; return {}; }); // sending can take the page away
       if (pressed.problem) return { why: pressed.problem };
       for (let i = 0; i < 10; i++) { const found = await outcome(); if (found && !found.first && (found.to || i > 5)) return found; await wait(200); }
@@ -170,7 +173,7 @@ export async function tryForms(site, { browse = true, limit = EACH } = {}) {
       const time = Math.min(limit, ALL - (Date.now() - began)); if (time < 5000) { cannot(waiting, TOO_LONG); break; }
       stand.got.length = 0; browser ||= await openBrowser(); const mine = browser, one = waiting.shift();
       // A page that never lets go takes its browser with it. The next form gets a new one.
-      const result = await within(time, () => attempt(mine, stand, one.page, one.index, one.nobody).catch(error => ({ why: /did not answer/.test(error.message) ? TOO_LONG : `it couldn't be tried: ${error.message}` })), async () => { browser = null; await mine.close(); return { why: TOO_LONG }; });
+      const given = { up: false }, result = await within(time, () => attempt(mine, stand, one.page, one.index, one.nobody, given).catch(error => ({ why: /did not answer/.test(error.message) ? TOO_LONG : `it couldn't be tried: ${error.message}` })), async () => { given.up = true; browser = null; await mine.close(); return { why: TOO_LONG }; });
       if (result.to) sent.push({ page: one.page, to: result.to }); else if (result.dead) dead.push([one.page, result.dead]); else unproven.push([one.page, result.why]);
     }
   } catch (error) { cannot(waiting, `it couldn't be tried: ${error.message}`); } finally { stand?.close(); await browser?.close(); }
