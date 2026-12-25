@@ -5,7 +5,9 @@ import path from 'node:path';
 import { confined, listFiles, json } from '../project.mjs';
 import { readSource, attribute, inside, lineAt } from './parse.mjs';
 import { declarations } from './css.mjs';
-import { isPage, routeOf } from './source.mjs';
+import { isPage, routeOf, typeValueOk, TYPE, COLOUR } from './source.mjs';
+import { literalColours, parseColour, hueWord } from './values.mjs';
+import { nearestColour } from './tokens.mjs';
 
 const slash = route => route.endsWith('/') ? route : `${route}/`;
 const latest = (root, skip = () => false) => { let newest = 0; const walk = at => { const stat = fs.statSync(at); newest = Math.max(newest, stat.mtimeMs); if (stat.isDirectory()) for (const name of fs.readdirSync(at)) if (!skip(path.join(at, name))) walk(path.join(at, name)); }; if (fs.existsSync(root)) walk(root); return newest; };
@@ -91,14 +93,14 @@ export function sourceOf(sources, route) {
   const exact = sources.find(file => routeOf(file) === route); if (exact) return exact;
   return sources.find(file => file.includes('[') && new RegExp(`^${routeOf(file).split('/').map(part => /^\[\.\.\./.test(part) ? '.*' : /\[/.test(part) ? '[^/]+' : part.replace(/[.*+?^${}()|\\]/g, '\\$&')).join('/')}$`).test(route)) || null;
 }
-const label = page => page.route === '/' ? 'home page' : `"${(page.title.split(/\s+[|·–—-]\s+/)[0] || page.route.replace(/\//g, ' ').trim()).replace(/&amp;/g, '&')}" page`;
+const labelled = menu => page => page.route === '/' ? 'home page' : menu.has(page.route) ? `"${menu.get(page.route)}" page` : `"${(page.title.split(/\s+[|·–—-]\s+/)[0] || page.route.replace(/\//g, ' ').trim()).replace(/&amp;/g, '&')}" page`;
 
 export function scanBuilt(project, source) {
-  const { pages, files } = readBuilt(project), sources = [...source.texts.keys()].filter(isPage), findings = [];
+  const { pages, files } = readBuilt(project), sources = [...source.texts.keys()].filter(isPage), findings = [], label = labelled(menuWords(pages.find(page => page.route === '/')));
   const site = pages.filter(page => !page.redirect), real = site.filter(page => !page.error);
   const find = (rule, page, detail) => findings.push({ rule, file: sourceOf(sources, page.route) || page.file, line: 0, route: page.route, ...detail });
 
-  const linked = new Set();
+  const ways = new Map();
   for (const page of site) for (const element of page.elements) {
     if (!['a', 'area'].includes(element.name.toLowerCase())) continue;
     let href = attribute(element, 'href'); if (typeof href !== 'string' || !href || /^(?:#|mailto:|tel:|sms:|javascript:)/i.test(href)) continue;
@@ -107,8 +109,10 @@ export function scanBuilt(project, source) {
     let host = ''; try { host = new URL(own).host; } catch { /* no canonical */ }
     if (url.host !== 'site.invalid' && url.host !== host) continue;
     const target = slash(decodeURI(url.pathname).replace(/(?:index)?\.html$/, '')).replace('//', '/');
-    if (target !== page.route) linked.add(target);
+    if (target !== page.route) ways.set(page.route, (ways.get(page.route) || new Set()).add(target));
   }
+  // Found means found from the home page. Two pages that only link to one another are both lost.
+  const linked = new Set(['/']), queue = ['/']; while (queue.length) for (const next of ways.get(queue.pop()) || []) if (!linked.has(next)) { linked.add(next); queue.push(next); }
   for (const page of real) {
     if (!page.title) find('missing-title', page, { say: `The ${label(page)} has no title, so it shows up blank in search and in browser tabs.`, todo: 'Pass the layout a real title for this page.' });
     if (!page.noindex) {
@@ -121,6 +125,20 @@ export function scanBuilt(project, source) {
     }
     const bare = page.elements.filter(element => element.name.toLowerCase() === 'img' && !inside(element, 'noscript') && !/^data:/.test(attribute(element, 'src') || '') && !holdsSpace(element));
     for (const [src, element] of new Map(bare.map(element => [String(attribute(element, 'src') || ''), element]))) find('image-no-size', page, { selector: src, value: src, say: `A picture on the ${label(page)} makes the page jump while it loads.`, todo: `The picture ${src.slice(0, 120)} needs its width and height (Astro's <Image> sets them).`, alt: attribute(element, 'alt') });
+  }
+
+  // Styles worked out by code (a colour from a list, a size from a setting) only show once the page is
+  // built, so the same rules read every style attribute there. What the source already showed is not said twice.
+  const known = new Set(source.findings.filter(item => /literal$/.test(item.rule)).flatMap(item => [item.value, ...literalColours(String(item.value)).map(found => found.text)]));
+  for (const page of real) for (const element of page.elements) {
+    const style = attribute(element, 'style'); if (typeof style !== 'string' || !style || inside(element, 'iframe')) continue;
+    // A swatch shows a colour that is for sale. It is the goods, not the site.
+    let swatch = false; for (let at = element; at && !swatch; at = at.parent) swatch = /swatch|colou?r-(?:chip|dot|option|picker)/i.test(String(attribute(at, 'class') || '')); if (swatch) continue;
+    for (const item of declarations(`x{${style.replace(/&quot;/g, '"').replace(/&#39;/g, "'")}}`)) {
+      const colour = (COLOUR.test(item.property) || item.property.startsWith('--')) && literalColours(item.value).map(found => parseColour(found.text)).find(value => value && value.alpha > 0 && (nearestColour(source.system, value)?.distance ?? 1) > 0.02), type = !colour && TYPE.has(item.property) && !typeValueOk(item.value); if ((!colour && !type) || known.has(item.value)) continue;
+      const near = colour && nearestColour(source.system, colour, item.property), word = colour && hueWord(colour);
+      find(colour ? 'colour-literal' : 'type-literal', page, { ask: true, selector: element.name, property: item.property, value: item.value, say: colour ? `The ${label(page)} has a ${word} that isn't one of your colours.${near ? ` The closest is ${near.name}.` : ''} Keep the new ${word}, or use the one you have?` : `The ${label(page)} has a text style of its own. Keep it, or match it to the rest?`, todo: `Something in the code sets ${item.property}: ${item.value} on a <${element.name}>. Leave it until it is settled. To keep it: \`system add\`, then pass var(--token) in its place.${near ? ` To match: var(${near.token.name}).` : ''}` });
+    }
   }
 
   // Motion is judged on what is inside <main>: a shared header that moves says nothing about the page.
@@ -138,7 +156,19 @@ export function scanBuilt(project, source) {
 function holdsSpace(element) {
   const has = name => { const value = attribute(element, name); return value !== undefined && /^\d/.test(String(value)); };
   if (has('width') && has('height')) return true;
-  const style = String(attribute(element, 'style') || ''); return /aspect-ratio\s*:/.test(style) || (/(?:^|;)\s*width\s*:/.test(style) && /(?:^|;)\s*height\s*:/.test(style)) || /display\s*:\s*none/.test(style);
+  const style = String(attribute(element, 'style') || ''); return /aspect-ratio\s*:/.test(style) || (/(?:^|;)\s*width\s*:(?!\s*auto)/.test(style) && /(?:^|;)\s*height\s*:(?!\s*auto)/.test(style)) || /display\s*:\s*none/.test(style);
 }
-/** Legal and reference text is read, not performed: privacy, terms and the like may sit still. */
-const quiet = page => /\/(?:privacy|terms|legal|cookies?|accessibility|disclaimer|refunds?|returns)(?:-[\w-]+)?\/$/.test(page.route);
+/** Pages meant to be short and plain: legal and reference text, and the page that says thanks. Whole words, so a page selling privacy doors is not one. */
+const PLAIN = /^(?:privacy|cookies?|legal|terms|disclaimers?|accessibility|refunds?|returns|shipping|thanks|thank-you|confirmation|success)(?:-(?:and|of|the|policy|policies|notice|statement|conditions|service|use|cookies?|privacy|terms|refunds?|returns|shipping|exchanges|you|page|information))*$/;
+export const isPlain = route => PLAIN.test(route.split('/').filter(Boolean).at(-1) || '');
+const quiet = page => isPlain(page.route);
+/** What the menu calls each page. People know their pages by those words, not by what search engines are told. */
+export function menuWords(home) {
+  const menu = new Map(); if (!home) return menu; const { elements } = readSource('home.html', home.html), words = element => home.html.slice(element.openEnd, element.end).replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&(?:#39|rsquo|apos);/g, '’').replace(/\s+/g, ' ').trim();
+  for (const element of elements) if (element.name === 'a') {
+    // A link can carry a long and a short wording for different screens. One is enough.
+    const inner = elements.filter(item => item.parent === element && /^(?:span|b|strong|em|div)$/.test(item.name) && words(item)), text = inner.length > 1 ? words(inner[0]) : words(element), route = String(attribute(element, 'href') || '').split(/[?#]/)[0].replace(/\/?$/, '/');
+    if (text && text.length < 32 && !menu.has(route)) menu.set(route, text);
+  }
+  return menu;
+}

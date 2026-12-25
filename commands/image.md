@@ -7,7 +7,7 @@ For a project with `palate.project.json` (including a parent directory), use the
 
 1. Look at the picture. If it is too small, sideways, badly lit or the wrong shape for the spot, say so plainly and offer the crop or the place where it would work. Keep the original outside the project.
 2. Put a resized copy (at most twice the size it shows at) in `src/assets/` and place it with `<Image>` from `astro:assets`, which sets its size and format. Use `public/` only for a file that needs a fixed address, with `width` and `height` on the tag.
-3. If the site is all drawings (`PALATE system guide` says so), redraw the thing in the photo as a new drawing that matches the others, tell the owner, and offer the photo instead. Keep the photo itself where it matters (a person, a finished job), if it is sharp. Otherwise crop with the shape the neighbouring pictures use (`aspect-ratio` and `object-fit`), so the picture fits the design and the design does not bend to the picture. Write alt text that says what is in it; decoration gets `alt=""`.
+3. The owner's photo goes on the page as a photo, even where the site is all drawings: straighten it, brighten it, crop it and frame it the way this site frames things. You may offer a drawing as well; never put one in its place. Crop with the shape the neighbouring pictures use (`aspect-ratio` and `object-fit`), so the picture fits the design and the design does not bend to the picture. Write alt text that says what is in it; decoration gets `alt=""`.
 4. When it is done, run `PALATE keep --event edit`, tell the owner anything it says to tell them, fix what it lists, and show them the page in the local preview.
 
 Projects without the new marker retain the following workflow.

@@ -17,7 +17,7 @@ export function addToSystem(project, input) {
   if (input.once !== undefined && (typeof input.once !== 'string' || !input.once.trim())) fail('"once" is the reason this value appears in one place only.');
   if (!input.once) {
     const near = colour ? nearestColour(system, colour) : nearestSize(system, px);
-    if (near && (colour ? near.distance < 0.03 : near.ratio < 0.04)) return { ok: false, say: [`You already have ${near.name}, which is almost the same. I used that, so the site stays consistent.`], use: `var(${near.token.name})` };
+    if (near && (colour ? near.distance < 0.03 : near.ratio < 0.04)) { const style = !colour && [...system.classes].find(name => name.startsWith('heading-style-') && new RegExp(`\\.${name}(?![\\w-])[^{]*\\{[^}]*var\\(\\s*${near.token.name}\\s*\\)`).test(system.text)); return { ok: false, say: [`You already have ${near.name}, which is almost the same, so that's the one to use.`], use: `var(${near.token.name})`, ...(style && { class: style, next: `On a heading, use class="${style}". A heading's size never goes in page styles.` }) }; }
   }
   const siblings = system.of(colour ? 'colour' : 'size').filter(token => !token.file.startsWith('src/motion/') && !token.name.startsWith('--once-') && !token.alias);
   const count = {}; for (const token of siblings) { const prefix = /^--(?:colou?r-|clr-|text-size-|font-size-|size-|text-)/.exec(token.name)?.[0] || '--'; count[prefix] = (count[prefix] || 0) + 1; }

@@ -9,8 +9,8 @@ import { readSource, attribute, lineAt } from './parse.mjs';
 import { literalColours, parseColour, pixels, hueWord, closing } from './values.mjs';
 import { SYSTEM, isSystem, readSystem, nearestColour, nearestSize } from './tokens.mjs';
 
-const TYPE = new Set(['font-size', 'line-height', 'letter-spacing', 'font-weight', 'font-family', 'font']);
-const COLOUR = /^(?:color|background(?:-color|-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-start|-end)?)?(?:-color)?|outline(?:-color)?|fill|stroke|box-shadow|text-shadow|text-decoration(?:-color)?|caret-color|accent-color|column-rule(?:-color)?|filter|stop-color|flood-color|-webkit-text-(?:stroke|fill-color).*)$/;
+export const TYPE = new Set(['font-size', 'line-height', 'letter-spacing', 'font-weight', 'font-family', 'font']);
+export const COLOUR = /^(?:color|background(?:-color|-image)?|border(?:-(?:top|right|bottom|left|block|inline)(?:-start|-end)?)?(?:-color)?|outline(?:-color)?|fill|stroke|box-shadow|text-shadow|text-decoration(?:-color)?|caret-color|accent-color|column-rule(?:-color)?|filter|stop-color|flood-color|-webkit-text-(?:stroke|fill-color).*)$/;
 const SPACING = /^(?:padding|margin)(?:-(?:top|right|bottom|left|block|inline)(?:-start|-end)?)?$|^(?:row-|column-)?gap$/;
 const ABSOLUTE = /-?\d*\.?\d+(?:px|rem|vw|vh|vmin|vmax|svh|dvh|lvh|svw|dvw|lvw|vi|vb|cqw|cqi|pt|pc|cm|mm|in|ch|ex|cap|lh|rlh|q)\b/i;
 const KEYWORD = /^(?:inherit|initial|unset|revert|revert-layer|normal|auto|none|bolder|lighter|smaller|larger)$/i;
@@ -58,6 +58,26 @@ function initialiser(tokens, name) {
   }
   return -1;
 }
+/** The `name:` an expression inside an object literal belongs to. */
+function propertyBefore(tokens, i) { for (let j = i - 1, depth = 0; j > 0; j--) { const { value, type } = tokens[j]; if (type === 'punct' && '})]'.includes(value)) depth++; else if (type === 'punct' && '{(['.includes(value)) { if (depth-- === 0) return null; } else if (depth === 0 && value === ':' && ['name', 'string'].includes(tokens[j - 1].type) && /^[{,]$/.test(tokens[j - 2]?.value)) return cssName(tokens[j - 1].value); else if (depth === 0 && value === ',') return null; } return null; }
+/** `const accent = '#0af'`: the token holding the value. */
+function plainValue(code, name) { for (let i = 1; i < code.length; i++) if (code[i].value === name && code[i].type === 'name' && /^(?:const|let|var)$/.test(code[i - 1].value) && code[i + 1]?.value === '=' && ['string', 'number', 'template'].includes(code[i + 2]?.type) && /^(?:;|const|let|var|import|export|function|\})$|^$/.test(code[i + 3]?.value ?? '')) return code[i + 2]; return null; }
+const memberAt = (code, at, name) => { for (let i = at + 1, depth = 1; i < code.length && depth; i++) { if (code[i].type === 'punct' && '{(['.includes(code[i].value)) depth++; else if (code[i].type === 'punct' && '})]'.includes(code[i].value)) depth--; else if (depth === 1 && code[i].value === name && code[i + 1]?.value === ':' && code[i + 2]?.value === '{') return i + 2; } return code.length; };
+/** Is this name used for style and nothing else, in this file alone? Only then may its value be rewritten. */
+function styleOnly(doc, from) {
+  const root = from.split('.')[0], count = tokens => tokens.filter((token, i) => token.type === 'name' && token.value === root && !(tokens[i - 1]?.value === '.' && tokens[i - 2]?.value !== '.')).length;
+  let styled = 0, elsewhere = 0; for (const element of doc.elements) for (const attr of element.attributes) if (attr.tokens) { if (['style', 'define:vars'].includes(attr.name)) styled += count(attr.tokens); else elsewhere += count(attr.tokens); }
+  const at = doc.code.findIndex((token, i) => token.value === root && /^(?:const|let|var)$/.test(doc.code[i - 1]?.value)); return styled > 0 && elsewhere === 0 && at > 0 && doc.code[at - 2]?.value !== 'export' && count(doc.code) === 1;
+}
+/** Everything in a file a visitor could read: the words between tags, and every attribute and value that is not a style. */
+export function readable(file, text, styled = new Set()) {
+  if (file.endsWith('.css')) return ''; const doc = readSource(file, text), kept = [];
+  for (const element of doc.elements) for (const attr of element.attributes) if (!/^(?:style|class|className|class:list|define:vars|width|height)$/.test(attr.name)) kept.push(`${attr.name}=${attr.value}`);
+  for (const token of doc.code) if (['string', 'template', 'number'].includes(token.type) && !styled.has(token.start)) kept.push(String(token.value));
+  let words = text; for (const element of [...doc.elements].sort((a, b) => b.start - a.start)) if (element.openEnd) { const stop = element.raw && /^(?:style|script)$/.test(element.name) ? element.end : element.openEnd; words = words.slice(0, element.start) + '\0' + words.slice(stop); }
+  if (!/\.astro$/.test(file)) return kept.join('\n'); // a script's words are its strings, counted above
+  return `${kept.join('\n')}\n${words.replace(/^\s*---[\s\S]*?\n---/, '')}`;
+}
 /** Styles written from script: style={...}, define:vars, el.style.x =, setProperty, cssText, animate(). */
 function scriptStyles(doc, resolveImport) {
   const out = [], add = (pairs, how) => { for (const pair of pairs) for (const token of pair.values) out.push({ property: pair.property, token, how }); };
@@ -66,11 +86,19 @@ function scriptStyles(doc, resolveImport) {
     if (!['style', 'define:vars'].includes(attr.name) || !attr.tokens) continue;
     const { tokens } = attr;
     if (attr.name === 'define:vars') { add(objectPairs(tokens, 0).pairs.map(pair => ({ ...pair, property: `--${pair.property.replace(/^--/, '')}` })), 'define:vars'); continue; }
-    if (tokens[0]?.value === '{') { add(objectPairs(tokens, 0).pairs, 'style object'); }
+    const literal = tokens[0]?.value === '{';
+    if (literal) add(objectPairs(tokens, 0).pairs, 'style object');
     else for (const token of tokens) if (['string', 'template'].includes(token.type) && /:/.test(templateText(token))) css(token, 'style text');
-    for (const root of new Set([attr.kind === 'shorthand' ? 'style' : null, ...tokens.filter((token, i) => token.type === 'name' && tokens[i - 1]?.value !== '.' && tokens[i + 1]?.value !== ':').map(token => token.value)].filter(Boolean))) {
-      const at = initialiser(doc.code, root);
-      if (at >= 0) add(objectPairs(doc.code, at).pairs, 'style object'); else resolveImport?.(root);
+    // Follow a name to what it holds, and only as far as the style does: a whole object given as the
+    // style, one field of one, or one plain value. A product's other fields are not styles.
+    for (let i = 0; i < tokens.length; i++) {
+      if (tokens[i].type !== 'name' || tokens[i - 1]?.value === '.' && tokens[i - 2]?.value !== '.' || (tokens[i + 1]?.value === ':' && literal)) continue;
+      const root = attr.kind === 'shorthand' ? 'style' : tokens[i].value, field = tokens[i + 1]?.value === '.' && tokens[i + 2]?.type === 'name' ? tokens[i + 2].value : null, spread = tokens[i - 1]?.value === '.', key = literal && !spread ? propertyBefore(tokens, i) : null, at = initialiser(doc.code, root);
+      if (literal && !spread && !key) continue;
+      if (at < 0) { const plain = plainValue(doc.code, root); if (key && plain) out.push({ property: key, token: plain, how: 'style value', from: root }); else if (!key) resolveImport?.(root); continue; }
+      const { pairs } = objectPairs(doc.code, at);
+      if (key) { if (field) for (const pair of pairs.filter(item => item.property === cssName(field))) for (const token of pair.values) out.push({ property: key, token, how: 'style value', from: `${root}.${field}` }); }
+      else for (const pair of field ? objectPairs(doc.code, memberAt(doc.code, at, field)).pairs : pairs) for (const token of pair.values) out.push({ property: pair.property, token, how: 'style object', from: root });
     }
   }
   const { code } = doc; const gsap = code.some(token => /^(?:gsap|timeline)$/.test(token.value));
@@ -183,20 +211,23 @@ const NOUN = { 'font-size': 'text size', 'line-height': 'line spacing', 'letter-
 function typeFix(system, property, value) {
   if (property === 'font-size') {
     const px = pixels(value), near = px && nearestSize(system, px);
-    if (near && near.ratio <= Math.log(1.25)) return { text: `var(${near.token.name})`, name: near.name, exact: near.ratio < 0.03 };
-    return null;
+    // Only a near miss is matched. Anything further off may be just what the owner asked for.
+    return near && near.ratio <= Math.log(1.08) ? { text: `var(${near.token.name})`, name: near.name, exact: near.ratio < 0.03 } : near ? { near: near.name } : null;
   }
   if (property === 'font') return null;
   if (property === 'font-family') {
     const wanted = value.split(',')[0].replace(/["']/g, '').trim().toLowerCase();
     const same = system.of('family').find(token => token.value.split(',')[0].replace(/["']/g, '').trim().toLowerCase() === wanted);
-    return same ? { text: `var(${same.name})`, exact: true } : { text: 'inherit' };
+    return same ? { text: `var(${same.name})`, exact: true } : null;
   }
   const kind = { 'line-height': 'line', 'letter-spacing': 'tracking', 'font-weight': 'weight' }[property];
   const number = text => { const plain = text.replace(/!important/i, '').trim(); return plain === 'bold' ? 700 : /^-?\d*\.?\d+(?:em)?$/.test(plain) ? parseFloat(plain) : null; };
   const wanted = number(value), room = { line: 0.12, tracking: 0.012, weight: 60 }[kind];
   const near = wanted === null ? null : system.of(kind).map(token => ({ token, gap: Math.abs(number(token.value) - wanted) })).filter(item => number(item.token.value) !== null && item.gap <= room).sort((a, b) => a.gap - b.gap)[0];
-  return near ? { text: `var(${near.token.name})`, exact: near.gap < 1e-6 } : { text: 'inherit' };
+  if (near) return { text: `var(${near.token.name})`, exact: near.gap < 1e-6 };
+  // Bold words stay bold: the heaviest weight the site has, or simply bolder than what is around them.
+  if (property === 'font-weight' && wanted >= 600) { const heaviest = system.of('weight').filter(token => number(token.value) >= 600).sort((a, b) => number(b.value) - number(a.value))[0]; return { text: heaviest ? `var(${heaviest.name})` : 'bolder', exact: true }; }
+  return { text: 'inherit', exact: true };
 }
 /** Rewrites each literal colour to the nearest system one; null when any of them has no near match. */
 function colourFix(system, property, value) {
@@ -207,9 +238,9 @@ function colourFix(system, property, value) {
     const near = colour && nearestColour(system, colour, property);
     if (!near) return { fix: null, word: colour ? hueWord(colour) : 'colour', near: null };
     // Shades of grey and tints forgive less distance than a strong colour does.
-    if (near.distance > 0.2 || !near.kin) return { fix: null, word: hueWord(colour), near };
+    if (near.distance > 0.08 || !near.kin) return { fix: null, word: hueWord(colour), near };
     text += value.slice(from, literal.start) + (colour.alpha < 1 ? `color-mix(in srgb, var(${near.token.name}) ${Math.round(colour.alpha * 100)}%, transparent)` : `var(${near.token.name})`); from = literal.end;
-    words.push({ word: hueWord(colour), name: near.name, exact: near.distance < 0.02 });
+    words.push({ word: hueWord(colour), name: near.name, exact: near.distance < (colour.alpha < 1 ? 0.06 : 0.02) });
   }
   return { fix: text + value.slice(from), words };
 }
@@ -256,11 +287,11 @@ export function scanSource(project, { chosen }) {
   // Tokens can also come from public/ or from a package. Where a stylesheet cannot be read here, an
   // unfamiliar name proves nothing.
   for (const file of listFiles(path.join(project, 'public'), 'public')) if (file.endsWith('.css')) for (const item of declarations(fs.readFileSync(path.join(project, file), 'utf8'))) if (item.property.startsWith('--')) defined.add(item.property);
-  const complete = texts.has(SYSTEM) && ![...texts.values()].some(text => /(?:@import\s+(?:url\()?|import\s+)["'](?![./]|src\/)[^"']*\.css["']/.test(text) || /<link\b[^>]*rel="stylesheet"[^>]*href="(?:https?:)?\/\//.test(text));
+  const complete = texts.has(SYSTEM) && ![...texts.values()].some(text => [...text.matchAll(/(?:@import\s+(?:url\()?|import\s+)["'](?![./]|src\/)([^"']*\.css)["']/g)].some(match => !/^@fontsource|(?:^|[/-])fonts?(?:[/-]|$)|^typeface-/.test(match[1])) || /<link\b[^>]*rel="stylesheet"[^>]*href="(?:https?:)?\/\//.test(text));
   const exported = new Map();
   const scripts = new Map([...docs].map(([file, doc]) => [file, scriptStyles(doc, name => exported.set(name, file))]));
   // A style object kept in another file: follow the import to the object it names.
-  for (const [name] of exported) for (const [file, doc] of docs) if (SCRIPT.test(file) || MARKUP.test(file)) { const at = initialiser(doc.code, name); if (at >= 0 && doc.code.slice(0, at).some(token => token.value === 'export')) for (const pair of objectPairs(doc.code, at).pairs) for (const token of pair.values) if (!scripts.get(file).some(item => item.token.start === token.start)) scripts.get(file).push({ property: pair.property, token, how: 'style object' }); }
+  for (const [name] of exported) for (const [file, doc] of docs) if (SCRIPT.test(file) || MARKUP.test(file)) { const at = initialiser(doc.code, name); if (at >= 0 && doc.code.slice(0, at).some(token => token.value === 'export')) for (const pair of objectPairs(doc.code, at).pairs) for (const token of pair.values) if (!scripts.get(file).some(item => item.token.start === token.start)) scripts.get(file).push({ property: pair.property, token, how: 'style object', from: `${name}.` }); }
   for (const items of scripts.values()) for (const item of items) if (item.property.startsWith('--')) defined.add(item.property);
 
   const sizesHeading = selector => selector.split(',').some(part => { const last = part.trim().split(/[\s>+~]+/).at(-1) || ''; return /^h[1-6](?![\w-])/i.test(last) || [...last.matchAll(/\.([\w-]+)/g)].some(match => headingClasses.has(match[1])); });
@@ -268,21 +299,23 @@ export function scanSource(project, { chosen }) {
   const judge = (file, item, write) => {
     const { property, value } = item, own = /^(?:--|\$|@)/.test(property);
     const where = { selector: item.selector || item.how || '', property, value: String(value) };
+    // Ink on paper, and a person's own high-contrast colours, are not the site's to theme.
+    if (/\bprint\b|forced-colors|prefers-contrast/.test(item.media || '')) return;
+    const once = (name, key, amount) => `\`system add\` with {"name":"${name}","${key}":"${amount}","once":"<why>"}`;
     const heading = property === 'font-size' && !item.how && (item.inline ? /^h[1-6]$/i.test(item.inline.name) : sizesHeading(item.selector));
     if (heading && !/^var\(\s*--once-/.test(value) && !KEYWORD.test(value)) {
-      const only = item.inline || item.selector.split(',').every(part => sizesHeading(part));
-      find('heading-size-outside-system', file, item.line, { ...where, say: 'A heading was set to a size of its own. It now matches your other headings.', todo: 'A heading takes its size from its tag or a heading-style-* class. Remove this font-size.', edits: only ? [write.remove()] : undefined }); return;
+      const tag = item.inline?.name || /(?:^|[\s>+~])(h[1-6])(?![\w-])/i.exec(item.selector)?.[1], usual = system.headings.get(String(tag).toLowerCase()), size = pixels(system.resolve(value)), differs = usual && size ? (size > usual * 1.03 ? 'bigger' : size < usual * 0.97 ? 'smaller' : null) : null, style = system.headingStyle(size);
+      find('heading-size-outside-system', file, item.line, { ...where, ask: true, say: `This heading is ${differs || 'a different size'} than your others. Keep it ${differs === 'bigger' ? 'big' : differs === 'smaller' ? 'small' : 'that way'} here?`.replace('a different size than', 'set differently than'), todo: `Leave this size alone until it is settled. To keep it: ${style ? `class="${style}" on the heading in place of this line, or ` : ''}${once('Big heading', 'size', value.replace(/"/g, "'"))}, then font-size: var(--once-...). Not wanted: remove the line.` }); return;
     }
     if ((TYPE.has(property) || (own && usedForType.has(property) && /^\s*-?[\d.]/.test(value))) && !typeValueOk(String(value))) {
-      const role = own ? (pixels(value) !== null && /\d(?:px|rem|vw)/.test(value) ? 'font-size' : 'line-height') : property, fix = typeFix(system, role, String(value)), noun = NOUN[role];
-      find('type-literal', file, item.line, { ...where, quiet: Boolean(fix?.exact), say: fix ? (fix.name ? `That ${noun} isn't one of yours. The closest is ${fix.name}, so I used that.` : `That ${noun} isn't one of yours, so I matched it to the rest of the page.`) : `That ${noun} isn't one of your site's.`, todo: `Use a text-size-* or heading-style-* class, or var(--token) from ${SYSTEM}. A size the site really needs is added first: \`system add\`.`, edits: fix ? [write.value(fix.text)] : undefined }); return;
+      const role = own ? (pixels(value) !== null && /\d(?:px|rem|vw)/.test(value) ? 'font-size' : 'line-height') : property, fix = typeFix(system, role, String(value)), noun = NOUN[role], ask = !fix?.text;
+      find('type-literal', file, item.line, { ...where, ask, quiet: Boolean(fix?.exact), say: !ask ? (fix.name ? `That ${noun} isn't one of yours. The closest is ${fix.name}, so I used that.` : `That ${noun} isn't one of yours, so I matched it to the rest of the page.`) : `That ${noun} isn't one your site uses${fix?.near ? `. The closest is ${fix.near}` : ''}. Keep it as it is here, or match it to the rest?`, todo: `Leave it alone until it is settled. To keep a size: ${once('Name', 'size', '...')} for one place, without "once" for the whole site. To keep a font: add it to ${SYSTEM} as a token and use that. To match: a text-size-* class or var(--token).`, edits: fix?.text ? [write.value(fix.text)] : undefined }); return;
     }
     if ((COLOUR.test(property) || own) && literalColours(String(value)).length) {
-      const result = colourFix(system, property, String(value));
-      const loud = result.words?.find(word => !word.exact);
+      const result = colourFix(system, property, String(value)), loud = result.words?.find(word => !word.exact);
       const say = result.fix ? (loud ? `That ${loud.word} isn't one of your colours. The closest is ${loud.name}, so I used that. Want a new ${loud.word} added everywhere?` : 'A colour was typed in by hand. It now follows your style guide.')
-        : result.near ? `Your site has no ${result.word} like that. The nearest is ${result.near.name}, which looks quite different. Use ${result.near.name}, or add a new ${result.word} to your colours?` : 'That colour isn\'t in your style guide.';
-      find('colour-literal', file, item.line, { ...where, quiet: Boolean(result.fix) && !loud, say, todo: `Colours come from ${SYSTEM} as var(--token). If the owner asked for this colour, add it for them: \`system add\` with {"colour":"${literalColours(String(value))[0].text}","name":"..."}; it checks legibility and shows it in the guide.`, edits: result.fix ? [write.value(result.fix)] : undefined }); return;
+        : `That ${result.word || 'colour'} isn't one of your colours.${result.near ? ` The closest is ${result.near.name}.` : ''} Keep the new ${result.word || 'colour'}${result.near ? ', or use the one you have' : ''}?`;
+      find('colour-literal', file, item.line, { ...where, ask: !result.fix, quiet: Boolean(result.fix) && !loud, say, todo: `${result.fix ? '' : 'Leave it alone until it is settled. '}To keep it: \`system add\` with {"colour":"${literalColours(String(value))[0].text}","name":"..."}, then var(--token); it checks legibility and shows it in the guide.${result.near ? ` To match: var(${result.near.token.name}).` : ''}`, edits: result.fix ? [write.value(result.fix)] : undefined }); return;
     }
     // A name nothing defines: the browser ignores the line, so the part loses its colour or size.
     if (!own && (TYPE.has(property) || COLOUR.test(property))) for (const match of value.matchAll(/var\(\s*(--[\w-]+)\s*(,?)/g)) if (complete && !match[2] && !defined.has(match[1]) && match[1] !== '--x') { find('unknown-token', file, item.line, { ...where, say: `One part of the page asks for a ${COLOUR.test(property) ? 'colour' : 'text style'} your site doesn't have.`, todo: `${match[1]} is not defined anywhere. Use a token from ${SYSTEM}, or add it with \`system add\`.` }); return; }
@@ -307,7 +340,7 @@ export function scanSource(project, { chosen }) {
       if (colourOnly && !literalColours(value).length) continue;
       if (token.type !== 'number' && !number && item.how === 'script style' && TYPE.has(item.property) && !/\d|[a-z]/i.test(value)) continue;
       judge(file, { ...item, value: unitless, line: lineAt(text, token.start) }, {
-        value: next => item.whole || token.type === 'template' ? null : { file, start: token.start, end: token.end, text: `'${next}'` },
+        value: next => item.whole || token.type === 'template' || (item.from && !styleOnly(doc, item.from)) ? null : { file, start: token.start, end: token.end, text: `'${next}'`, script: true },
         remove: () => null,
       });
     }
@@ -315,7 +348,7 @@ export function scanSource(project, { chosen }) {
     if (!/(?:logo|mark|icon|badge|flag)/i.test(partName(file))) for (const element of doc.elements) for (const attr of element.attributes) {
       if (attr.kind !== 'text' || !/^(?:fill|stroke|stop-color)$/.test(attr.name)) continue;
       const colour = parseColour(attr.value), near = colour && nearestColour(system, colour);
-      if (near && near.distance > 0.2) find('colour-literal', file, lineAt(text, attr.start), { selector: element.name, property: attr.name, value: attr.value, say: `There's a ${hueWord(colour)} in a drawing that isn't close to any of your colours. The nearest is ${near.name}.`, todo: `Redraw it in the site's colours: fill="currentColor", or a class that uses var(${near.token.name}).` });
+      if (near && near.distance > 0.2) find('colour-literal', file, lineAt(text, attr.start), { selector: element.name, property: attr.name, value: attr.value, say: `There's a ${hueWord(colour)} in a drawing that isn't close to any of your colours. The closest is ${near.name}. Keep it, or redraw it in your colours?`, ask: true, todo: `Redraw it in the site's colours: fill="currentColor", or a class that uses var(${near.token.name}).` });
     }
     const tailwind = hasTailwind(project);
     for (const item of classTokens(doc)) {
@@ -326,10 +359,10 @@ export function scanSource(project, { chosen }) {
         if (utility && !/^(?:text|font|leading|tracking|bg|border|fill|stroke|shadow|ring|from|via|to|w|h|size|p\w?|m\w?|gap.*)$/.test(utility) && !ABSOLUTE.test(plain) && !literalColours(plain).length) continue;
         const colour = literalColours(plain.replace(/_/g, ' '))[0], px = !colour && utility === 'text' ? pixels(plain) : null;
         const near = colour ? nearestColour(system, parseColour(colour.text) || { L: 0, a: 0, b: 0 }) : px ? nearestSize(system, px) : null;
-        const close = near && (colour ? near.kin && near.distance <= 0.2 : near.ratio <= Math.log(1.25));
+        const close = near && (colour ? near.kin && near.distance <= 0.08 : near.ratio <= Math.log(1.08));
         const sizeClass = !colour && near && [...system.classes].find(name => name.startsWith('text-size-') && new RegExp(`\\.${name}[^{]*\\{[^}]*var\\(\\s*${near.token.name}\\s*\\)`).test(system.text));
         const swap = !close || !item.plain ? null : tailwind && item.name.endsWith(']') ? item.name.replace(/\[.*\]/, colour ? `[${utility === 'text' ? 'color:' : ''}var(${near.token.name})]` : `[length:var(${near.token.name})]`) : sizeClass && !item.name.includes(':') && !/^h[1-6]$/.test(item.element?.name || '') ? sizeClass : null;
-        find('arbitrary-class', file, line, { selector: item.name, property: utility || '', value: item.name, say: near && close ? (colour ? `That ${hueWord(parseColour(colour.text))} isn't one of your colours. The closest is ${near.name}, so I used that.` : `That text size isn't one of yours. The closest is ${near.name}, so I used that.`) : 'A one-off measurement was typed straight into the page, outside your style guide.', todo: `${item.name} is a value of its own${tailwind ? '' : ' (and this site has no Tailwind, so it does nothing)'}. Use a system class or a var(--token) in the part's own <style>.`, edits: swap ? [{ file, start: item.start, end: item.end, text: swap }] : undefined });
+        find('arbitrary-class', file, line, { selector: item.name, property: utility || '', value: item.name, say: swap ? (colour ? `That ${hueWord(parseColour(colour.text))} isn't one of your colours. The closest is ${near.name}, so I used that.` : `That text size isn't one of yours. The closest is ${near.name}, so I used that.`) : colour ? `That ${hueWord(parseColour(colour.text) || { L: 0, a: 0, b: 0 })} isn't one of your colours. Keep it, or use the closest you have?` : 'One piece of the page has a measurement of its own. Keep it that way, or match it to the rest?', ask: !swap, todo: `${item.name} is a value of its own${tailwind ? '' : ' (and this site has no Tailwind, so it does nothing)'}. Use a system class or a var(--token) in the part's own <style>.`, edits: swap ? [{ file, start: item.start, end: item.end, text: swap }] : undefined });
       } else if (PALETTE.test(item.name) && !system.classes.has(item.name) && ![...texts].some(([name, css]) => /\.(?:css|astro)$/.test(name) && css.includes(`.${item.name}`))) {
         find('arbitrary-class', file, line, { selector: item.name, property: '', value: item.name, say: 'A colour from outside your site was used on the page.', todo: `${item.name} is a stock palette colour. Use a system class or a var(--token) from ${SYSTEM}.` });
       }
@@ -355,12 +388,16 @@ export function scanSource(project, { chosen }) {
 }
 export const words = name => name.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ').toLowerCase();
 export function hasTailwind(project) { try { const pkg = JSON.parse(fs.readFileSync(path.join(project, 'package.json'), 'utf8')); return Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).some(name => /^(?:tailwindcss|@tailwindcss\/.*|@astrojs\/tailwind)$/.test(name)); } catch { return false; } }
+/** Writes the fixes, one file at a time. A file whose readable words would change is put back as it was. Returns the files left alone. */
 export function applyEdits(project, edits) {
-  const byFile = new Map(); for (const edit of edits.filter(Boolean)) byFile.set(edit.file, [...(byFile.get(edit.file) || []), edit]);
+  const byFile = new Map(), refused = []; for (const edit of edits.filter(Boolean)) byFile.set(edit.file, [...(byFile.get(edit.file) || []), edit]);
   for (const [file, list] of byFile) {
-    const target = path.join(project, file); let text = fs.readFileSync(target, 'utf8'), last = Infinity;
-    for (const edit of list.sort((a, b) => b.start - a.start)) { if (edit.end > last) continue; text = text.slice(0, edit.start) + edit.text + text.slice(edit.end); last = edit.start; }
-    fs.writeFileSync(target, text);
+    const target = path.join(project, file), before = fs.readFileSync(target, 'utf8'); let text = before, last = Infinity; const done = [];
+    for (const edit of list.sort((a, b) => b.start - a.start)) { if (edit.end > last) continue; text = text.slice(0, edit.start) + edit.text + text.slice(edit.end); last = edit.start; done.push(edit); }
+    // Where each rewritten value sits before and after, so everything else can be compared word for word.
+    const was = new Set(done.filter(edit => edit.script).map(edit => edit.start)), now = new Set(); let moved = 0; for (const edit of [...done].reverse()) { if (edit.script) now.add(edit.start + moved); moved += edit.text.length - (edit.end - edit.start); }
+    let same = file.startsWith('src/style-guide/'); /* seen only by the owner, and rebuilt from the site */ if (!same) try { same = readable(file, before, was) === readable(file, text, now); } catch { /* unreadable after the fix is a reason to undo it */ }
+    if (same) fs.writeFileSync(target, text); else refused.push(file);
   }
-  return [...byFile.keys()];
+  return refused;
 }

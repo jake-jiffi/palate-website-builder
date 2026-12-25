@@ -12,7 +12,7 @@ import { imageSize } from './images.mjs';
 
 export const BEFORE = '.palate/keep/before.json';
 const PAGES = new Set(['missing-title', 'missing-social-image', 'unlinked-page', 'image-no-size', 'still-page']);
-export const keyOf = item => [item.rule, item.file, item.selector || item.name || '', item.property || '', item.value || '', PAGES.has(item.rule) ? item.route : ''].join('|');
+export const keyOf = item => [item.rule, item.file, item.selector || item.name || '', item.property || '', item.value || '', item.route || ''].join('|');
 
 /** Findings recorded when this check first met an older site. Its hash sits in the project record, so
  * the list cannot be rewritten to excuse a later mistake: a changed or missing list excuses nothing. */
@@ -63,15 +63,15 @@ function sizeImages(project, source, findings) {
 
 /** Fixes what has one right answer. Returns what was fixed and the check as it stands afterwards. */
 export function fixSite(project, options = {}) {
-  let result = checkSite(project, options); const fixed = [];
+  let result = checkSite(project, options); const fixed = [], left = new Set();
   for (let round = 0; round < 3 && result.chosen; round++) {
-    const direct = result.findings.filter(item => item.edits?.some(Boolean)), images = sizeImages(project, result.source, result.findings);
+    const direct = result.findings.filter(item => item.edits?.some(Boolean) && !left.has(keyOf(item))), images = sizeImages(project, result.source, result.findings);
     const guide = addToGuide(project, result.findings.filter(item => item.rule === 'part-not-in-guide'), result.source);
     if (!direct.length && !images.edits.length && !guide.length) break;
-    applyEdits(project, [...direct.flatMap(item => item.edits), ...images.edits]);
-    fixed.push(...direct, ...images.done, ...guide);
+    const undone = new Set(applyEdits(project, [...direct.flatMap(item => item.edits), ...images.edits])); for (const item of direct) if (undone.has(item.file)) left.add(keyOf(item));
+    fixed.push(...direct.filter(item => !undone.has(item.file)), ...images.done.filter(item => !undone.has(item.file)), ...guide);
     // The pages were read from the build before these edits, so only the source is checked again here.
-    const pageFindings = result.findings.filter(item => PAGES.has(item.rule) && !images.done.includes(item)), { pages, notRun } = result;
+    const pageFindings = result.findings.filter(item => item.route && !images.done.includes(item)), { pages, notRun } = result;
     result = checkSite(project, { pages: false }); result.findings.push(...pageFindings); result.pages = pages; result.notRun = [...new Set([...notRun, ...result.notRun])]; result.ok = !result.findings.length && !result.notRun.length;
   }
   return { fixed, result };

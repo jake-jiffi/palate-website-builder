@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { listFiles } from '../project.mjs';
 import { declarations } from './css.mjs';
-import { parseColour, distance, pixels, spoken } from './values.mjs';
+import { parseColour, distance, pixels, spoken, hueWord } from './values.mjs';
 
 export const SYSTEM = 'src/styles/system.css';
 export const isSystem = file => file === SYSTEM || file.startsWith('src/styles/system/') || file.startsWith('src/motion/');
@@ -34,21 +34,40 @@ export function readSystem(project) {
   }
   // A token that points at another shares its use: --text-body: var(--size-3).
   for (const token of tokens.values()) if (token.alias && token.kind && tokens.has(token.alias) && !tokens.get(token.alias).kind) Object.assign(tokens.get(token.alias), { kind: token.kind, px: token.px });
-  return { files, text, tokens, classes, of: kind => [...tokens.values()].filter(token => token.kind === kind) };
+  const headings = new Map(); for (const item of declarations(text)) if (item.property === 'font-size' && !item.media) for (const part of item.selector.split(',')) headings.set(part.trim().toLowerCase(), pixels(resolve(item.value)));
+  const headingStyle = px => px && [...headings].filter(([name, size]) => /^\.heading-style-[\w-]+$/.test(name) && size && Math.abs(Math.log(size / px)) < 0.25).sort((a, b) => Math.abs(a[1] - px) - Math.abs(b[1] - px))[0]?.[0].slice(1) || null;
+  return { files, text, tokens, classes, headings, headingStyle, resolve, of: kind => [...tokens.values()].filter(token => token.kind === kind) };
 }
 
 const ROLE = { text: /text|ink|foreground|\bfg\b|on-/, background: /background|\bbg\b|surface|ground|canvas|paper/, border: /border|line|rule|divider|stroke/ };
+// Words a stylesheet uses for a job or a shade. A token made only of these has no name an owner would know.
+const JOBS = /^(?:lines?|borders?|rules?|dividers?|strokes?|text|words?|body|muted|soft|subtle|faint|strong|inverse|surfaces?|backgrounds?|page|panel|primary|secondary|tertiary|accent|default|base|main|on|nil|none|raised|sunken|\d+)$/i;
+const jobName = token => /line|border|rule|divider|stroke/.test(token) ? 'lines' : /text|ink|word|body/.test(token) ? 'words' : /surface|background|page|panel|ground/.test(token) ? 'backgrounds' : /accent|primary|button|action/.test(token) ? 'buttons and links' : null;
+const isJob = token => { const words = spoken(token).split(/[\s-]+/); return words.every(word => JOBS.test(word)); };
+/** "Brick", or "the pale grey-green you use for lines" where the code has only a job for a name. */
+export function sayColour(token) {
+  if (!isJob(token.name)) return spoken(token.name);
+  const { L, a, b } = token.colour, strength = Math.hypot(a, b), hue = hueWord(token.colour), word = strength >= 0.012 && strength < 0.07 && !/grey|cream|brown/.test(hue) ? `grey-${hue}` : hue === 'grey' && strength >= 0.012 ? `grey-${hueWord({ L, a: a * 0.1 / strength, b: b * 0.1 / strength })}` : hue, job = jobName(token.name);
+  return `the ${L > 0.8 && !/white|cream/.test(word) ? 'pale ' : L < 0.4 && !/black/.test(word) ? 'dark ' : ''}${word}${job ? ` you use for ${job}` : ' you already have'}`;
+}
+/** "your small text", "your second heading size": never the token's own name. */
+export function saySize(system, token) {
+  const own = [...system.classes].find(name => /^(?:text-size|heading-style)-/.test(name) && new RegExp(`\\.${name}(?![\\w-])[^{]*\\{[^}]*var\\(\\s*${token.name}\\s*\\)`).test(system.text)) || token.name.replace(/^--/, ''), level = /(?:^|-)h([1-6])$/.exec(own)?.[1];
+  if (level) return `your ${['largest', 'second', 'third', 'fourth', 'fifth', 'smallest'][level - 1]} heading size`; if (/display/.test(own)) return 'your display heading size';
+  const word = { regular: 'ordinary', base: 'ordinary', body: 'ordinary', large: 'large', small: 'small', tiny: 'smallest', lead: 'opening' }[own.split('-').at(-1)]; return word ? `your ${word} text size` : `your ${spoken(token.name).toLowerCase()} size`;
+}
 /** The nearest system colour, and the token to write for it: a role token when one fits the job. */
 export function nearestColour(system, colour, property = '') {
   const all = system.of('colour').filter(token => token.colour.alpha === 1 && !token.name.startsWith('--once-'));
   if (!all.length) return null;
-  // Bright cyan and cream can sit close by the numbers alone. A colour is only near one of its own kind.
-  const ranked = all.map(token => ({ token, distance: distance(token.colour, colour), kin: kin(token.colour, colour) })).sort((a, b) => (b.kin && b.distance < 0.25) - (a.kin && a.distance < 0.25) || a.distance - b.distance);
-  const same = ranked.filter(item => item.distance - ranked[0].distance < 0.002).map(item => item.token);
   const job = /^(?:color|fill|caret)/.test(property) ? 'text' : /^background/.test(property) ? 'background' : /^(?:border|outline)/.test(property) ? 'border' : null;
-  const root = same.find(token => !token.alias) || same[0];
+  // A see-through colour differs only as much as it covers. Bright cyan and cream can sit close by the
+  // numbers alone, so a solid colour is only near one of its own kind. And a colour with a name of its
+  // own is a better answer than one kept for lines or small print.
+  const cover = colour.alpha, ranked = all.map(token => { const gap = distance(token.colour, colour) * cover; return { token, distance: gap, kin: cover <= 0.5 || kin(token.colour, colour), rank: gap + (isJob(token.name) && gap > 0.02 && !(job && ROLE[job].test(token.name)) ? 0.06 : 0) }; }).sort((a, b) => (b.kin && b.distance < 0.25) - (a.kin && a.distance < 0.25) || a.rank - b.rank);
+  const same = ranked.filter(item => Math.abs(item.distance - ranked[0].distance) < 0.002).map(item => item.token), root = same.find(token => !token.alias && !isJob(token.name)) || same.find(token => !token.alias) || same[0];
   const token = (job && same.find(item => item.alias && ROLE[job].test(item.name))) || root;
-  return { token, name: spoken(root.name), distance: ranked[0].distance, kin: ranked[0].kin || ranked[0].distance < 0.03 };
+  return { token, name: sayColour(root), distance: ranked[0].distance, kin: ranked[0].kin || ranked[0].distance < 0.03 };
 }
 const chroma = ({ a, b }) => Math.hypot(a, b);
 function kin(x, y) {
@@ -59,5 +78,5 @@ export function nearestSize(system, px) {
   // Ordinary words take a text size. A heading's size is only for them when no text size is near.
   const far = item => (/heading|display|title|(?:^|-)h[1-6](?:-|$)/.test(item.token.name) ? Math.log(1.25) : 0);
   const ranked = system.of('size').filter(token => token.px && !token.name.startsWith('--once-')).map(token => ({ token, ratio: Math.abs(Math.log(token.px / px)) })).sort((a, b) => (a.ratio + far(a)) - (b.ratio + far(b)) || (a.token.alias ? 1 : 0) - (b.token.alias ? 1 : 0));
-  return ranked[0] ? { ...ranked[0], name: spoken(ranked[0].token.name) } : null;
+  return ranked[0] ? { ...ranked[0], name: saySize(system, ranked[0].token) } : null;
 }

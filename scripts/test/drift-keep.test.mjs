@@ -42,18 +42,18 @@ test('what cannot be settled is reported once, then stops blocking', async t => 
   const project = await finished(room(t)); fakeBuild(project);
   edit(project, 'src/components/JobCard.astro', 'color: var(--color-brick)', 'color: #ff00ff');
   const first = await run(project, 'keep', { event: 'edit' });
-  assert.deepEqual([first.ok, first.repeat, first.left.length], [false, false, 1]); assert.match(first.say[0], /^Your site has no \w+ like that\. The nearest is Brick/); assert.doesNotMatch(first.say.join(' '), JARGON);
+  assert.deepEqual([first.ok, first.repeat, first.left.length], [false, false, 1]); assert.match(first.say[0], /^That \w+ isn't one of your colours\. The closest is .*Keep the new/); assert.doesNotMatch(first.say.join(' '), JARGON);
   edit(project, 'src/pages/about/index.astro', 'Nell cuts', 'Nell also cuts');
   const second = await run(project, 'keep', { event: 'edit' });
   assert.deepEqual([second.ok, second.repeat], [false, true]);
 });
 
-test('type is fixed to the nearest size, spacing or weight, and a heading gives its size back', async t => {
+test('a near miss in size, spacing or weight is matched, and a heading keeps its size until somebody says', async t => {
   const project = await finished(room(t));
   edit(project, 'src/components/JobCard.astro', '</style>', '  .job-card p { font-size: 18px; line-height: 1.55; font-weight: bold; letter-spacing: 1px; }\n  .job-card h3 { font-size: 30px; color: rgba(29, 42, 38, .5); }\n</style>');
   const result = await run(project, 'system', { action: 'fix' });
-  assert.match(read(project, 'src/components/JobCard.astro'), /\.job-card p \{ font-size: var\(--text-size-regular\); line-height: var\(--line-copy\); font-weight: var\(--weight-strong\); letter-spacing: inherit; \}\n  \.job-card h3 \{  color: color-mix\(in srgb, var\(--text-color-primary\) 50%, transparent\); \}/);
-  assert.deepEqual(result.failures, []);
+  assert.match(read(project, 'src/components/JobCard.astro'), /\.job-card p \{ font-size: var\(--text-size-regular\); line-height: var\(--line-copy\); font-weight: var\(--weight-strong\); letter-spacing: inherit; \}\n  \.job-card h3 \{ font-size: 30px; color: color-mix\(in srgb, var\(--text-color-primary\) 50%, transparent\); \}/);
+  assert.deepEqual(result.failures.map(item => [item.rule, item.ask]), [['heading-size-outside-system', true]]);
 });
 
 test('styles written from script are fixed in place', async t => {
@@ -174,7 +174,7 @@ test('a new colour is added by name, checked for legibility, and a near twin is 
 test('names and sizes are the ones a person would pick', async t => {
   assert.deepEqual(['--c-tomato', '--color-brick-dark', '--ink', '--cl-navy', '--color-c'].map(spoken), ['Tomato', 'Brick dark', 'Ink', 'Navy', 'C']);
   const project = await finished(room(t)); edit(project, 'src/styles/system.css', '--text-size-large', '--heading-h6: 1.15rem;\n  --text-size-large');
-  edit(project, 'src/pages/about/index.astro', '<p class="rise">', '<p class="rise" style="font-size: 18.4px">'); await run(project, 'system', { action: 'fix' });
+  edit(project, 'src/pages/about/index.astro', '<p class="rise">', '<p class="rise" style="font-size: 17.9px">'); await run(project, 'system', { action: 'fix' });
   assert.match(read(project, 'src/pages/about/index.astro'), /font-size: var\(--text-size-regular\)/);
 });
 
@@ -187,7 +187,7 @@ test('a system split into files takes a new colour beside its others, and import
 
 test('a bright colour is never swapped for a pale one that only matches it in lightness', async t => {
   const project = await finished(room(t)); fakeBuild(project); edit(project, 'src/components/JobCard.astro', 'color: var(--color-brick)', 'color: #00ffff');
-  const result = await run(project, 'keep', { event: 'edit' }); assert.match(read(project, 'src/components/JobCard.astro'), /#00ffff/); assert.match(result.say[0], /^Your site has no teal like that/);
+  const result = await run(project, 'keep', { event: 'edit' }); assert.match(read(project, 'src/components/JobCard.astro'), /#00ffff/); assert.match(result.say[0], /^That teal isn't one of your colours\..*Keep the new teal/);
 });
 
 test('the guide finds parts made of other parts and parts on patterned pages, and never says it added what it could not', async t => {
@@ -244,8 +244,8 @@ const SHAPES = {
  'template style':['<p style={`color: ${"x"}; font-size: 19px`}>a</p>',1],
  'canvas is allowed':['<script>const c = document.createElement("canvas").getContext("2d")!; c.fillStyle = "#ff00ff"; c.font = "20px sans-serif"; const palette = { color: "#ff00ff" }; console.log(palette);</script>',0],
  'transform from script is allowed':['<script>const e = document.body; e.style.transform = `translate(${1}px)`; e.style.width = "20px"; e.style.cssText += "opacity:0";</script>',0],
- 'print sheet':['<style>@media print { .a { color: #000; } }</style>', 1],
- 'forced colours':['<style>@media (forced-colors: active) { .a { color: red; } }</style>', 1],
+ 'print sheet':['<style>@media print { .a { color: #000; } }</style>', 0],
+ 'forced colours':['<style>@media (forced-colors: active) { .a { color: red; } }</style>', 0],
  'text about code':['<p>Use text-[17px] and color: #ff0000 in class="bg-[#fff]"</p>',0],
  'class map':['<p class:list={{ "text-[19px]": true, ok: false }}>a</p>',1],
  'stock palette class':['<p class="text-red-500 md:hover:bg-blue-600/50">a</p>',2],

@@ -4,14 +4,13 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import { listFiles, confined, atomicJson } from '../project.mjs';
-import { readBuilt, sourceOf } from './built.mjs';
+import { readBuilt, sourceOf, isPlain } from './built.mjs';
 import { isPage } from './source.mjs';
 import { attribute, inside } from './parse.mjs';
 import { declarations } from './css.mjs';
 
 export const plain = value => value.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&(?:nbsp|#160);/g, ' ').replace(/&(?:#39|rsquo|apos);/g, '’').replace(/\s+/g, ' ').trim();
-const LEGAL = /^\/(?:privacy|terms|legal|cookies?|accessibility)/;
-export const realPages = pages => pages.filter(page => !page.noindex && !page.error && !page.redirect && !LEGAL.test(page.route));
+export const realPages = pages => pages.filter(page => !page.noindex && !page.error && !page.redirect && !isPlain(page.route));
 export const classesOf = element => String(attribute(element, 'class') || '').split(/\s+/).filter(Boolean);
 const OWN = name => !/^(?:padding|container|background-color|text-|heading-style|astro-)|^(?:wrap(?:per)?|section|inner|content|block|row|grid|band|stack)$/.test(name);
 
