@@ -13,7 +13,7 @@ productKind: service, portfolio, editorial, saas-marketing, commerce, hybrid or 
   [['option'], `option: "status" is pending, ready or failed, and only ready needs a file.
 {"id":"a","label":"Coastal architecture","status":"ready","entry":"src/directions/a/index.astro","rationale":"Why it suits this business","previewUrl":"http://127.0.0.1:4321/_palate/directions/a","referenceDecisions":[{"slug":"linear","observed":"Sticky product stage","uses":"Pinned hero that changes as the visitor scrolls"}]}
 Ready needs a reference this project really read, or "ungrounded":"<reason>" when the library couldn't be reached. Where no record of reads can exist, add "readsUnchecked":"<reason>". Optional "thumbnail": {"path":".palate/previews/a.png"}.
-Open the option again and refresh it after changing shared files.`],
+Open and refresh the option again after changing shared files.`],
   [['select'], `select: {"optionId":"a"}, or a mix: {"optionId":"a","combine":["b"],"instructions":"What to bring across"}`],
   [['palette'], `${run} palette --input FILE    colours to choose from, as pages
 {"brand":["#00B2A9"]} or {"photo":"src/shop.jpg"} or {"word":"waratah"} or {"subject":[{"name":"hammer felt","hex":"#C81E3A"}]} or nothing. Add "name", "line", "action", "items", "count", "seed", or "object" (a cut-out).`],
@@ -25,8 +25,8 @@ ${run} audit           the site audit alone; "audit details" names every page an
 {"claims":[{"page":"/about/","quote":"verbatim from the page","source":"client URL or profile fact","verdict":"supported"}],"opening":{"fact":"the one a rival could not claim","source":"client URL or profile fact","words":"verbatim from the home page headline or the line under it"}}
 Where the site gives two values for one thing, fix it or explain it under "disagreements".`],
   [['look'], `${run} look    pictures of every stop on every built page, on a computer and two phones. --page takes one page, or a preview's address`],
-  [['motion'], `${run} motion check    the built site in a real browser, about three minutes. Exit 2 means it couldn't tell: look at the pictures it names. --page /repairs/ checks one, which isn't a pass for the site`],
-  [['verify'], `verify: after npm run build. All seven are required, and the five commands are exactly these.
+  [['motion'], `${run} motion check    the built site in a real browser, about three minutes. Exit 2: it couldn't tell, so look at its pictures. --page /repairs/ checks one, which isn't a pass for the site`],
+  [['verify'], `verify: after npm run build. All seven are required, these five commands exactly.
 {"commands":[{"scope":"check","argv":["npm","run","check"]},{"scope":"build","argv":["npm","run","build"]},{"scope":"system","argv":["node","scripts/palate.mjs","system","check"]},{"scope":"seo","argv":["node","scripts/palate.mjs","seo","check"]},{"scope":"facts","argv":["node","scripts/palate.mjs","facts","check"]}],"reviews":[{"scope":"browser","path":".palate/evidence/browser.json","result":"passed"},{"scope":"taste","path":".palate/grade/local-grade.json","result":"passed"}]}
 browser.json: {"cases":[{"name":"enquiry journey","result":"passed"}]}, one for each journey walked.
 taste is the file grade-local.mjs writes. If the grade never started, send {"scope":"taste","unjudged":"<reason>"}: it's recorded, and the site stays unverified. If it ran but couldn't judge, add "unjudged" beside the path.
@@ -62,5 +62,5 @@ const about = topic => [...PARTS, ...MORE].filter(([names]) => names.includes(to
 export function help(topic) {
   const only = topic ? about(topic) : [];
   if (only.length) return `${only.join('\n')}\n`;
-  return `${PARTS.map(([, text]) => text).join('\n\n')}\n\nAdd --help to any of these for its own part. For later: system guide, fact, keep, release, checkpoint, media.\n`;
+  return `${PARTS.map(([, text]) => text).join('\n\n')}\n\nAdd --help to one for its own part. For later: system guide, fact, keep, release, checkpoint, media.\n`;
 }
