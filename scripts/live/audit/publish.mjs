@@ -25,7 +25,7 @@ export async function judge(project, { asLive = false, address = null, details =
   const cannot = code => !held && (asLive ? !address && (ADDRESS.has(code) || (launch && code === 'hidden_from_search')) : ADDRESS.has(code) || code === 'hidden_from_search');
   const menu = site.missing ? new Map() : menuWords({ html: site.keys.get('/')?.html || '' });
   let known = new Set(); const key = item => `${item.code}|${item.page || ''}`;
-  if (held) try { known = new Set((await (await import(`${pathToFileURL(own(project, 'index.mjs')).href}?at=${Date.now()}`)).audit(project)).findings.map(key)); } catch { /* its own copy said nothing */ }
+  if (held) try { known = new Set((await (await import(`${pathToFileURL(own(project, 'index.mjs')).href}?at=${Date.now()}`)).audit(project, { browse: false })).findings.map(key)); } catch { /* its own copy said nothing */ }
   const hides = item => item.code === 'index_exclusion_review' && item.page && !isPlain(item.page) && menu.has(item.page);
   const findings = result.findings.filter(item => !cannot(item.code)), stops = findings.filter(item => HARM.has(item.code) || item.form || hides(item) || known.has(key(item)));
   const order = Object.keys(WORDS), rank = item => (WORDS[item.code]?.never ? 0 : 1000) + order.indexOf(item.code);

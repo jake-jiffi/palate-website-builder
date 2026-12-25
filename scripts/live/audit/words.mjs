@@ -124,7 +124,7 @@ export const WORDS = {
   asset_not_in_export: w('A page asks for a picture or file that is missing.', 'Visitors see a gap, or something stops working.', "I'll put the file back or remove the reference."),
   mixed_content_review: w("A page loads something over a connection that isn't secure.", 'Browsers block it or warn visitors.', "I'll load it securely."),
   input_unlabelled: w('A form field has no label.', "People using a screen reader can't tell what to type.", "I'll label it."),
-  form_goes_nowhere: w('A form has nowhere to send what people type.', 'You would never get their message.', "I'll connect it, or ask you where enquiries should go."),
+  form_goes_nowhere: w('A form has nowhere to send what people type.', 'You would never get their message.', "I'll connect it, or ask you where enquiries should go. If it's a demonstration until that's agreed, that can be recorded."),
   frame_unnamed: w('Something embedded in a page has no name.', "People using a screen reader can't tell what it is.", "I'll name it."),
   duplicate_id: w('Two things on a page share one name behind the scenes.', 'Links and form labels can go to the wrong one.', "I'll give each its own."),
   not_found_missing: w('There is no "page not found" page.', "Someone with an old or mistyped link gets the host's blank error.", "I'll add one that leads back to the site."),

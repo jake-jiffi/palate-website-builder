@@ -22,11 +22,15 @@ test('once the skill is loaded, palate_guide is answered with where to go', () =
   const answer = ask(other + SKILL + other);
   assert.equal(answer.permissionDecision, 'deny'); assert.match(answer.permissionDecisionReason, /skill you've loaded is the guide/); assert.ok(answer.permissionDecisionReason.split(' ').length < 25);
   assert.equal(ask(SKILL, 'mcp__plugin_palate-website-builder_palate__palate_guide').permissionDecision, 'deny');
+  assert.equal(ask(line('Base directory for this skill: /Users/someone/kits/fc33\n\n# Palate website builder\n\nThis page is the guide')).permissionDecision, 'deny', 'whatever its folder is called');
+  assert.equal(ask(line('Base directory for this skill: C:\\Users\\someone\\palate\n\n# Palate website builder\n')).permissionDecision, 'deny', 'on Windows');
   assert.equal(ask(SKILL + other.repeat(6000)).permissionDecision, 'deny', 'a long session, with the skill at the very start');
 });
 test('anyone else gets the guide', () => {
   assert.equal(ask(other), null, 'the skill was never loaded'); assert.equal(ask(null), null, 'no transcript to read');
   assert.equal(ask(line('Base directory for this skill: /skills/brand')), null, 'another skill');
+  assert.equal(ask(line('Base directory for this skill: /skills/brand\n\n# Brand kit\n\nUse palate-website-builder for sites.\n\n# Palate website builder\n')), null, 'a skill that mentions this one');
+  assert.equal(ask(line('Base directory for this skill: /plugins/palate-website-builder/skills/other\n\n# Another skill')), null, 'a folder with the name in it');
   assert.equal(ask(SKILL, 'mcp__palate__refs_search'), null); assert.equal(ask(SKILL, 'mcp__notes__palate_guide'), null, 'somebody else\'s tool'); assert.equal(ask(SKILL, undefined, 'PostToolUse'), null);
 });
 test('hooks.json runs it for the guide and nothing else', () => {

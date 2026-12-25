@@ -164,8 +164,6 @@ export function check(site, { preview = false } = {}) {
     if (misnamed.length) add('name_differs', page, [...new Set(misnamed)].slice(0, 5).join('; '));
     if (page.of('iframe').some(item => !item.attrs.title?.trim() && !item.attrs['aria-label'])) add('frame_unnamed', page);
 
-    const code = page.of('script').some(item => !/json/.test(item.attrs.type || ''));
-    if (page.of('form').some(item => /^#?$/.test((item.attrs.action || '').trim()) && !code)) add('form_goes_nowhere', page);
 
     // Links and files.
     const links = page.of('a').filter(item => 'href' in item.attrs), missing = new Set(), anchors = new Set();

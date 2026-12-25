@@ -5,6 +5,7 @@ import path from 'node:path';
 import { readSite, samePage } from './site.mjs';
 import { check } from './checks.mjs';
 import { WORDS } from './words.mjs';
+import { tryForms } from './forms.mjs';
 
 const YEAR = 366 * 86400000;
 export const EXCEPTIONS = '.palate/audit-exceptions.json';
@@ -30,18 +31,23 @@ function excuse(project, found, now) {
   return { left: [...found.filter(finding => !covers(finding)), ...extra], excused };
 }
 
-export async function audit(project, { preview = false, now = Date.now(), details = false } = {}) {
-  let result;
+export async function audit(project, { preview = false, now = Date.now(), details = false, browse = true } = {}) {
+  let result, unproven = [];
   try {
     const site = await readSite(project);
     result = site.missing ? { found: [{ code: site.missing, page: null, detail: '' }], notes: [], pages: 0 } : check(site, { preview });
+    if (!site.missing) {
+      const forms = await tryForms(site, { browse }); unproven = forms.unproven.map(([page, why]) => ({ page: page.address, why }));
+      result.found.push(...forms.dead.map(([page, detail]) => ({ code: 'form_goes_nowhere', page: page.address, detail })));
+      result.notes = [...result.notes, ...unproven.map(({ page, why }) => `Nobody has seen the form on ${page === '/' ? 'the home page' : page} send anything: ${why}. Fill it in yourself before the site goes live, and see the message arrive.`)];
+    }
   } catch (error) {
     // A crash is a check that didn't run. It never reads as a pass.
     result = { found: [{ code: 'check_stopped', page: null, detail: error.message }], notes: [], pages: 0 };
   }
   const { left, excused } = excuse(project, result.found, now);
   const ok = left.length === 0 && result.pages > 0;
-  return { ok, scope: 'audit', origin: result.origin, pages: result.pages, findings: left, excused, notes: result.notes, output: say({ ...result, left, excused, ok, preview, details }) };
+  return { ok, scope: 'audit', origin: result.origin, pages: result.pages, findings: left, excused, notes: result.notes, unproven, output: say({ ...result, left, excused, ok, preview, details }) };
 }
 
 export function say({ left, excused, notes, pages, ok, preview, details }) {

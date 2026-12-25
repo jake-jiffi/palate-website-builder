@@ -11,7 +11,8 @@ import fs from "node:fs";
 import { invokedDirectly } from "../scripts/lib/invoked-directly.mjs";
 import { palateTool } from "./tool-names.mjs";
 
-const LOADED = /Base directory for this skill: [^"\n]*palate-website-builder/;
+// The folder can be called anything. What follows it is the skill's own first heading, with nothing between.
+const LOADED = /Base directory for this skill: (?:(?!\\n)[^"\n])+\\n\\n# Palate website builder(?![^\\"])/;
 
 /** Has this session loaded the skill? Read from the end back, a piece at a time: transcripts get long. */
 export function skillLoaded(transcript) {
