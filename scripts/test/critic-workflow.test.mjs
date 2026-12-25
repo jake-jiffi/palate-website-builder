@@ -137,8 +137,8 @@ test('commands send people to where the commands are', () => {
 
 // Codex copies a command as it is written: it never fills in ${CLAUDE_PLUGIN_ROOT}, and it leaves out
 // any command that is over about 3,500 characters or uses $ARGUMENTS (seen in codex-cli 0.167).
-test('page and edit work in Codex as well as in Claude Code', () => {
-  for (const name of ['page', 'edit']) {
+test('page, edit, check and publish work in Codex as well as in Claude Code', () => {
+  for (const name of ['page', 'edit', 'check', 'publish']) {
     const text = read(`commands/${name}.md`), older = read(`references/older-sites/${name}.md`);
     assert.ok(text.length < 3000, `${name} is ${text.length} characters`); assert.doesNotMatch(text, /\$ARGUMENTS|!`/, name);
     assert.match(text, /If that's a name and not a path, it's the nearest folder above this file that holds `scripts\/`/); assert.equal(text.split('CLAUDE_PLUGIN_ROOT').length, 2, 'named once, where the way round it is');
@@ -146,9 +146,17 @@ test('page and edit work in Codex as well as in Claude Code', () => {
   }
 });
 
+test('a finished site keeps the rules, and going live has one order', () => {
+  for (const name of ['page', 'edit']) assert.match(read(`commands/${name}.md`), /"Always" list in `SKILL\.md`/, name);
+  assert.match(read('commands/edit.md'), /`palate fact`/);
+  const release = read('references/release.md'), order = ['`keep --event publish`', '`option`', '`verify`, with', 'Deploy.', 'Record it.'].map(text => release.indexOf(text));
+  assert.ok(order.every((at, i) => at > (order[i - 1] ?? -1)), order.join());
+  assert.match(read('commands/check.md'), /offer/);
+});
+
 // What a normal new build loads, held to a number. A rule added to one of these pages has to take
 // the place of another. The figures are words, and each has a little room and no more.
-const ROOM = { [entry]: 620, 'references/live-build.md': 1500, 'references/site-system.md': 800, 'references/critic-review.md': 650, 'agents/palate-critic.md': 850, 'references/local-grade.md': 420, 'references/release.md': 260 };
+const ROOM = { [entry]: 620, 'references/live-build.md': 1500, 'references/site-system.md': 800, 'references/critic-review.md': 650, 'agents/palate-critic.md': 850, 'references/local-grade.md': 420, 'references/release.md': 310 };
 test('the pages a new build reads stay short', () => {
   const words = file => read(file).split(/\s+/).filter(Boolean).length;
   for (const [file, most] of Object.entries(ROOM)) assert.ok(words(file) <= most, `${file} is ${words(file)} words and has room for ${most}: take something out before adding`);
