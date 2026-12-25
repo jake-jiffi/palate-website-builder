@@ -50,8 +50,8 @@ test('a long list is kept short, and the whole of it is there for whoever fixes 
 const HARM = {
   'the whole site tells Google to stay away': [undefined, 'User-agent: *\nDisallow: /\n', /telling Google to stay away/],
   'the home page asks not to be listed': [(route, html) => route === '/' ? html.replace('</head>', '<meta name="robots" content="noindex"></head>') : html, undefined, /telling Google to stay away/],
-  'a page in the menu asks not to be listed': [(route, html) => route === '/about/' ? html.replace('</head>', '<meta name="robots" content="noindex"></head>') : html, undefined, /not to be listed in search\. \(\/about\/\)/],
-  'Google is kept out of one page': [undefined, 'User-agent: *\nAllow: /\nDisallow: /about/\n', /told not to read a page\. \(\/about\/\)/],
+  'a page in the menu asks not to be listed': [(route, html) => route === '/about/' ? html.replace('</head>', '<meta name="robots" content="noindex"></head>') : html, undefined, /not to be listed in search\.[^]*Where: \/about\//],
+  'Google is kept out of one page': [undefined, 'User-agent: *\nAllow: /\nDisallow: /about/\n', /told not to read a page\.[^]*Where: \/about\//],
   'a form sends nothing': [(route, html) => route === '/enquire/' ? html.replace(' action="/api/enquiry"', '') : html, undefined, /nowhere to send/],
 };
 for (const age of ['first', 'middle', 'now']) for (const [name, [change, robots, says]] of Object.entries(HARM)) test(`${age}: ${name}, so it stops`, async t => {

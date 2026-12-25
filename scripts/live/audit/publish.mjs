@@ -49,4 +49,8 @@ export function offer(items) {
   return `Palate checks for more than it did when your site was made, and it found ${many ? `${said.length} things` : 'something'}. ${said.slice(0, 3).join(' ')}${rest > 0 ? ` There ${rest > 1 ? `are ${rest} smaller ones` : 'is 1 smaller one'} too.` : ''} ${many ? "They don't" : "It doesn't"} stop it going live. Want me to fix ${many ? 'them' : 'it'}?`;
 }
 export const row = item => `- ${item.code}${item.page ? ` on ${item.page}` : ''}${item.detail ? `: ${item.detail}` : ''}`;
-export const todo = items => items.map(item => `- ${WORDS[item.code]?.wrong || item.code}${item.page ? ` (${item.page})` : ''}${item.detail ? ` ${item.detail}.` : ''} ${WORDS[item.code]?.why || ''}`).join('\n');
+/** For whoever is fixing it: one line for each thing, with the pages it is on. */
+export function todo(items) {
+  const groups = new Map(); for (const item of items) groups.set(item.code, [...(groups.get(item.code) || []), item]);
+  return [...groups].map(([code, all]) => { const where = all.slice(0, 6).map(item => [item.page, item.detail].filter(Boolean).join(': ')).filter(Boolean); return `- ${WORDS[code]?.wrong || code} ${WORDS[code]?.why || ''}${where.length ? `\n  Where: ${where.join('; ')}${all.length > where.length ? `; and ${all.length - where.length} more` : ''}` : ''}`; }).join('\n');
+}
