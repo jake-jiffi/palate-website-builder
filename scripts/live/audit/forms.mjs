@@ -182,16 +182,19 @@ export async function tryForms(site, { browse = true, limit = EACH } = {}) {
   return { dead, unproven, sent };
 }
 
-/** Presses each of these forms once, as a visitor would, against a stand-in: [{ item, to } or { item, why }]. For a form that sent before, and has changed since. */
+/** Presses each of these forms once, as a visitor would, against a stand-in: [{ item, to } or { item, why }]. For a form that sent before, and has changed since. A few at a time, so a form on every page doesn't take all day. */
 export async function pressForms(site, items, limit = ALL) {
-  if (!items.length || !findBrowser()) return []; const out = [], began = Date.now(); let browser, stand;
+  if (!items.length || !findBrowser()) return []; const out = [], waiting = [...items], began = Date.now(); let browser;
   try {
-    stand = await standIn(site.root); browser = await openBrowser();
-    for (const item of items) {
-      if (Date.now() - began > limit - 5000) break; stand.got.length = 0; const given = { up: false }, mine = browser;
-      const result = await within(Math.min(EACH, limit - (Date.now() - began)), () => attempt(mine, stand, item.page, item.page.of('form').indexOf(item.form), false, given).catch(error => ({ why: error.message })), async () => { given.up = true; await mine.close(); browser = null; return { why: TOO_LONG }; });
-      out.push({ item, ...result }); browser ||= await openBrowser();
-    }
-  } catch { /* whatever wasn't pressed is still unknown */ } finally { stand?.close(); await browser?.close(); }
+    browser = await openBrowser();
+    await Promise.all(Array.from({ length: Math.min(4, items.length) }, async () => {
+      const stand = await standIn(site.root); try {
+        while (waiting.length && limit - (Date.now() - began) > 8000) {
+          const item = waiting.shift(), given = { up: false }; stand.got.length = 0;
+          out.push({ item, ...await within(Math.min(EACH, limit - (Date.now() - began)), () => attempt(browser, stand, item.page, item.page.of('form').indexOf(item.form), false, given).catch(error => ({ why: error.message })), async () => { given.up = true; return { why: TOO_LONG }; }) });
+        }
+      } finally { stand.close(); }
+    }));
+  } catch { /* whatever wasn't pressed is still unknown */ } finally { await browser?.close(); }
   return out;
 }

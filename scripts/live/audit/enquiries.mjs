@@ -57,8 +57,8 @@ const sender = ({ page, form }) => ('data-enquiry' in form.attrs ? '' : print(pa
 const goesTo = (page, form) => ('netlify' in form.attrs || 'data-netlify' in form.attrs ? 'netlify' : !form.attrs.action ? 'script' : /^(?:https?:|mailto:)/i.test(form.attrs.action) ? form.attrs.action : new URL(form.attrs.action, `https://x.invalid${page.address}`).pathname);
 // Always read off the form itself. Trying it out can find another address, and the proof has to have one name.
 const formKey = ({ page, form, to }) => (form ? goesTo(page, form) : to);
-/** Everything about a form that its proof rests on. */
-export function stamp(site, item) { const file = name => path.join(site.project, name); return { form: formKey(item), page: item.page.address, boxes: item.form ? boxesOf(item.form) : '', sender: item.form ? sender(item) : '', inbox: print(json(file('enquiries.json')) || ''), receiver: print(BEHIND.map(name => read(file(name)))), sends: item.form ? sendsBy(site, item) : '' }; }
+/** Everything about a form that its proof rests on. A test goes through one page's form. The same form on other pages is taken as it stood that day, until something there changes. */
+export function stamp(site, item) { const file = name => path.join(site.project, name); return { form: formKey(item), page: item.page.address, boxes: item.form ? boxesOf(item.form) : '', sender: item.form ? sender(item) : '', inbox: print(json(file('enquiries.json')) || ''), receiver: print(BEHIND.map(name => read(file(name)))), sends: item.form ? [...new Set((item.all || [item]).filter(one => one.form).map(one => sendsBy(site, one)))] : [] }; }
 const personal = form => [...walk(form)].some(item => item.tag === 'textarea' || (item.tag === 'input' && /^(?:email|tel)$/i.test(item.attrs.type || '')));
 /** Where the finished pages' forms go, by reading them: [{ page, form, to }]. `to` is 'script' when only the page's script knows. */
 export function formsOf(site) {
@@ -93,8 +93,8 @@ function judge(site, item, kinds, pressed) {
   if (test.seen !== true) return { why: 'waiting', test, say: '' };
   const say = test.inbox !== now.inbox ? ['inbox', 'The inbox has changed since the last test'] : test.receiver !== now.receiver ? ['receiver', 'What receives your form has changed since the last test'] : !live ? ['offline'] : !test.production ? ['preview', 'The last test went through a preview and not your live site'] : test.address !== live.address ? ['address', `The last test was at ${hostName(test.address)}, and your site is at ${hostName(live.address)} now`] : hostKey(test.host) !== hostKey(live.host) ? ['host', `Your site has moved to ${({ vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare' })[hostKey(live.host)] || live.host || 'another host'} since the last test`] : null;
   if (!say) for (const each of item.all) {
-    const by = sendsBy(site, each), came = pressed[by]; if (by === test.sends || came === '') continue; const where = `the form on ${place(each.page)}`;
-    return came === undefined ? { why: 'unpressed', test, press: item.all.filter(one => one.form && ![test.sends, ...Object.keys(pressed)].includes(sendsBy(site, one))), say: `What sends ${where} has changed since the last test, and nobody has pressed its button to see. It needs that, or one more test.` } : { why: 'pressed', test, say: `I pressed the button on ${where} and it didn't send: ${came}. It needs putting right, then one more test.` };
+    const by = sendsBy(site, each), came = pressed[by]; if (test.sends?.includes(by) || came === '') continue; const where = `the form on ${place(each.page)}`;
+    return came === undefined ? { why: 'unpressed', test, press: item.all.filter(one => one.form && ![...(test.sends || []), ...Object.keys(pressed)].includes(sendsBy(site, one))), say: `What sends ${where} has changed since the last test, and nobody has pressed its button to see. It needs that, or one more test.` } : { why: 'pressed', test, say: `I pressed the button on ${where} and it didn't send: ${came}. It needs putting right, then one more test.` };
   }
   return say ? { why: say[0], test, say: say[0] === 'offline' ? 'Your site isn\'t online yet. Once it is, it needs one more test.' : `${say[1]}, ${again}` } : { proven: true, test };
 }

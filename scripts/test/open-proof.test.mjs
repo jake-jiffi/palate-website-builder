@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execute } from '../live/cli.mjs';
 import { audit } from '../live/audit/index.mjs';
 import { readSite } from '../live/audit/site.mjs';
-import { formsOf, stamp } from '../live/audit/enquiries.mjs';
+import { formsOf, stamp, toTheOwner } from '../live/audit/enquiries.mjs';
 import { arrived, reaching, sendTest, setInbox, saveOpen, readOpen } from '../live/open/enquiry.mjs';
 import { findBrowser } from '../live/motion/browser.mjs';
 import { finished, room, edit, read, write } from './lib/keep-site.mjs';
@@ -22,7 +22,7 @@ async function site(t, pages = { '/': form() }) {
 const state = (project, change) => { const file = path.join(project, 'palate.project.json'); fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...change })); };
 const release = (project, url, more = {}) => state(project, { release: { url: `${url}/`, host: 'vercel', production: true, at: AT, ...more } });
 /** A test somebody saw arrive, through the live form as it is now. */
-async function prove(project, { address = LIVE, host = 'vercel', production = true, on = 0, seen = true } = {}) { const now = await readSite(project), one = formsOf(now)[on]; const open = readOpen(project); saveOpen(project, { ...open, enquiries: [...(open.enquiries || []), { ...stamp(now, one), sent: AT, at: AT, to: INBOX, address, host, production, seen }] }); }
+async function prove(project, { address = LIVE, host = 'vercel', production = true, on = 0, seen = true } = {}) { const now = await readSite(project), form = formsOf(now)[on].form, one = toTheOwner(now).find(kind => kind.all.some(each => each.form === form)); const open = readOpen(project); saveOpen(project, { ...open, enquiries: [...(open.enquiries || []), { ...stamp(now, one), sent: AT, at: AT, to: INBOX, address, host, production, seen }] }); }
 const both = async project => [(await reaching(project)).answer, (await audit(project, { browse: false })).enquiries], says = async project => (await reaching(project)).say;
 const guide = async project => { const told = await execute({ command: 'open', project }); return [told.open, told.enquiries]; };
 
@@ -66,6 +66,11 @@ for (const [name, [turn, sends]] of Object.entries(MOVES)) test(`pressing the bu
 test('a form hidden on one page only is found, and one nobody could press isn\'t called proven', { skip: !findBrowser() && 'no browser on this computer' }, async t => {
   const body = form() + SENDER, project = await site(t, { '/': body, '/contact/': body }); release(project, LIVE); await prove(project); assert.equal((await reaching(project)).answer, 'yes'); write(project, 'dist/contact/index.html', html(`<style>main { visibility: hidden }</style>${body}`)); const now = await reaching(project, { press: false }); assert.equal(now.answer, 'not proven'); assert.match(now.say, /has changed since the last test, and nobody has pressed its button/);
   const pressed = await reaching(project); assert.equal(pressed.answer, 'not proven'); assert.match(pressed.say, /the form on \/contact\//);
+});
+test('a form on many pages is one proof, and a new colour everywhere doesn\'t close the business', { skip: !findBrowser() && 'no browser on this computer' }, async t => {
+  const body = form() + SENDER, routes = ['/', ...Array.from({ length: 8 }, (_, n) => `/p${n}/`)], paint = (project, style) => { for (const route of routes) write(project, `dist${route}index.html`, html(`<style>.${route.replace(/\W/g, 'x')} { color: red }</style>${style}${body}`)); }, project = await site(t); paint(project, ''); state(project, { profile: { ...JSON.parse(read(project, 'palate.project.json')).profile, platform: 'none' } }); release(project, LIVE); await prove(project);
+  let began = Date.now(); assert.equal((await reaching(project)).answer, 'yes'); assert.ok(Date.now() - began < 1500, 'nothing has changed, so nothing is pressed'); await execute({ command: 'open', project }); const before = read(project, 'GUIDE.md'); assert.match(before, /You're open/);
+  paint(project, '<style>form { color: blue }</style>'); await execute({ command: 'keep', event: 'edit', project }); assert.equal(read(project, 'GUIDE.md'), before, 'an edit doesn\'t take the page down before anybody has pressed'); began = Date.now(); assert.equal((await reaching(project)).answer, 'yes'); assert.ok(Date.now() - began < 45_000, `${Date.now() - began}ms`);
 });
 test('a form that can never send is something to fix, not something to test', async t => {
   const project = await site(t, { '/': form().replace('name="phone or email"', 'name="reach"') }); release(project, LIVE); const { findings, enquiries } = await audit(project, { browse: false }); assert.equal(enquiries, 'no'); assert.ok(findings.some(item => item.code === 'form_goes_nowhere' && /no box for an email address or a phone number/.test(item.detail)));

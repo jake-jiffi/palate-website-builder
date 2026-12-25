@@ -11,16 +11,21 @@ export const MONEY = '[$£€]\\s?\\d[\\d,.]*(?<=\\d)';
 
 const GAP = '\u0000', CODE = '\u0003'; // stand in for what isn't a word, so every place still lines up
 const INLINE = new Set('a abbr b bdi cite code data dfn em i mark q s small span strong sub sup time u var'.split(' '));
-/** Names people give to somebody else's words. */
-const SOMEBODY = /quot|testimon|(?<![Pp])review|feedback|prais|endors|(?:customers?|clients?|people)[-_ ]?(?:say|said|words|stor)/i;
+/** Names people give to somebody else's words. 'quote' has to be the whole of one: a quote form is where you ask for a price. */
+const SOMEBODY = /testimon|(?<![Pp])reviews?(?![a-z])|(?:pull|block)-?quote|(?:^|[\s"'`.])[Qq]uotes?(?:[-_]?(?:text|body|card|mark))?(?=$|[\s"'`.])|(?:customers?|clients?|people)[-_ ]?(?:say|said|words|stor)/i;
+/** Attributes a visitor, a search engine or a screen reader is given in words. A component can use any name for one but these. */
+const READ = /^(?:alt|title|label|placeholder|value|content|summary|aria-label|aria-description|aria-roledescription)$/i, TECHNICAL = /^(?:class|class:list|id|style|slot|src|srcset|sizes|type|name|path|d|points|viewBox|fill|stroke|width|height|transform|icon|variant|tone|on\w+|data-[\w-]+|(?:is|set|client|transition|define):[\w-]+)$/i;
+const reads = (element, item) => (/^href$/i.test(item.name) ? /^(?:tel|mailto):/.test(item.value) : /^[A-Z]/.test(element.name) ? !TECHNICAL.test(item.name) || item.name === 'name' : READ.test(item.name));
 /** '— Ana, Newtown' after some words says who said them. */
 const SIGNED = /^\s*(?:[—–]|--?\s)\s*\p{Lu}/u;
 const ENTITY = { amp: '&', nbsp: ' ', '#160': ' ', ndash: '–', mdash: '—', '#8211': '–', '#8212': '—', ldquo: '“', '#8220': '“', rdquo: '”', '#8221': '”', quot: '"', '#34': '"', lsquo: '‘', '#8216': '‘', rsquo: '’', '#8217': '’', '#39': "'", apos: "'" };
 const plain = text => text.replace(/\$\{[^}]*\}/g, match => CODE.repeat(match.length)).replace(/\\(['"`])/g, `${GAP}$1`).replace(/&(#?\w+);/g, (match, name) => (ENTITY[name] ? ENTITY[name].padEnd(match.length, /['’‘]/.test(ENTITY[name]) ? GAP : ' ') : match));
 /** Stretches between quote marks. An opening mark nobody closed runs to the end. */
 function marked(words) {
-  const out = []; for (const [opens, closes] of [['“', '”'], ['«', '»'], ['"', '"']]) for (let at = words.indexOf(opens); at >= 0;) { const end = words.indexOf(closes, at + 1); out.push([at, end < 0 ? words.length : end + 1]); if (end < 0) break; at = words.indexOf(opens, end + 1); }
-  for (const match of words.matchAll(/(?<![\p{L}\p{N}\u0000])['‘](?=\S)[^]*?(?<=\S)['’](?![\p{L}\p{N}\u0000])/gu)) out.push([match.index, match.index + match[0].length]);
+  const out = []; for (const [opens, closes] of [['“', '”'], ['«', '»']]) for (let at = words.indexOf(opens); at >= 0;) { const end = words.indexOf(closes, at + 1); out.push([at, end < 0 ? words.length : end + 1]); if (end < 0) break; at = words.indexOf(opens, end + 1); }
+  // The plain marks do other work too: 6" bowls, 'til late, kids' classes. A quote in them opens after a gap, and closes on a stop or at the end.
+  for (const match of words.matchAll(/(?<![\p{L}\p{N}\u0000])"(?=\S)[^"]*?(?<=\S)"(?![\p{L}\p{N}])/gu)) out.push([match.index, match.index + match[0].length]);
+  for (const match of words.matchAll(/(?<![\p{L}\p{N}\u0000])['‘](?!(?:til+|tis|twas|em|n|cause|round|\d\ds)\b)(?=\S)[^]*?(?:[.!?,…]['’]|(?<=\S)['’](?=\s*$))/giu)) out.push([match.index, match.index + match[0].length]);
   return out;
 }
 /** The words of a page, with tags, scripts and code out of the way, cut wherever one block ends and the next begins. */
@@ -56,14 +61,17 @@ const theirElement = element => /^(?:blockquote|q|cite|figcaption)$/.test(elemen
 
 /** Every passage in a file: `{ start, text, words, before, key, quoted(from, to) }`. `words` lines up with `text`, letter for letter, and `before` is what's said just ahead of it or beside it. */
 export function passages(file, text) {
-  const theirs = SOMEBODY.test(file); let doc = null; if (/\.(?:astro|[cm]?[jt]sx?|html)$/.test(file)) try { doc = readSource(file, text); } catch { /* a line at a time, then */ }
+  // A page about reviews has words of its own. A file of data named for them doesn't.
+  const theirs = !/^src\/(?:pages|components|layouts)\//.test(file) && /testimon|reviews?|quotes?/i.test(file.split('/').at(-1)); let doc = null; if (/\.(?:astro|[cm]?[jt]sx?|html)$/.test(file)) try { doc = readSource(file, text); } catch { /* a line at a time, then */ }
   if (!doc) return lines(file, text, theirs);
   const out = [], add = (start, raw, words, own, more = {}) => { const quotes = marked(words); out.push({ start, text: raw, words, before: '', ...more, quoted: (from, to) => theirs || own || quotes.some(([a, z]) => a < to && z > from) || doc.elements.some(item => item.openEnd < start + to && item.end > start + from && theirElement(item)) }); };
-  const blocks = blocksOf(file, text, doc), inTag = [];
+  const blocks = blocksOf(file, text, doc).filter(block => !doc.elements.some(item => item.name === 'svg' && item.start <= block.start && item.end >= block.end)), inTag = [];
   for (const [i, block] of blocks.entries()) add(block.start, text.slice(block.start, block.end), block.words, SIGNED.test(blocks[i + 1]?.words || ''), { before: blocks[i - 1]?.words || '' });
+  const drawing = element => { for (let up = element; up; up = up.parent) if (up.name === 'svg') return true; return false; };
   for (const element of doc.elements) {
     const own = theirElement(element);
-    for (const item of element.attributes) {
+    if (!drawing(element)) for (const item of element.attributes) {
+      if (!reads(element, item)) continue;
       if (item.kind === 'text' && !item.bare) add(item.valueStart, item.value, plain(item.value), own || SOMEBODY.test(item.name), { key: item.name, before: element.attributes.filter(one => one !== item && one.kind === 'text' && !/^(?:class|id|href|src)$/.test(one.name)).map(one => one.value).join(' ') });
       else for (const token of strings(item.tokens || [])) inTag.push({ ...token, theirs: own || SOMEBODY.test(item.name) || token.theirs });
     }

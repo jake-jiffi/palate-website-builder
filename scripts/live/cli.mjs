@@ -388,7 +388,7 @@ export async function execute(args) {
     state.revision += 1;
     const result = { ok: true, project, revision: state.revision, stage: state.stage, ...details };
     state.operations.push({ id: args.op, digest, result }); validateState(state); atomicJson(path.join(project, MARKER), state);
-    if (args.command === 'release' && receipt.production) { const known = await refresh(project); if (known) result.tell = [...(result.tell || []).filter(line => !/one more test\.$|^Enquiries aren't reaching/.test(line)), ...(known.enquiries.say ? [known.enquiries.say] : [])]; result.next = 'Run `open`: it has what is left before they\'re open for business, one step at a time.'; }
+    if (args.command === 'release' && receipt.production) { const known = await refresh(project, { press: false }); if (known) result.tell = [...(result.tell || []).filter(line => !/one more test\.$|^Enquiries aren't reaching/.test(line)), ...(known.enquiries.say ? [known.enquiries.say] : [])]; result.next = 'Run `open`: it has what is left before they\'re open for business, one step at a time.'; }
     return result;
   } finally { release(); }
 }

@@ -19,7 +19,11 @@ export async function open(action, project, input) {
   return { ...result, ...(action === 'arrived' && result.ok && { open: contents.isOpen, say: [...result.say, ...(contents.isOpen ? [`${contents.headline}. ${contents.lead}`] : next ? [`Next: ${next.title.toLowerCase()}.`] : [])] }) };
 }
 /** Brings the guide up to date after another command, on a site made with one. Never the reason that command fails. */
-export async function refresh(project, more = {}) { if (!['GUIDE.md', 'enquiries.json'].some(name => fs.existsSync(path.join(project, name)))) return null; try { return (await writeGuide(project, more)).site; } catch { return null; } }
+export async function refresh(project, more = {}) {
+  if (!['GUIDE.md', 'enquiries.json'].some(name => fs.existsSync(path.join(project, name)))) return null;
+  // With nobody to press a changed form, the page keeps what it last knew. `open` presses it.
+  try { if (more.press === false && (await reaching(project, more)).why === 'unpressed') return null; return (await writeGuide(project, more)).site; } catch { return null; }
+}
 const keepCopy = (project, why) => { try { remember(project, why); } catch { /* undo has one step fewer */ } };
 /** Runs a change with a copy kept from before and after it, and the guide brought up to date. */
 export async function remembered(project, changes, work, what = 'a fact changed') {
@@ -27,7 +31,7 @@ export async function remembered(project, changes, work, what = 'a fact changed'
   keepCopy(project, `before ${what}`); const done = await work(project); keepCopy(project, `after ${what}`); await refresh(project); return done;
 }
 /** What `status` says about enquiries, until the owner has seen one arrive. */
-export async function reach(project, more = {}) { try { const { answer, say } = await reaching(project, more); return { enquiries: say || answer, ...(await openQuestion(project).then(asks => asks && { unanswered: asks })) }; } catch { return {}; } }
+export async function reach(project, more = {}) { try { const { answer, say, why } = await reaching(project, more); if (more.press === false && why === 'unpressed') return {}; return { enquiries: say || answer, ...(await openQuestion(project).then(asks => asks && { unanswered: asks })) }; } catch { return {}; } }
 /** `keep`, with the parts that belong to the owner: a copy to go back to, questions still open, the guide, and whether enquiries reach them. */
 export async function kept(project, event, work) {
   const ran = await work(project), asks = event === 'edit' ? '' : await openQuestion(project), publish = event === 'publish' && ran.ok && asks; if (!ran.active) return ran;

@@ -46,6 +46,12 @@ test('one early finish is one day, and clears itself away', async () => {
   const back = await fact(project, { day: `${year}-03-05 usual` }); assert.match(back.say.join(' '), /back to your usual hours/); assert.doesNotMatch(html(project), /5 March/);
   await assert.rejects(fact(project, { day: '2020-01-01 closed' }), /has already been/);
 });
+test('a real publish check goes ahead with a question open, and names every line both times', async () => {
+  const project = await fresh(); fs.rmSync(path.join(project, 'src/pages/contact'), { recursive: true }); edit(project, 'src/pages/about/index.astro', 'Nell cuts', 'Drop off by 5:00 pm. Nell cuts'); await fact(project, { from: '5pm', to: '4pm' }); const publish = async anyway => { const began = Date.now(), answer = await execute({ command: 'keep', event: 'publish', project, anyway }); return { ...answer, took: Date.now() - began }; };
+  // This fixture has faults of its own, so the owner chooses to go ahead with them.
+  await publish(); const first = await publish('They want it up today');
+  for (const each of [first, await publish()]) { assert.equal(each.ok, true, each.do); assert.match(each.live || '', /2 lines somebody typed still say.*Drop off by 5:00 pm/); assert.ok(each.took < 160_000, String(each.took)); }
+});
 test('a price changes in the record, and typed amounts wait for the owner', async () => {
   const project = await fresh(), done = await fact(project, { price: 're-webbing', to: '$60' }); assert.match(read(project, 'src/site.ts'), /'Re-webbing from \$60', 'Zips from \$45'/); assert.match(html(project), /Our re-webbing is from \$45/);
   assert.deepEqual(done.ask.map(line => line.becomes), ['Our re-webbing is from $60.', 'New arms from $60.']); await fact(project, { lines: [done.ask[0].id], leave: [done.ask[1].id], said: 'Only the first' }); assert.match(html(project), /Our re-webbing is from \$60\. New arms from \$45\./);
