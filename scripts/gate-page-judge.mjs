@@ -11,7 +11,7 @@ import { refuseLegacy } from "./lib/workflow-route.mjs";
  * it was drawn from. It answers it before the canvas is published, and after that nothing asked
  * the same question about the thing the client actually receives.
  *
- * The eastcoast v3 build is what that costs. The home page was lifted from the picked board
+ * The September v3 build is what that costs. The home page was lifted from the picked board
  * with six edits that each looked safe and which between them inverted the pick, and eighteen
  * inner pages were kit assembly nobody held against anything. Every mechanical gate passed,
  * because every mechanical gate measures whether a page RENDERED: the console was clean, the

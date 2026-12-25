@@ -6,7 +6,7 @@ Branch: `beta`.
 ## The problem
 
 Canvas-first Explore (beta.17) makes the boards fast and complete. It does not make them good.
-On the eastcoast v2 build the five Astro boards scored 25 to 28 out of 30 on the visual rubric and
+On the September v2 build the five Astro boards scored 25 to 28 out of 30 on the visual rubric and
 were bland, because that rubric measures hygiene. The one instrument that separates "impressive"
 from "fine" is the pairwise comparison against a library exemplar, and it bound only on
 high-intensity builds (`gate-done.sh:314`), never on a board, never on a calm commission. And the
@@ -57,6 +57,6 @@ Changing `RUNGS` or the grader; SigLIP priors on boards; the high-intensity bold
 
 ## Proof
 
-The eastcoast re-run: every board sits beside its donor on the canvas, every board is judged
+The September re-run: every board sits beside its donor on the canvas, every board is judged
 comparable or better to its donor before Jake sees it, and a board judged clearly worse is redrawn
 before the canvas is published.

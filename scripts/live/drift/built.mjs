@@ -5,7 +5,7 @@ import path from 'node:path';
 import { confined, listFiles, json } from '../project.mjs';
 import { readSource, attribute, inside, lineAt } from './parse.mjs';
 import { declarations } from './css.mjs';
-import { isPage, routeOf, typeValueOk, TYPE, COLOUR } from './source.mjs';
+import { isPage, routeOf, typeValueOk, TYPE, COLOUR, an } from './source.mjs';
 import { literalColours, parseColour, hueWord } from './values.mjs';
 import { nearestColour } from './tokens.mjs';
 
@@ -93,7 +93,7 @@ export function sourceOf(sources, route) {
   const exact = sources.find(file => routeOf(file) === route); if (exact) return exact;
   return sources.find(file => file.includes('[') && new RegExp(`^${routeOf(file).split('/').map(part => /^\[\.\.\./.test(part) ? '.*' : /\[/.test(part) ? '[^/]+' : part.replace(/[.*+?^${}()|\\]/g, '\\$&')).join('/')}$`).test(route)) || null;
 }
-const labelled = menu => page => page.route === '/' ? 'home page' : menu.has(page.route) ? `"${menu.get(page.route)}" page` : `"${(page.title.split(/\s+[|·–—-]\s+/)[0] || page.route.replace(/\//g, ' ').trim()).replace(/&amp;/g, '&')}" page`;
+export const labelled = menu => page => page.route === '/' ? 'home page' : menu.has(page.route) ? `"${menu.get(page.route)}" page` : `"${(page.title.split(/\s+[|·–—-]\s+/)[0] || page.route.replace(/\//g, ' ').trim()).replace(/&amp;/g, '&')}" page`;
 
 export function scanBuilt(project, source) {
   const { pages, files } = readBuilt(project), sources = [...source.texts.keys()].filter(isPage), findings = [], label = labelled(menuWords(pages.find(page => page.route === '/')));
@@ -138,7 +138,7 @@ export function scanBuilt(project, source) {
     for (const item of declarations(`x{${style.replace(/&quot;/g, '"').replace(/&#39;/g, "'")}}`)) {
       const colour = (COLOUR.test(item.property) || item.property.startsWith('--')) && literalColours(item.value).map(found => parseColour(found.text)).find(value => value && value.alpha > 0 && !near(value)), type = !colour && TYPE.has(item.property) && !typeValueOk(item.value); if ((!colour && !type) || known.has(item.value)) continue;
       const closest = colour && nearestColour(source.system, colour, item.property), word = colour && hueWord(colour);
-      find(colour ? 'colour-literal' : 'type-literal', page, { ask: true, selector: element.name, property: item.property, value: item.value, say: colour ? `The ${label(page)} has a ${word} that isn't one of your colours.${closest ? ` The closest is ${closest.name}.` : ''} Keep the new ${word}, or use the one you have?` : `The ${label(page)} has a text style of its own. Keep it, or match it to the rest?`, todo: `Something in the code sets ${item.property}: ${item.value} on a <${element.name}>. To keep it: \`system add\`, then pass var(--token) in its place.${closest ? ` To match: var(${closest.token.name}).` : ''}` });
+      find(colour ? 'colour-literal' : 'type-literal', page, { ask: true, thing: colour ? an(word) : 'a text style', selector: element.name, property: item.property, value: item.value, say: colour ? `The ${label(page)} has a ${word} that isn't one of your colours.${closest ? ` The closest is ${closest.name}.` : ''} Keep the new ${word}, or use the one you have?` : `The ${label(page)} has a text style of its own. Keep it, or match it to the rest?`, todo: `Something in the code sets ${item.property}: ${item.value} on a <${element.name}>. To keep it: \`system add\`, then pass var(--token) in its place.${closest ? ` To match: var(${closest.token.name}).` : ''}` });
     }
   }
 

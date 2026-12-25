@@ -166,7 +166,7 @@ for f in LEGACY.md references/explore-stage.md; do
 done
 
 # --- 11. COMPOSE IS A DESIGN ACT, ON BOTH SURFACES -----------------------------------------
-# The eastcoast v3 build composed a home page by degrading the picked board through six
+# The September v3 build composed a home page by degrading the picked board through six
 # undocumented edits and eighteen inner pages by assembling kit pieces with nothing to compare
 # them with. The four rules that make Compose a design act again have to be in BOTH files a
 # builder opens, or the one they happened to read wins in silence, which is the 18 June failure

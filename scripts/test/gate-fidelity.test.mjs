@@ -140,12 +140,12 @@ function boardArtboard(heroWrap = (x) => x, opts = {}) {
   return "<!doctype html><html><head><meta charset=\"utf-8\">" +
     "<script src=\"./support.js\"></script></head><body><x-dc>" +
     "<helmet><style>a{color:#000}a:hover{color:#333}</style></helmet>" +
-    "<header class=\"nav\" data-section-id=\"b1-navigation\"><a class=\"nav-logo\" href=\"#\">Eastcoast</a><a class=\"nav-cta\" href=\"#\">Ring</a></header>" +
+    "<header class=\"nav\" data-section-id=\"b1-navigation\"><a class=\"nav-logo\" href=\"#\">Kestrel Lane</a><a class=\"nav-cta\" href=\"#\">Ring</a></header>" +
     heroWrap(HERO('data-section-id="b1-hero"', BADGE, media, h1Size)).replace("ACCENT", "#2f5d50") +
     SERVICES('data-section-id="b1-services"', servicesStyle) +
     '<aside class="motion-note" data-palate-motion="">On load the column rules draw down over 800ms on one curve, then hold; nothing loops.</aside>' +
     '<section class="cta" data-section-id="b1-cta"><a class="cta-btn" href="#">Book</a></section>' +
-    '<footer class="footer" data-section-id="b1-footer"><p class="footer-line">Ballina</p></footer>' +
+    '<footer class="footer" data-section-id="b1-footer"><p class="footer-line">Wattlebrook</p></footer>' +
     "</x-dc></body></html>";
 }
 
@@ -543,7 +543,7 @@ test("no built home is a refusal with the reason, never a pass", async (t) => {
 /**
  * ======================= FRAMING: THE THING A SIMILARITY SCORE MISSES =======================
  *
- * The eastcoast v3 home shipped with its hero photograph inset where the picked board bled it
+ * The September v3 home shipped with its hero photograph inset where the picked board bled it
  * edge to edge and the h1 demoted from 64px over the photograph to a small line above it, and
  * this gate passed it: same faces, same accent, same scale, the section present and
  * structurally the same, appearance similarity 0.928 against a 0.85 floor. Similarity measures

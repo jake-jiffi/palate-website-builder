@@ -99,4 +99,4 @@ with the instruction that the URL is the one `refs_get_screenshot { slug }` retu
 
 - [ ] `bash scripts/test/run.sh --fast` green; `git push origin beta`.
 - [ ] In `~/dev/palate-marketplace`: `./scripts/sync-beta.sh ~/dev/palate/skill 1.17.0-beta.18`, bump `plugins[palate-beta].version`, `./scripts/check-tracks.sh` = 15/15, commit, push.
-- [ ] Report SHAs and test counts; the eastcoast re-run is the acceptance test.
+- [ ] Report SHAs and test counts; the September re-run is the acceptance test.

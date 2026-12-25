@@ -13,6 +13,7 @@ import { questions, check } from '../live/audit/checks.mjs';
 import { allowed, readSitemap, policyAllows, everyPageHeaders } from '../live/audit/rules.mjs';
 import { audit, EXCEPTIONS } from '../live/audit/index.mjs';
 import { WORDS } from '../live/audit/words.mjs';
+import { auditFinished } from '../live/audit/publish.mjs';
 import { probeRelease, factsCheck } from '../live/gates.mjs';
 import { environment } from '../../templates/live-astro-project/src/launch/environment.mjs';
 import { createMeasurement } from '../../templates/live-astro-project/src/launch/measurement.mjs';
@@ -37,6 +38,9 @@ test('the finished fixture passes, and every finding has all three sentences', a
   const said = Object.values(WORDS).flatMap(words => [words.wrong, words.why, words.fix]).join(' ');
   assert.doesNotMatch(said, /\b(?:canonical|robots\.txt|sitemap|noindex|schema|json|csp|token|gate|exit|dist|html|css|url|meta|h1|viewport|lazy)\b/i);
   assert.doesNotMatch(said, /—/);
+});
+test('an older site with nothing new to hear passes in the usual words', async t => {
+  const answer = await auditFinished(finished(t), { asLive: true, address: 'https://www.harbourdrainco.example' }); assert.equal(answer.ok, true); assert.match(answer.output, /^Site audit passed\. 1 page checked/);
 });
 test('a check that breaks or finds nothing to read never passes', async t => {
   const crash = finished(t); fs.chmodSync(path.join(crash, 'dist/index.html'), 0); const stopped = await audit(crash); fs.chmodSync(path.join(crash, 'dist/index.html'), 0o644);
@@ -139,7 +143,7 @@ test('an exception covers one finding on one page, needs a reason, and ends', as
   assert.deepEqual(codes(await audit(project, { now })), ['dimensions_review']);
   save([good]); const excused = await audit(project, { now }); assert.equal(excused.ok, true, excused.output); assert.match(excused.output, /until 2027-01-31[\s\S]*sized in the stylesheet/);
   assert.equal((await audit(project, { now: Date.parse('2027-01-31T20:00:00Z') })).ok, true, 'it lasts through its last day'); assert.deepEqual(codes(await audit(project, { now: Date.parse('2027-02-01T00:00:00Z') })), ['dimensions_review', 'exception_expired']);
-  for (const [change, code] of [[{ page: '/about/' }, null], [{ page: 'site' }, null], [{ page: undefined }, 'exception_invalid'], [{ check: 'nonsense' }, 'exception_invalid'], [{ reason: '' }, 'exception_invalid'], [{ expires: '2027-13-45' }, 'exception_invalid'], [{ expires: '2029-01-01' }, 'exception_invalid'], [{ check: 'hidden_from_search' }, 'exception_refused']]) {
+  for (const [change, code] of [[{ page: '/about/' }, null], [{ page: 'site' }, null], [{ page: undefined }, 'exception_invalid'], [{ check: 'nonsense' }, 'exception_invalid'], [{ reason: '' }, 'exception_invalid'], [{ expires: '2027-13-45' }, 'exception_invalid'], [{ expires: '2029-01-01' }, 'exception_invalid'], [{ check: 'secret_published' }, 'exception_refused'], [{ check: 'hidden_from_search' }, null]]) {
     save([{ ...good, ...change }]); const found = codes(await audit(project, { now })); assert.ok(found.includes('dimensions_review'), JSON.stringify(change)); if (code) assert.ok(found.includes(code), JSON.stringify(change));
   }
   save([null]); assert.ok(codes(await audit(project, { now })).includes('exception_invalid'));
@@ -173,7 +177,13 @@ test('a release is refused when the live copy hides, names another address, or t
   await assert.rejects(release({ ...more, prices: { body: dist('index.html'), headers: { 'X-Robots-Tag': 'none' } } }), /\/prices asks not to be listed/); await release({ ...more, prices: { body: dist('index.html') } });
   await assert.rejects(release({}, { url: 'https://localhost/' }), /only opens on this computer/); await assert.rejects(release({}, { url: 'http://www.harbourdrainco.example/' }), /https/);
   await assert.rejects(release({}, { production: false }), /preview invites search engines in/); assert.equal((await release({ 'robots.txt': { body: 'User-agent: *\nDisallow: /\n' } }, { production: false })).production, false);
-  edit(project, 'dist/robots.txt', () => 'User-agent: *\nDisallow: /\n'); await assert.rejects(release({ 'robots.txt': { body: 'User-agent: *\nAllow: /\n' } }), /isn't ready to go live[\s\S]*stay away/);
+  // Every one of those has a way past, in the owner's words. A site that isn't there doesn't: there is nothing to record.
+  const hidden = { 'robots.txt': { body: 'User-agent: *\nDisallow: /\n' } }, anyway = 'They only want it found by its address';
+  await assert.rejects(release(hidden), /theirs to choose[\s\S]*"anyway"/); await assert.rejects(release(hidden, { anyway: 'yes' }), /stay away/, 'a yes is not a reason');
+  const chosen = await release(hidden, { anyway }); assert.equal(chosen.anyway, anyway); assert.equal(chosen.url, `${at}/`); assert.match(chosen.tell.join(' '), /as you asked.*stay away/);
+  assert.equal((await release({ 'robots.txt': { status: 404 } }, { anyway })).anyway, anyway); await assert.rejects(probeRelease({ url: `${at}/`, host: 'x', anyway }, project, async () => { throw new Error('ENOTFOUND'); }), /did not answer/);
+  edit(project, 'dist/robots.txt', () => 'User-agent: *\nDisallow: /\n'); await assert.rejects(release({ 'robots.txt': { body: 'User-agent: *\nAllow: /\n' } }), /isn't ready to go live[\s\S]*stay away/); assert.equal((await release({}, { anyway })).anyway, anyway);
+  fs.writeFileSync(path.join(project, 'dist/app.js'), `k="${['shp', 'at_', '9f3a71c04be85d26'.repeat(2)].join('')}"`); await assert.rejects(release({}, { anyway }), error => /private key/.test(error.message) && !/anyway/.test(error.message) && !error.message.includes('9f3a71c0'));
 });
 test('a site waiting for its domain, a sign-in preview and a bare address are each recorded for what they are', async t => {
   const project = finished(t), at = 'https://www.harbourdrainco.example', files = name => fs.readFileSync(path.join(project, 'dist', name), 'utf8');
@@ -190,10 +200,106 @@ test('a site waiting for its domain, a sign-in preview and a bare address are ea
   await assert.rejects(release(`${at}/`, serve(['www.harbourdrainco.example'], { 'sitemap-0.xml': more, 'prices/': hiddenPage })), error => /\/prices\//.test(error.message) && !/as a preview/.test(error.message));
   await assert.rejects(release(`${at}/`, serve(['www.harbourdrainco.example'], { 'sitemap-0.xml': files('sitemap-0.xml').replace(`${at}/`, '/') })), /can't be read/);
 });
+test('a button is called what it says', async t => {
+  const link = (inner, name) => project => edit(project, 'dist/index.html', html => html.replace('</main>', `<p><a href="tel:0255500142" aria-label="${name}">${inner}</a></p></main>`));
+  const cases = [
+    ['other words', link('Ring us', 'Telephone the office'), true],
+    ['two words run together', link('<span>Harbour</span><span>Drain Co</span>', 'Harbour Drain Co, home'), true],
+    ['letters set one by one and hidden, under another name', link('<span aria-hidden="true">Book a visit</span>', 'Start'), true],
+    ['the words, then more', link('Harbour Drain Co', 'Harbour Drain Co, home'), false],
+    ['an arrow and a line break', link('Book a<br>visit <span aria-hidden="true">→</span>', 'Book a visit'), false],
+    ['the same words twice, for an effect', link('<span aria-hidden="true">Book</span><span aria-hidden="true"> Book</span>', 'Book'), false],
+    ['a plus sign', link('+', 'One more'), false],
+    ['an ampersand said aloud', link('Chairs &amp; sofas', 'Chairs and sofas'), false],
+    ['an accent typed two ways', link('Cafe\u0301 hours', 'Caf\u00e9 hours'), false],
+  ];
+  for (const [name, change, wrong] of cases) { const project = finished(t); change(project); assert.equal(codes(await audit(project)).includes('name_differs'), wrong, name); }
+});
+test('the first thing to press on the home page is the way to get in touch', async t => {
+  const form = '<form action="/api/enquiry" method="post"><label for="e">Email</label><input id="e" name="email" type="email"><button>Send</button></form>';
+  const shop = (opening, { kind = 'service', extra = '', release } = {}) => {
+    const project = finished(t); fs.writeFileSync(path.join(project, 'palate.project.json'), JSON.stringify({ profile: { productKind: kind }, release }));
+    const html = fs.readFileSync(path.join(project, 'dist/index.html'), 'utf8').replace(/<p>Call <a[\s\S]*?<\/p>/, '');
+    for (const [name, body] of [['enquire', form], ['story', '<p>Our story.</p>']]) { fs.mkdirSync(path.join(project, 'dist', name)); fs.writeFileSync(path.join(project, 'dist', name, 'index.html'), html.replace('</main>', `${body}</main>`)); }
+    fs.writeFileSync(path.join(project, 'dist/index.html'), html.replace('</main>', `${opening}<h2>More</h2><a href="/enquire/">Enquire</a>${extra}</main>`)); return project;
+  };
+  const says = async project => codes(await audit(project)).includes('action_not_first');
+  assert.equal(await says(shop('<a href="/story/">Our story</a><a href="/enquire/">Book a visit</a>')), true, 'the second thing');
+  assert.equal(await says(shop('<p>Nothing to press.</p>')), true, 'nothing at all');
+  assert.equal(await says(shop('<a href="#more">Look down</a><a href="/enquire/">Book a visit</a>')), true, 'a link down the page first');
+  assert.equal(await says(shop('<a href="/enquire/">Book a visit</a><a href="/story/">Our story</a>')), false);
+  assert.equal(await says(shop('<a href="tel:0255500142">Call us</a>')), false);
+  assert.equal(await says(shop('<a href="#form">Book a visit</a>', { extra: `<section id="form">${form}</section>` })), false, 'the form is on this page');
+  assert.equal(await says(shop(form)), false, 'the form is the opening');
+  assert.equal(await says(shop('<a href="https://app.drains.example/start">Start a trial</a>', { kind: 'saas-marketing' })), false);
+  assert.equal(await says(shop('<a href="/story/">Our story</a>', { release: { url: 'https://www.harbourdrainco.example/' } })), false, 'a site already live keeps the opening its owner chose');
+  assert.equal(await says(shop('<a href="/story/">Our story</a>', { kind: 'editorial' })), false, 'a magazine has no such action');
+  // Ways to get in touch that aren't a form.
+  const to = (route, body, opening) => { const project = shop(opening); fs.mkdirSync(path.join(project, 'dist', route), { recursive: true }); fs.writeFileSync(path.join(project, 'dist', route, 'index.html'), fs.readFileSync(path.join(project, 'dist/story/index.html'), 'utf8').replace('<p>Our story.</p>', body)); return project; };
+  const lines = '<p><a href="tel:0255500142">02 5550 0142</a> or <a href="mailto:hello@harbourdrainco.example">email us</a></p>';
+  assert.equal(await says(to('contact', lines, '<a href="/contact/">Contact us</a>')), false, 'a page with a phone number and an email');
+  assert.equal(await says(to('book', '<iframe title="Pick a time" src="https://calendly.example/drains"></iframe>', '<a href="/book/">Book a visit</a>')), false, 'a calendar on the page');
+  assert.equal(await says(to('book', '<div class="calendly-inline-widget" data-url="https://calendly.com/drains"></div><script src="https://assets.calendly.com/assets/external/widget.js"></script>', '<a href="/book/">Book a visit</a>')), false, 'a calendar put there by a script');
+  assert.equal(await says(to('history', lines, '<a href="/history/">Our story</a>')), true, 'a page about something else that happens to have a phone number');
+  assert.equal(await says(to('contact', '<iframe title="Map" src="https://www.google.com/maps/embed?pb=1"></iframe>', '<a href="/contact/">Contact us</a>')), true, 'a map is not a way to get in touch');
+  assert.equal(await says(shop('<button aria-controls="ask">Ask us</button>', { extra: `<dialog id="ask">${form}</dialog>` })), false, 'a button that opens the form');
+  assert.equal(await says(shop('<button>Get started</button>', { extra: `<dialog>${form}</dialog>` })), false, 'whatever the button is called, when a form is what opens');
+  assert.equal(await says(to('contact', '<p>Ring 02 5550 0142, any day.</p>', '<a href="/contact/">Contact us</a>')), false, 'a phone number in plain words');
+  assert.equal(await says(shop('<button class="play">Play the tune</button><a href="/story/">Our story</a>')), true, 'a button that does something else');
+  const boxed = '<style>.b{display:inline-block;padding:1rem;background:#123}</style>';
+  assert.equal(await says(shop(`${boxed}<p><a href="/story/">New: we have moved</a></p><a class="b" href="/enquire/">Book a visit</a>`)), false, 'a line of news above the button');
+});
+test('the button in the header and the one in the opening go to the same place', async t => {
+  const page = (header, opening, more = {}) => {
+    const project = finished(t); fs.writeFileSync(path.join(project, 'palate.project.json'), JSON.stringify({ profile: { productKind: 'service' }, ...more }));
+    const html = fs.readFileSync(path.join(project, 'dist/index.html'), 'utf8').replace(/<p>Call <a[\s\S]*?<\/p>/, '').replace(/<main/, `<header>${header}</header><main`).replace('</head>', '<style>.button{display:inline-block;padding:1rem;background:#123}</style></head>');
+    fs.writeFileSync(path.join(project, 'dist/index.html'), html.replace('</main>', `${opening}<h2>More</h2></main>`)); return project;
+  };
+  const says = async (...of) => codes(await audit(page(...of))).includes('action_split');
+  const ring = '<a class="button" href="tel:0255500142">Ring 02 5550 0142</a>', write = '<a class="button button-ink" href="mailto:hello@harbourdrainco.example">Write to us</a>';
+  // The phone number is the first link in the code, but it doesn't look like something to press.
+  assert.equal(await says(ring, `<a href="tel:0255500142">02 5550 0142</a>${write}`), true, 'one asks for a call, the other for an email');
+  assert.equal(await says(ring, `${write}${ring}`), true, 'the main one comes second');
+  assert.equal(await says(ring, `${ring}${write}`), false, 'the same first, then another way');
+  assert.equal(await says('<a class="button" href="tel:02 5550 0142">Ring</a>', ring), false, 'one number written two ways');
+  assert.equal(await says(`${write}${ring}`, ring), false, 'the header offers both');
+  assert.equal(await says(ring, '<a class="button" href="tel:+61255500142">Ring us</a>'), false, 'one number, with and without the country');
+  assert.equal(await says('<a class="button" href="/">Ask us</a>', '<a class="button" href="/#ask">Ask us</a>'), false, 'one page, and a spot on it');
+  assert.equal(await says('<a href="/about/">About</a>', write), false, 'plain links in the header are a menu');
+  assert.equal(await says(ring, '<a href="/about/">About</a>'), false, 'no button in the opening to disagree');
+  // What counts is what is drawn: a filled or outlined box, whatever it's called and wherever the style is written.
+  const styled = async (css, call, mail) => { const project = page(`<a ${call}>Ring</a>`.replace('<a ', '<a href="tel:0255500142" '), `<div class="acts"><a href="tel:0255500142">02 5550 0142</a><a href="mailto:hello@harbourdrainco.example" ${mail}>Write</a></div>`); edit(project, 'dist/index.html', html => html.replace('</head>', `<style>${css}</style></head>`)); return codes(await audit(project)).includes('action_split'); };
+  assert.equal(await styled('.ring{background:#123;padding:1rem}.write{background:var(--ink);padding:1rem}:root{--ink:#000}', 'class="ring"', 'class="write"'), true, 'names we have never heard of');
+  assert.equal(await styled('header>a{border:2px solid #123;padding:1rem}.acts a[href^="mailto"]{background-color:#000;padding-inline:1rem}', '', ''), true, 'styled by where they sit');
+  assert.equal(await styled('.ring{background:#123;padding:1rem}.write{border-bottom:2px solid;padding:1rem 0}', 'class="ring"', 'class="write"'), false, 'an underline is not a box');
+  assert.equal(await styled('.ring{background:#123;padding:1rem}.write{background:#000;padding:1rem}.acts .write{background:none}', 'class="ring"', 'class="write"'), false, 'the stronger rule wins');
+  assert.equal(await styled('.ring{background:#123;padding:1rem}.write:hover{background:#000}.write{padding:1rem;background:var(--none)}:root{--none:transparent}', 'class="ring"', 'class="write"'), false, 'only filled under a mouse');
+  const line = 'background:linear-gradient(red,red) 0 100% / 0 3px no-repeat;padding:1rem';
+  assert.equal(await styled(`.ring{${line}}.write{background:#000;padding:1rem}`, 'class="ring"', 'class="write"'), false, 'an underline drawn as a thin background');
+  assert.equal(await styled(`.ring{${line} #123}.write{background:linear-gradient(red,blue);padding:1rem}`.replace('padding:1rem #123', 'padding:1rem;background-color:#123'), 'class="ring"', 'class="write"'), true, 'a colour under the line, and a gradient that fills');
+  assert.equal(await styled('*{border-width:0;border-style:solid}.p{padding:1rem}.b{border-width:1px}', 'class="p b"', 'class="p b"'), true, 'utility classes');
+  assert.equal(await styled('.button.plain{padding:0;background:none}', 'class="button"', 'class="button plain"'), false, 'called a button and drawn as plain words');
+  assert.equal(await styled('.ring{background:#123;padding:1rem}@media (min-width:60rem){.write{background:#000;padding:1rem}}', 'class="ring"', 'class="write"'), true, 'drawn only on a wide screen');
+  assert.equal(await says(ring, write, { release: { url: 'https://www.harbourdrainco.example/' } }), false, 'a site already live keeps what its owner chose');
+});
+test('the headline carries the fact that matters most', async t => {
+  const project = finished(t); fs.writeFileSync(path.join(project, 'package.json'), '{}'); fs.mkdirSync(path.join(project, '.palate/evidence'), { recursive: true });
+  const say = opening => { fs.writeFileSync(path.join(project, '.palate/evidence/facts.json'), JSON.stringify({ claims: [], noClaims: 'One page with no figures.', opening })); return factsCheck(project); };
+  const fact = { fact: 'They come seven days a week', source: 'client brief' };
+  assert.match(say(undefined).problems.join(), /which fact matters most/);
+  assert.equal(say({ ...fact, words: 'seven days a week' }).ok, true);
+  assert.match(say({ ...fact, words: 'open every weekend' }).problems.join(), /headline/);
+  edit(project, 'dist/index.html', html => html.replace('<h1>Blocked drains</h1>', `<h1>${[...'Flooded'].map(letter => `<span>${letter}</span>`).join('')} drains</h1>`));
+  assert.equal(say({ ...fact, words: 'Flooded drains' }).ok, true, 'a headline set letter by letter still says it');
+  edit(project, 'dist/index.html', html => html.replace('<p>Harbour Drain Co clears', `<p>${'Word '.repeat(60)}</p><p>Harbour Drain Co clears`));
+  assert.match(say({ ...fact, words: 'seven days a week' }).problems.join(), /headline/, 'said further down is not said in the opening');
+  fs.writeFileSync(path.join(project, 'palate.project.json'), JSON.stringify({ release: { url: 'https://www.harbourdrainco.example/' } }));
+  assert.equal(say(undefined).ok, true, 'a site already live is not held up over it');
+});
 test('"nothing to check" is refused on a site that states figures', async t => {
   const project = finished(t); fs.writeFileSync(path.join(project, 'package.json'), '{}'); fs.mkdirSync(path.join(project, '.palate/evidence'), { recursive: true });
   const claims = value => { fs.writeFileSync(path.join(project, '.palate/evidence/facts.json'), JSON.stringify(value)); return factsCheck(project); };
-  assert.equal(claims({ claims: [], noClaims: 'One page with no figures.' }).ok, true);
+  assert.equal(claims({ claims: [], noClaims: 'One page with no figures.', opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' } }).ok, true);
   edit(project, 'dist/index.html', html => html.replace('</main>', '<p>Trusted since 1998 by 400+ customers, from $180.</p></main>'));
   const result = claims({ claims: [], noClaims: 'Nothing to check.' }); assert.equal(result.ok, false); assert.match(result.problems.join(), /\$180/);
 });

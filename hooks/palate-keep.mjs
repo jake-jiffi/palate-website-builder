@@ -55,7 +55,7 @@ export const goesLive = (command) => goingLive(command, process.cwd()).length > 
 const real = (at) => { try { return fs.realpathSync(at); } catch { return path.resolve(at); } };
 const contains = (root, folder) => { const way = path.relative(real(root), real(folder)); return !way.startsWith("..") && !path.isAbsolute(way); };
 
-function main() {
+async function main() {
   let p; try { p = JSON.parse(fs.readFileSync(0, "utf8")); } catch { return; }
   const event = p.hook_event_name;
   if (!ships()) return;
@@ -67,10 +67,24 @@ function main() {
     const unclear = each.find((sites) => sites.length > 1);
     if (unclear) return deny(`There is more than one Palate site here (${siteNames(unclear)}), so nothing has been checked or put live. Ask which one is going live, then run it from that site's folder.`);
     const roots = [...new Set(each.flat().map((s) => s.root))];
+    const live = [], context = [];
     for (const root of roots) {
       const a = keep("publish", root, 180_000 / roots.length);
-      if (a && !a.ok) return deny(a.do || "This site couldn't be checked, so it hasn't been put live. Nothing changed online. Run the check again, and say what stopped it if it fails twice.");
+      if (a?.unchecked) {
+        // No answer isn't a fault. A private key is still looked for, because that can't be taken back.
+        try {
+          const { keysIn, keyWords } = await import("../scripts/live/audit/publish.mjs"), keys = keysIn(root).filter((k) => k.code === "secret_published");
+          if (keys.length) return deny(`This has to be fixed before the site goes live. Tell the owner, and never repeat the key:\n${keyWords(keys)}`);
+        } catch { /* said below: it wasn't checked */ }
+        live.push("I couldn't check this site before it went live, because the check gave no answer in time. Open it once it's up, and ask me to look it over.");
+        continue;
+      }
+      if (a && !a.ok) return deny(a.do || "Something on this site isn't finished. Run the check again to see what.");
+      if (a?.live) live.push(a.live);
+      if (a?.context) context.push(a.context);
     }
+    // Going ahead, with something nobody answered. The person hears it now, while it's easy to change.
+    if (live.length || context.length) print({ ...(live.length && { systemMessage: live.join("\n") }), ...(context.length && { hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context.join("\n\n") } }) });
   } else if (event === "Stop") {
     // From the folder above, a site is only checked when this turn changed it: the check also corrects
     // files, and work on something else is no reason to. Every site is still checked before it goes live.
@@ -84,4 +98,4 @@ function main() {
     if (Array.isArray(a.say) && a.say.length) print({ systemMessage: a.say.join("\n") });
   }
 }
-if (invokedDirectly(import.meta.url)) { try { main(); } catch { /* never wedge a session */ } process.exit(0); }
+if (invokedDirectly(import.meta.url)) { try { await main(); } catch { /* never wedge a session */ } process.exit(0); }

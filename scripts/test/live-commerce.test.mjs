@@ -1,4 +1,4 @@
-import { test, after } from 'node:test';
+import { test as nodeTest, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -15,14 +15,24 @@ import { Storefront, money } from '../../templates/shopify-overlay/src/lib/shopi
 
 const clientModule = process.env.PALATE_TEST_REDIS_MODULE || 'redis';
 const clientURL = clientModule.startsWith('/') ? pathToFileURL(clientModule).href : clientModule;
-const { createClient } = await import(clientURL);
 const redisURL = process.env.PALATE_TEST_REDIS_URL || 'redis://127.0.0.1:16379';
-const redis = createClient({ url: redisURL, socket: { reconnectStrategy: false } });
-redis.on('error', () => {}); await redis.connect();
+// Most of these tests are about what a shared session store does under contention, so they need
+// a real Redis. Without one they are skipped by name and the rest still run. Never a pass.
+let createClient, redis, noRedis = false;
+try {
+  ({ createClient } = await import(clientURL));
+  redis = createClient({ url: redisURL, socket: { reconnectStrategy: false } });
+  redis.on('error', () => {}); await redis.connect();
+} catch (error) {
+  noRedis = createClient ? `no Redis answered at ${redisURL}` : `the "${clientModule}" package is not installed`;
+  if (process.env.PALATE_TEST_REDIS_URL) throw error; // somebody asked for this Redis by name
+}
+const free = nodeTest;
+const test = (name, options, fn) => (typeof options === 'function' ? nodeTest(name, { skip: noRedis }, options) : nodeTest(name, { ...options, skip: noRedis || options.skip }, fn));
 const prefix = `palate-test:${randomUUID()}`;
 let routeModules;
 after(async () => { await routeModules?.store.redis.close(); });
-after(async () => { for await (const keys of redis.scanIterator({ MATCH: `${prefix}*`, COUNT: 100 })) if (keys.length) await redis.del(keys); await redis.close(); });
+after(async () => { if (!noRedis) for await (const keys of redis.scanIterator({ MATCH: `${prefix}*`, COUNT: 100 })) if (keys.length) await redis.del(keys); await redis?.close().catch(() => {}); });
 // The API routes are TypeScript bound to Astro's server env. Run the real handlers against Redis
 // with a stub for astro:env/server and the extensionless imports Astro's bundler resolves.
 // Older Node 22 releases lack in-thread hooks or type stripping; the route test is skipped there.
@@ -148,7 +158,7 @@ test('two independent worker processes cannot both claim one session; crashed in
   t.advance(); const independent = new SessionStore(redis, { namespace: t.store.prefix, now: () => 100101, leaseMs: 100 });
   assert.equal((await independent.claim(t.session.sid, f, { quantity: 1 })).code, 'unknown');
 });
-test('Storefront rejects transport, GraphQL and API drift and preserves exact zero variants', async () => {
+free('Storefront rejects transport, GraphQL and API drift and preserves exact zero variants', async () => {
   for (const response of [new Response('{}', { status: 429 }), Response.json({ errors: [{ message: 'no' }] }), Response.json({ data: {} }, { headers: { 'x-shopify-api-version': '2026-10' } })]) {
     const api = new Storefront({ domain: 'test.myshopify.com', token: 'fixture', fetcher: async () => response }); await assert.rejects(api.query('{shop{name}}'));
   }
@@ -187,7 +197,7 @@ test('uncertain discounts survive recovery; explicit empty selection escapes una
   const recover = await t.form('recover', q); const result = await t.service.execute(t.session.sid, recover.token, { recovery: 'selection', confirm: 'yes' });
   assert.equal(result.status, 200); const state = await t.store.read(t.session.sid); assert.equal(state.summary.totalQuantity, 0); assert.equal(state.generation, 1); assert.equal(state.discountCodes[0], 'SAVE10');
 });
-test('concurrent overlay installers have one owner; unknown/corrupt state stays unchanged', async () => {
+free('concurrent overlay installers have one owner; unknown/corrupt state stays unchanged', async () => {
   const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'palate-commerce-install-')));
   try {
     await fs.mkdir(path.join(directory, 'src/layouts'), { recursive: true });
@@ -216,7 +226,7 @@ test('a newer failed checkout fences an older otherwise valid checkout receipt',
   const newer = await t.form('checkout', cartQuote(cart)); assert.equal((await t.service.execute(t.session.sid, newer.token)).code, 'invalid-cart');
   assert.equal((await t.service.execute(t.session.sid, old.token)).code, 'confirmation-required');
 });
-test('cart line pagination is complete and every mutation emits balanced GraphQL selections', async () => {
+free('cart line pagination is complete and every mutation emits balanced GraphQL selections', async () => {
   let reads = 0; const seen = [];
   const api = new Storefront({ domain: 'test.myshopify.com', token: 'fixture', fetcher: async (_url, init) => {
     const { query, variables } = JSON.parse(init.body); let depth = 0;
@@ -251,7 +261,7 @@ test('a leaked form token cannot move another shopper’s session into this brow
   const layout = await fs.readFile(new URL('../../templates/shopify-overlay/src/layouts/CommerceLayout.astro', import.meta.url), 'utf8');
   assert.ok(!/['"]restore['"]/.test(layout), 'the layout must not offer to restore a session from a form token');
 });
-test('session bootstrap navigates once with a marker; a browser refusing cookies gets a notice, not a loop', async () => {
+free('session bootstrap navigates once with a marker; a browser refusing cookies gets a notice, not a loop', async () => {
   const read = file => fs.readFile(new URL(`../../templates/shopify-overlay/src/${file}`, import.meta.url), 'utf8');
   const layout = await read('layouts/CommerceLayout.astro'); const start = await read('components/commerce/SessionStart.astro');
   assert.ok(!/location\.reload\(/.test(layout), 'the layout must not reload after establishing a session');

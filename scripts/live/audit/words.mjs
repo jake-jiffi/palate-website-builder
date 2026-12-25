@@ -24,6 +24,7 @@ export const WORDS = {
   hidden_from_search: w('This site is telling Google to stay away.', HIDDEN, "I'll build it as the real site, so search engines are invited in.", true),
   local_address: w('Part of the site points at an address only this computer can open.', 'Visitors and Google would be sent somewhere that does not exist for them.', "I'll put the site's real address in and build it again.", true),
   address_unknown: w("The site doesn't know its own web address yet.", 'Google and shared links need the full address, and without it the site hides itself from search.', "I'll ask you for the address if I don't have it, put it in, and build again.", true),
+  script_calls_here: w('A script on the site asks this computer for something.', "On anyone else's computer there is nothing there to answer, so that part won't work.", "I'll point it at the real address and build again."),
   address_mismatch: w('A page says it belongs to a different web address.', 'Google would give the credit to that other address.', "I'll point every page at the site's own address and build again.", true),
   preview_index_review: w('This preview copy does not ask search engines to stay away.', 'An unfinished copy could turn up in search.', "I'll mark the preview as private to search engines.", true),
   index_exclusion_review: w('A page asks not to be listed in search.', "Nobody will find it by searching. That's right for a thank-you page and wrong for almost anything else.", "I'll let it be listed, or write down why it should stay hidden."),
@@ -68,6 +69,9 @@ export const WORDS = {
   language_missing: w("A page doesn't say what language it's in.", 'Screen readers can use the wrong voice for it.', "I'll add it."),
   h1_review: w('A page should have one main heading, and this one has none or several.', 'It tells people and search engines what the page is about.', "I'll set one main heading."),
   h1_empty_review: w("A page's main heading has no words in it.", 'Search engines and screen readers find nothing there.', "I'll give it words."),
+  name_differs: w('A button or link is called something other than the words it shows.', "People who steer by voice say the words they see, and nothing happens.", "I'll make its name match its words."),
+  action_not_first: w("The first thing to press at the top of the home page isn't the way to reach you.", 'Someone ready to get in touch has to go looking.', "I'll put that first, with the same words wherever it appears."),
+  action_split: w('The button at the top of the home page and the one in its opening ask for different things.', 'A visitor who is ready has to choose between them.', "I'll make the main one the same in both, and the other one plainer."),
   main_missing: w("A page doesn't mark where its main content starts.", "People using a screen reader can't skip the menu.", "I'll mark it."),
   main_empty_review: w("A page's main area has no words.", 'Search engines see an empty page.', "I'll put the content where it can be read."),
   placeholder_left: w('Some stand-in text is still on the site.', 'Visitors would see it.', "I'll replace it with the real words, or take it out."),
@@ -120,7 +124,7 @@ export const WORDS = {
   asset_not_in_export: w('A page asks for a picture or file that is missing.', 'Visitors see a gap, or something stops working.', "I'll put the file back or remove the reference."),
   mixed_content_review: w("A page loads something over a connection that isn't secure.", 'Browsers block it or warn visitors.', "I'll load it securely."),
   input_unlabelled: w('A form field has no label.', "People using a screen reader can't tell what to type.", "I'll label it."),
-  form_goes_nowhere: w('A form has nowhere to send what people type.', 'You would never get their message.', "I'll connect it, or ask you where enquiries should go."),
+  form_goes_nowhere: w('A form has nowhere to send what people type.', 'You would never get their message.', "I'll connect it, or ask you where enquiries should go. If it's a demonstration until that's agreed, that can be recorded."),
   frame_unnamed: w('Something embedded in a page has no name.', "People using a screen reader can't tell what it is.", "I'll name it."),
   duplicate_id: w('Two things on a page share one name behind the scenes.', 'Links and form labels can go to the wrong one.', "I'll give each its own."),
   not_found_missing: w('There is no "page not found" page.', "Someone with an old or mistyped link gets the host's blank error.", "I'll add one that leads back to the site."),
@@ -137,7 +141,8 @@ export const WORDS = {
   headers_missing: w('The site is missing some of the safety instructions browsers follow.', "They stop other sites from tricking your visitors or misusing your pages.", "I'll put them back."),
   policy_blocks_content: w("The site's safety settings would block something a page needs.", 'It works on this computer and breaks once the site is live.', "I'll host it with the site, or allow that one source."),
   draft_published: w('Private working files are in the finished site.', 'Anyone could open them.', "I'll take them out and build again.", true),
-  secret_published: w('A private key is in the finished site.', 'Anyone could copy it and use your account.', "I'll take it out. Then you should replace that key with whoever issued it, because it can't be trusted now.", true),
+  settings_published: w('A file that only ever holds private settings is in the finished site.', 'Anyone could open it and read what it holds.', "I'll take it out and build again. Anything in it that's a password or a key needs replacing."),
+  secret_published: w('A private key is in the finished site.', 'Anyone could use it.', "I'll take it out. Then replace it with the service that issued it, because it can't be trusted now.", true),
   tracking_without_consent: w('Visitor tracking starts before anyone has agreed to it.', 'That can break privacy rules, and visitors were not asked.', "I'll move it behind the yes or no question."),
   measurement_id_wrong: w("A visitor-counting ID isn't right, so nothing would be counted.", "You'd see no visits and not know why.", "I'll check the ID with you."),
 
@@ -161,3 +166,6 @@ export const WORDS = {
   exception_expired: w('An agreed exception has run out.', 'It was only meant to last until its date.', "I'll fix what it was excusing, or ask you whether it still stands.", true),
   exception_refused: w("A recorded exception covers something that can't be excused.", 'It would let the site go out hidden, unsafe or unchecked.', "I'll fix the cause.", true),
 };
+// A private key is the one thing the owner can't choose to publish. The others here aren't choices: there
+// was nothing to read, or the exception itself is wrong.
+for (const code of ['secret_published', 'no_build', 'no_pages', 'exception_invalid', 'exception_expired', 'exception_refused']) WORDS[code].locked = true;

@@ -9,6 +9,8 @@ import { execute } from '../live/cli.mjs';
 import { keep } from '../live/drift/keep.mjs';
 import { scanSource } from '../live/drift/source.mjs';
 import { finished, room, edit, read, write } from './lib/keep-site.mjs';
+// These builds are stand-ins, a few lines long. The site audit has tests of its own (older-audit).
+const inspect = async () => ({ stops: [], newer: [] });
 
 const run = (project, command, extra = {}) => execute({ command, project, ...extra }), editDone = project => run(project, 'keep', { event: 'edit' });
 const give = (project, value) => { const file = path.join(path.dirname(project), `v-${crypto.randomUUID()}.json`); fs.writeFileSync(file, JSON.stringify(value)); return file; };
@@ -45,14 +47,14 @@ test('a picture is not sized by the check, but Claude is handed the numbers', as
 test('publishing compares the words before and after, and puts back a fix that changed one', async t => {
   const project = await site(t); await run(project, 'keep', { event: 'start' }); style(project, '.near { color: #b7472e; }');
   // A page that prints its own stylesheet: the one way a change in CSS can reach the words.
-  const build = builder(p => /\.near \{ color: ([^;]*);/.exec(read(p, about))[1]), answer = await keep(project, 'publish', { build, look });
+  const build = builder(p => /\.near \{ color: ([^;]*);/.exec(read(p, about))[1]), answer = await keep(project, 'publish', { build, look, inspect });
   assert.match(read(project, about), /\.near \{ color: #b7472e; \}/, 'put back'); assert.equal(answer.ok, false); assert.match(answer.do, /changed words on a page, so it was put back/);
   assert.match(read(project, 'dist/about/index.html'), /<h1>#b7472e<\/h1>/, 'the built pages match the source'); await editDone(project); assert.match(read(project, about), /#b7472e/, 'and it is not tried again');
 });
 test('a fix that changes no words costs one more build, once, and a page that shows the time is not blamed on it', async t => {
   const project = await site(t); await run(project, 'keep', { event: 'start' }); style(project, '.near { color: #b7472e; }'); await editDone(project); let tick = 0; const build = builder(() => `Built at 12:0${tick++}`);
-  const answer = await keep(project, 'publish', { build, look }); assert.equal(answer.ok, true, answer.do); assert.equal(build.count, 2); assert.match(read(project, about), /\.near \{ color: var\(--color-brick\); \}/);
-  edit(project, about, 'Nell cuts', 'Nell always cuts'); await keep(project, 'publish', { build, look }); assert.equal(build.count, 3);
+  const answer = await keep(project, 'publish', { build, look, inspect }); assert.equal(answer.ok, true, answer.do); assert.equal(build.count, 2); assert.match(read(project, about), /\.near \{ color: var\(--color-brick\); \}/);
+  edit(project, about, 'Nell cuts', 'Nell always cuts'); await keep(project, 'publish', { build, look, inspect }); assert.equal(build.count, 3);
 });
 
 for (const [name, value] of [['a pale blue', 'rgba(0, 120, 255, .1)'], ['a pale blue', 'rgb(0 120 255 / 20%)'], ['a pale green', 'rgba(0, 160, 60, .15)'], ['a pale yellow', 'rgba(255, 220, 0, .2)'], ['a pale pink', 'rgba(255, 80, 160, .15)'], ['a pale purple', '#7a3cff33'], ['a stronger blue', 'rgba(0, 120, 255, .25)']]) test(`${name} box stays ${name.replace(/^a /, '')}: ${value}`, async t => {
@@ -74,8 +76,8 @@ test('a question is put once, and later edits are quiet', async t => {
 test('open questions are recorded by the site check, and hold publishing once', async t => {
   const project = await site(t); await run(project, 'keep', { event: 'start' }); style(project, HABIT); await editDone(project); const build = builder(); await build(project);
   const check = await run(project, 'system', { action: 'check' }); assert.equal(check.ok, true, JSON.stringify(check.failures)); assert.equal(check.asked.length, 4);
-  const first = await keep(project, 'publish', { build, look }); assert.equal(first.ok, false); assert.match(first.do, /blue/); assert.deepEqual(first.say, []);
-  const second = await keep(project, 'publish', { build, look }); assert.equal(second.ok, true, second.do); assert.equal(second.asked.length, 4);
+  const first = await keep(project, 'publish', { build, look, inspect }); assert.equal(first.ok, false); assert.match(first.do, /blue/); assert.deepEqual(first.say, []);
+  const second = await keep(project, 'publish', { build, look, inspect }); assert.equal(second.ok, true, second.do); assert.equal(second.asked.length, 4);
 });
 test('a question that was settled can be put again if it comes back', async t => {
   const project = await site(t); style(project, '.a { color: #3355aa; }'); await editDone(project); edit(project, about, 'color: #3355aa', 'color: var(--color-moss)'); await editDone(project); edit(project, about, 'color: var(--color-moss)', 'color: #3355aa'); assert.equal((await editDone(project)).left.length, 1);
@@ -86,7 +88,7 @@ test('a site still being built has nothing to ask: everything outside the system
 });
 test('a mistake that is nobody\'s wish is never waved through', async t => {
   const project = await site(t); await run(project, 'keep', { event: 'start' }); style(project, '.a { color: var(--color-blue); }'); const build = builder(); await editDone(project);
-  for (let i = 0; i < 3; i++) assert.equal((await keep(project, 'publish', { build, look })).ok, false);
+  for (let i = 0; i < 3; i++) assert.equal((await keep(project, 'publish', { build, look, inspect })).ok, false);
 });
 
 test('only styles that are for paper alone are left out', async t => {

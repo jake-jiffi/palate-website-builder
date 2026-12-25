@@ -11,20 +11,26 @@ import { keep } from './drift/keep.mjs';
 import { changeFact } from './drift/fact.mjs';
 import { seoCheck, factsCheck, tasteEvidence, probeRelease } from './gates.mjs';
 import { audit } from './audit/index.mjs';
+import { auditFinished, heldToIt } from './audit/publish.mjs';
+import { isFinished, recordOnline, unrecorded } from './drift/check.mjs';
+import { gaveUp, reasonGiven, wayPast, within } from './guard.mjs';
 import { palette } from './palette/index.mjs';
 import { motionCheck } from './motion/check.mjs';
+import { look } from './look.mjs';
+import { help } from './help.mjs';
 
 const runtimeRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 function options(args) {
   const parsed = { command: args.shift() || 'status' };
-  if (parsed.command === '--help') return { command: 'help' };
-  if (['checkpoint', 'media', 'system', 'seo', 'facts', 'motion'].includes(parsed.command)) parsed.action = args.shift();
+  if (['--help', 'help'].includes(parsed.command)) return { command: 'help', topic: args[0] };
+  if (args.includes('--help')) return { command: 'help', topic: parsed.command };
+  if (['checkpoint', 'media', 'system', 'seo', 'facts', 'motion', 'online'].includes(parsed.command)) parsed.action = args.shift();
   if (parsed.command === 'audit' && args[0] && !args[0].startsWith('--')) parsed.action = args.shift();
   while (args.length) {
     const flag = args.shift();
-    if (!['--project', '--input', '--expect', '--op', '--id', '--into', '--event', '--page', '--check', '--help'].includes(flag)) fail(`Unknown argument: ${flag}`);
+    if (!['--project', '--input', '--expect', '--op', '--id', '--into', '--event', '--page', '--anyway', '--check'].includes(flag)) fail(`Unknown argument: ${flag}`);
     const key = flag.slice(2);
-    if (['check', 'help'].includes(key)) parsed[key] = true;
+    if (key === 'check') parsed[key] = true;
     else { if (!args.length || args[0].startsWith('--')) fail(`Missing value for ${flag}`); parsed[key] = args.shift(); }
   }
   return parsed;
@@ -245,16 +251,30 @@ function runVerification(project, state, input) {
     checks.push({ scope: command.scope, kind: 'executed-command', result: result.status === 0 && !result.error ? 'passed' : 'failed', ...proof(project, { path: report }) });
   }
   for (const review of input.reviews || []) {
-    if (!review.scope || !['passed', 'failed'].includes(review.result)) fail('A supplied review needs scope and passed/failed result.');
+    const unjudged = typeof review.unjudged === 'string' && review.unjudged.trim();
+    // A grade that never started has no file to show. The reason goes on the record, and it isn't a pass.
+    if (review.scope === 'taste' && !review.path && unjudged) { checks.push({ scope: 'taste', kind: 'supplied-review', result: 'failed', unjudged }); continue; }
+    if (!review.scope || !['passed', 'failed'].includes(review.result)) fail(`A supplied review needs its scope, and a result of passed or failed.${review.scope === 'taste' ? ' If the grade never started, send only the scope and "unjudged":"<reason>".' : ''}`);
     if (PINNED[review.scope]) fail(`The ${review.scope} scope cannot be a supplied review; run ${PINNED[review.scope].join(' ')}.`);
     if (review.scope === 'browser') browserCases(project, review);
     const taste = review.scope === 'taste' ? tasteEvidence(project, review) : {};
-    checks.push({ scope: review.scope, kind: 'supplied-review', result: review.result, ...taste, ...proof(project, review) });
+    // Ran and couldn't judge is the same as never ran: nobody graded it.
+    checks.push({ scope: review.scope, kind: 'supplied-review', result: taste.unjudged ? 'failed' : review.result, ...taste, ...proof(project, review) });
   }
+  // What the search check would say to the owner is passed on, so nobody has to go and find it.
+  const seo = checks.find(check => check.scope === 'seo' && check.path); let tell = []; try { tell = JSON.parse(JSON.parse(fs.readFileSync(confined(project, seo.path), 'utf8')).stdout.trim().split('\n').at(-1)).tell || []; } catch { /* it said nothing that can be read */ }
   const source = fingerprint(project), build = buildFingerprint(project);
   const status = readStatus(project);
   const passed = before === source && build && status.validity.selectionCurrent && Object.keys(PINNED).every(scope => checks.some(check => check.scope === scope && check.kind === 'executed-command' && check.result === 'passed')) && required.every(scope => checks.some(check => check.scope === scope && check.result === 'passed')) && checks.every(check => check.result === 'passed');
-  return { id: crypto.randomUUID(), at: new Date().toISOString(), decisionId: state.selection.decisionId, scope: input.scope || 'full-site', required, checks, sourceFingerprint: source, buildFingerprint: build, result: passed ? 'passed' : 'failed', sourceChangedDuringChecks: before !== source };
+  // A failure always says why. Every check could pass and the whole still fail, because the record of the chosen direction was old.
+  const why = passed ? [] : [
+    before !== source && 'The site changed while it was being checked. Run it again.',
+    !build && 'There is no finished build. Run npm run build.',
+    !status.validity.selectionCurrent && 'The chosen direction has changed since it was last looked at. Open it again, refresh its record with `option`, then verify.',
+    ...required.filter(scope => !checks.some(check => check.scope === scope)).map(scope => `${scope} was not run.`),
+    ...checks.filter(check => check.result !== 'passed').map(check => (!check.unjudged ? `${check.scope} failed: see ${check.path}.` : `${check.scope} wasn't judged: ${check.unjudged}`)),
+  ].filter(Boolean);
+  return { id: crypto.randomUUID(), at: new Date().toISOString(), decisionId: state.selection.decisionId, scope: input.scope || 'full-site', required, checks, sourceFingerprint: source, buildFingerprint: build, result: passed ? 'passed' : 'failed', sourceChangedDuringChecks: before !== source, ...(why.length && { why }), ...(tell.length && { tell }) };
 }
 async function media(args, input) {
   if (args.action === 'detect') {
@@ -270,18 +290,30 @@ async function media(args, input) {
   if (args.action === 'record') return record(project, input, args.op);
   fail('Use media detect, status, consent, quote, generate, connector or record.');
 }
+/** Is it finished, and which page says what to do now? */
+function standing(project, state) {
+  const finished = isFinished(project, state), guess = unrecorded(project, state);
+  return { finished, next: !finished ? `Unfinished, however complete it looks. Carry on from "${state.stage}" in references/live-build.md.` : `Finished. Read references/site-system.md before changing anything, and references/release.md to publish.${guess ? ` It was made with an older Palate and nobody recorded it. Ask the person once whether it's already online, then record it: palate.mjs online yes, or online no. Treat it as finished until they answer.` : ''}` };
+}
+/** Nothing hangs. A check that runs out of time couldn't tell, which is neither a pass nor a fault. */
+const timed = (minutes, scope, work) => within(minutes * 60_000, work, () => ({ ok: null, scope, verdict: 'could not tell', gaveUp: true, next: `It took longer than ${minutes} minutes, so it wasn't checked. Tell the person, and look at the pages yourself.` }));
 export async function execute(args) {
   const input = args.input ? json(noSymlinks(path.resolve(args.input))) : {};
   if (args.command === 'media') return media(args, input);
   if (args.command === 'system') return system(args.action, resolveProject(args.project), input, args.page);
-  if (args.command === 'keep') return keep(resolveProject(args.project), args.event);
+  if (args.command === 'keep') return keep(resolveProject(args.project), args.event, { anyway: args.anyway });
   if (args.command === 'fact') return changeFact(resolveProject(args.project), input);
   if (args.command === 'seo') { if (args.action !== 'check') fail('Use seo check.'); return seoCheck(resolveProject(args.project)); }
-  if (args.command === 'audit') { if (args.action && !['preview', 'details'].includes(args.action)) fail('Use audit, audit details or audit preview.'); return audit(resolveProject(args.project), { preview: args.action === 'preview', details: args.action === 'details' }); }
+  if (args.command === 'audit') { if (args.action && !['preview', 'details'].includes(args.action)) fail('Use audit, audit details or audit preview.'); const at = resolveProject(args.project), details = args.action === 'details';
+    // From the plugin, a finished site is told what is new to it apart from what stops it. Its own copy only knows its own rules.
+    if (args.action !== 'preview' && !fs.existsSync(path.join(runtimeRoot, 'digest.json')) && !heldToIt(at) && isFinished(at, readState(at))) return auditFinished(at, { details });
+    return audit(at, { preview: args.action === 'preview', details: args.action === 'details' }); }
   if (args.command === 'facts') { if (args.action !== 'check') fail('Use facts check.'); return factsCheck(resolveProject(args.project)); }
-  if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return motionCheck(resolveProject(args.project), { page: args.page ?? null, tell: line => process.stderr.write(`${line}\n`) }); }
+  if (args.command === 'look') return timed(5, 'look', () => look(resolveProject(args.project), { page: args.page, tell: line => process.stderr.write(`${line}\n`) }));
+  if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return timed(15, 'motion', () => motionCheck(resolveProject(args.project), { page: args.page ?? null, tell: line => process.stderr.write(`${line}\n`) })); }
   if (args.command === 'palette') return palette(resolveProject(args.project), input);
-  if (args.command === 'status') return { ok: true, ...readStatus(resolveProject(args.project)) };
+  if (args.command === 'status') { const status = readStatus(resolveProject(args.project)); return { ok: true, ...standing(resolveProject(args.project), status.state), ...status }; }
+  if (args.command === 'online') { if (!['yes', 'no'].includes(args.action)) fail('Say online yes or no: is this site already live?'); const at = resolveProject(args.project), state = await recordOnline(at, args.action === 'yes'); return { ok: true, ...standing(at, state) }; }
   if (args.command === 'verify' && args.check) {
     const status = readStatus(resolveProject(args.project));
     if (!status.validity.verificationCurrent) fail('No current passing verification for the selected source and build.', 'NOT_VERIFIED');
@@ -328,10 +360,17 @@ export async function execute(args) {
       const verification = runVerification(project, state, input); state.verification.push(verification); state.stage = verification.result === 'passed' ? 'verified' : 'building'; details.verification = verification;
     } else if (args.command === 'release') {
       const status = readStatus(project);
-      if (!status.validity.verificationCurrent) fail('Release needs a current passing verification of the selected source and build. Run verify, then deploy that build.', 'NOT_VERIFIED');
-      const verification = [...state.verification].reverse().find(record => record.result === 'passed' && record.sourceFingerprint === status.validity.sourceFingerprint && record.buildFingerprint === status.validity.buildFingerprint);
-      state.release = { ...receipt, at: new Date().toISOString(), decisionId: state.selection.decisionId, verificationId: verification.id, sourceFingerprint: status.validity.sourceFingerprint, buildFingerprint: status.validity.buildFingerprint };
-      state.stage = receipt.production && !receipt.waitingFor ? 'released' : 'verified'; details.release = state.release;
+      const { ungraded } = status.validity.verificationCurrent ? {} : status.validity;
+      if (ungraded && input.ungraded !== true) fail(`The only thing missing is the taste grade: ${ungraded} To release without it, add "ungraded":true to the input, and tell the person it wasn't graded.`, 'NOT_GRADED');
+      const reason = reasonGiven(input.anyway), unverified = !status.validity.verificationCurrent && !ungraded;
+      if (unverified && !reason) fail(`Release needs a current passing verification of the selected source and build. Run verify, then deploy that build.\n\n${wayPast('add "anyway":"<their reason>" to the release input.')}`, 'NOT_VERIFIED');
+      const verification = ungraded ? state.verification.at(-1) : [...state.verification].reverse().find(record => record.result === 'passed' && record.sourceFingerprint === status.validity.sourceFingerprint && record.buildFingerprint === status.validity.buildFingerprint);
+      const { tell = [], ...record } = receipt;
+      state.release = { ...record, ...(ungraded && { ungraded }), ...(reason && { anyway: reason }), at: new Date().toISOString(), decisionId: state.selection?.decisionId ?? null, verificationId: verification?.id ?? null, sourceFingerprint: status.validity.sourceFingerprint, buildFingerprint: status.validity.buildFingerprint };
+      if (receipt.production && !receipt.waitingFor) state.stage = 'released'; else if (!ungraded && !unverified) state.stage = 'verified';
+      details.release = state.release;
+      // For the person, in these words.
+      details.tell = [...tell, ...(unverified ? [`This went out without its final checks, as you asked ("${reason}").`] : []), ...(ungraded ? [`This site wasn't graded for its design: ${ungraded}`] : [])];
     } else if (args.action === 'create') details.checkpoint = createCheckpoint(project, state);
     else if (args.action === 'restore') {
       if (!args.into) fail('checkpoint restore needs --into <empty directory>.');
@@ -349,65 +388,11 @@ export async function execute(args) {
 export async function main(argv = process.argv.slice(2)) {
   try {
     const args = options([...argv]);
-    if (args.help || args.command === 'help') { process.stdout.write(`Palate live design
-New empty project: node scripts/palate.mjs init --project /absolute/new-site --expect 0 --op init-1
-Project operations: node scripts/palate.mjs COMMAND --input /path/input.json --expect CURRENT_REVISION --op UNIQUE_ID
-Read state/revision: node scripts/palate.mjs status
-
-source input (facts are public, observed source details; keep unknowns explicit):
-{"productKind":"service","platform":"wordpress","facts":[],"identity":[],"assets":[],"routes":["/"],"journeys":["enquiry"],"integrations":[],"unresolved":[],"artefacts":[]}
-productKind: service, portfolio, editorial, saas-marketing, commerce, hybrid or unknown. Shopify uses platform "shopify" with observed evidence.
-
-option input (pending and failed work may be registered before a file exists):
-{"id":"a","label":"Coastal architecture","status":"ready","entry":"src/directions/a/index.astro","rationale":"Source-specific composition and interaction decisions","previewUrl":"http://127.0.0.1:4321/_palate/directions/a","referenceDecisions":[{"slug":"linear","observed":"Sticky product stage","uses":"Pinned hero that changes as the visitor scrolls"}]}
-Optional thumbnail/proofs: {"path":".palate/previews/a.png","sha256":"optional-verified-hash"}. Reference decisions describe actual inspected evidence, never invented calls.
-A ready option needs at least one reference decision whose slug this project actually read (checked against the hook record; where none can exist, "readsUnchecked":"<reason>"), or "ungrounded":"<reason>" when the library could not be reached. Both are labelled on the option.
-Ready registration records current source bytes after reopening the option. Refresh it after shared/full-site edits before verification. Isolated sibling directions do not stale each other.
-
-select input: {"optionId":"a"}
-Combine: {"optionId":"a","combine":["b"],"instructions":"Explicit chosen mechanisms"}. Recompose and reopen the chosen direction before verification.
-
-verify input (after npm run build; seo and facts read the built site, so they come after build):
-{"commands":[{"scope":"check","argv":["npm","run","check"]},{"scope":"build","argv":["npm","run","build"]},{"scope":"system","argv":["node","scripts/palate.mjs","system","check"]},{"scope":"seo","argv":["node","scripts/palate.mjs","seo","check"]},{"scope":"facts","argv":["node","scripts/palate.mjs","facts","check"]}],"reviews":[{"scope":"browser","path":".palate/evidence/browser.json","result":"passed"},{"scope":"taste","path":".palate/grade/local-grade.json","result":"passed"}]}
-check, build, system, seo, facts, browser and taste are always required. The five commands are only ever the ones above, and package.json must run astro check and astro build.
-Browser evidence is a JSON file with "cases": [{"name":"enquiry journey","result":"passed"}], one per journey walked.
-Facts evidence is .palate/evidence/facts.json: {"claims":[{"page":"/about/","quote":"verbatim from the page","source":"client URL or profile fact","verdict":"supported"}]}. Every claim must be supported by the client's own source; gate-facts disagreements are fixed or explained under "disagreements".
-Taste evidence is local-grade.json from grade-local.mjs: passed only when its ladder reads comparable or better with no flattery risk. A ladder that could not run is recorded with "unjudged":"<reason>".
-node scripts/palate.mjs system check    after build: every page against the site's own style guide (references/site-system.md)
-node scripts/palate.mjs system fix      corrects what has one right answer, lists the rest
-node scripts/palate.mjs system guide    what the site is made of: read it before adding a page, section or part
-node scripts/palate.mjs system compare    what the finished pages have, before adding one; --page /weddings/ holds a new page against them
-node scripts/palate.mjs system add --input FILE    {"name":"Red","colour":"#c8102e"} or {"name":"Poster","size":"8rem","once":"why"}
-node scripts/palate.mjs fact --input FILE          {"from":"02 5550 0100","to":"02 5550 0199"}: one fact, every place; no "to" only looks
-node scripts/palate.mjs keep --event start|edit|publish    a finished site: where it's up to, after an edit, before going live
-node scripts/palate.mjs seo check       gate-seo over dist: sitemap, robots, canonicals, structured data, llms.txt
-node scripts/palate.mjs audit           the whole finished site, in plain words; "audit details" lists every page and the name an exception needs. seo check runs it too
-node scripts/palate.mjs facts check     gate-facts over dist, plus the claims in .palate/evidence/facts.json
-node scripts/palate.mjs palette --input FILE   colours to choose from, as pages: {"brand":["#00B2A9"]} or "photo":"src/shop.jpg" or "word":"waratah" or "subject":[{"name":"hammer felt","hex":"#C81E3A"}] or nothing; plus "name", "line", "action", "items", "object" (a cut-out), "count", "seed"
-node scripts/palate.mjs motion check           measures the built site in a real browser: the signature moment, touch, less movement, hidden words, half-finished stops, slow phones, jumps. Where it can't tell, it says so (exit 2) and gives pictures to look at. --page /repairs/ checks one page while you work on it, and never counts as a pass for the site
-node scripts/palate.mjs verify --check is read-only and refuses stale source/build evidence.
-release input, after deploying the verified build: {"url":"https://example.com/","host":"vercel","production":true}
-node scripts/palate.mjs release --input FILE --expect REV --op ID   needs current verification; opens the live site and refuses one that hides from search or names another address. "production":false records a preview
-
-node scripts/palate.mjs checkpoint create --expect REV --op ID
-node scripts/palate.mjs checkpoint restore --id HASH --into /absolute/empty-target --expect REV --op ID
-Restore preserves the original project and records its receipt in the new target. The restored preview and build need fresh verification.
-node scripts/palate.mjs checkpoint discard-staging --into /absolute/owned-staging --expect REV --op ID
-Only staging whose recorded process identity is proven gone can be removed.
-
-Optional generated media (Higgsfield), see references/generated-media.md:
-node scripts/palate.mjs media detect            read-only; reports nothing to the person when unavailable
-node scripts/palate.mjs media consent --input FILE --op ID    {"decision":"cap-300"}: cap-300, cap-800, images-100 or declined
-node scripts/palate.mjs media quote --input FILE              free: which model a need routes to, and its price
-node scripts/palate.mjs media generate --input FILE --op ID
-  {"need":"still","args":["--prompt","...","--aspect_ratio","16:9"],"purpose":"Opening scene","direction":"a","dest":"src/directions/a/media/opening.png"}
-  Needs and their models: scripts/live/media-models.json. Later film legs add "chain":"<first leg op>".
-node scripts/palate.mjs media connector --input FILE --op ID   the same input for the Higgsfield connector: what to price, then ("quoted":N) the one call to make
-node scripts/palate.mjs media record --input FILE --op ID      {"credits":2,"url":"https://..."} for a connector job, or {"model":"...","credits":15,"purpose":"...","file":"src/..."}
-node scripts/palate.mjs media status
-`); return; }
+    if (args.command === 'help') { process.stdout.write(help(args.topic)); return; }
     const result = await execute(args); process.stdout.write(args.command === 'audit' ? `${result.output}\n` : `${JSON.stringify(result)}\n`);
     if (result.verification?.result === 'failed' || result.ok === false) process.exitCode = 1;
     else if (result.ok === null) process.exitCode = 2; // it couldn't tell, which isn't a pass
+    // Whatever it was waiting for is still going. Let the answer out first, then stop.
+    if (gaveUp) process.stdout.write('', () => process.exit());
   } catch (error) { process.stderr.write(`${JSON.stringify({ ok: false, code: error.code || 'ERROR', message: error.message })}\n`); process.exitCode = 1; }
 }

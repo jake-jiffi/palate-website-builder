@@ -2,7 +2,7 @@
   {
     "id": "case-01",
     "brief": "Use this existing website and its assets to make a beautiful website. Show me three working design options first.",
-    "source": { "url": "https://example.test/", "html": "<meta name='generator' content='WordPress 6.8'><nav><a href='/services/'>Services</a><a href='/projects/'>Projects</a><a href='/contact/'>Contact</a></nav><h1>Bay Aluminium</h1><p>Windows, doors and screens. Visit our Ballina showroom.</p><a href='tel:0266866667'>02 6686 6667</a><form action='/wp-admin/admin-ajax.php'><input name='name'><input name='email'><textarea name='project'></textarea><input type='file' name='plans'><button>Request a quote</button></form>", "assets": ["logo.svg", "sliding-door.jpg", "showroom.jpg"] }
+    "source": { "url": "https://example.test/", "html": "<meta name='generator' content='WordPress 6.8'><nav><a href='/services/'>Services</a><a href='/projects/'>Projects</a><a href='/contact/'>Contact</a></nav><h1>Bay Aluminium</h1><p>Windows, doors and screens. Visit our Wattlebrook showroom.</p><a href='tel:0255500142'>02 5550 0142</a><form action='/wp-admin/admin-ajax.php'><input name='name'><input name='email'><textarea name='project'></textarea><input type='file' name='plans'><button>Request a quote</button></form>", "assets": ["logo.svg", "sliding-door.jpg", "showroom.jpg"] }
   },
   {
     "id": "case-02",

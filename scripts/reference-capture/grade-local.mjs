@@ -56,7 +56,6 @@
  * has a long history of silent skips reporting clean results while measuring nothing.
  */
 import { readLookups, writeVector } from '../../hooks/palate-lookups.mjs';
-import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, statSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { createRequire } from 'node:module';
@@ -121,13 +120,13 @@ const die = (msg, remedy) => {
  * Measured over seven sites against fresh certified grades. Sorted by the appearance head's
  * percentile, the error is not noise, it is a step:
  *
- *   taste p22  hightownpharmacy   certified 41   local 58   +17
- *   taste p43  properly.sg        certified 36   local 62   +26
+ *   taste p22  a pharmacy         certified 41   local 58   +17
+ *   taste p43  a property agency  certified 36   local 62   +26
  *   ------------------------------------------------- p50 -------
- *   taste p57  linear.app         certified 60   local 56    -4
+ *   taste p57  a software site    certified 60   local 56    -4
  *   taste p73  palatemcp.com      certified 83   local 75    -8
- *   taste p92  nocturne-label     certified 90   local 95    +5
- *   taste p94  jiffi.co           certified 73   local 67    -6
+ *   taste p92  our own demo       certified 90   local 95    +5
+ *   taste p94  an agency site     certified 73   local 67    -6
  *   taste p99  web-design-mcp     certified 87   local 91    +4
  *
  * Above the corpus median the gap is never worse than 8. Below it, both sites were flattered,
@@ -141,7 +140,7 @@ const die = (msg, remedy) => {
  * The head already knew.
  *
  * WHY THE ARITHMETIC IS NOT SIMPLY CHANGED INSTEAD. The prior lifts above p85 and pulls below
- * p10. hightownpharmacy at p22 and properly.sg at p43 sit in the dead zone: correctly ranked in
+ * p10. The pharmacy at p22 and the property agency at p43 sit in the dead zone: correctly ranked in
  * the bottom half and forbidden from being corrected. Widening the pull threshold would move
  * exactly these two numbers and prove nothing, so the asymmetry is REPORTED rather than tuned.
  *
@@ -193,7 +192,7 @@ async function settleAtTop(page) {
 /**
  * Wait until the first screen STOPS CHANGING, then say whether it did.
  *
- * A fixed delay is not a settle. linear.app was captured with its headline still blurred
+ * A fixed delay is not a settle. One site was captured with its headline still blurred
  * mid-entrance, its subhead a ghost and its cards as empty outlines, because 1400ms is not long
  * enough for a reveal animation. Nothing downstream could catch it: the aspect was right and the
  * pixels were varied, so every gate in taste-local.mjs passed a frame of an animation and the
@@ -322,6 +321,9 @@ async function phaseRequest() {
   }
 
   mkdirSync(OUT_DIR, { recursive: true });
+  let chromium;
+  try { ({ chromium } = await import('playwright')); }
+  catch { die('Playwright is not installed, so nothing can open the page to grade it.', 'Run scripts/reference-capture/setup.sh, then grade again.'); }
   const axeSource = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 
   const browser = await chromium.launch({ headless: true, channel: 'chromium', args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'] });

@@ -5,6 +5,10 @@ import path from 'node:path';
 import { readSite, samePage } from './site.mjs';
 import { check } from './checks.mjs';
 import { WORDS } from './words.mjs';
+import { tryForms } from './forms.mjs';
+import { enquiries } from './enquiries.mjs';
+import { privateIn } from './secrets.mjs';
+import { couldnt } from '../guard.mjs';
 
 const YEAR = 366 * 86400000;
 export const EXCEPTIONS = '.palate/audit-exceptions.json';
@@ -20,7 +24,7 @@ function excuse(project, found, now) {
     const end = /^\d{4}-\d{2}-\d{2}$/.test(item?.expires || '') ? Date.parse(`${item.expires}T23:59:59Z`) : NaN;
     if (!words || (page !== null && !/^\/\S*$/.test(page || '')) || typeof item.reason !== 'string' || item.reason.trim().split(/\s+/).length < 3 || Number.isNaN(end) || end > now + YEAR) extra.push({ code: 'exception_invalid', page: where, detail: words?.wrong || String(item?.check || 'no finding named') });
     else if (words.each && !String(item.about || '').trim()) extra.push({ code: 'exception_invalid', page: where, detail: `it has to say which one it covers, in "about": ${words.wrong}` });
-    else if (words.never) extra.push({ code: 'exception_refused', page: where, detail: words.wrong });
+    else if (words.locked) extra.push({ code: 'exception_refused', page: where, detail: words.wrong });
     else if (end < now) extra.push({ code: 'exception_expired', page: where, detail: `${words.wrong} The reason was: ${item.reason.trim()} It ran out on ${item.expires}.` });
     else good.push({ ...item, page });
   }
@@ -30,21 +34,28 @@ function excuse(project, found, now) {
   return { left: [...found.filter(finding => !covers(finding)), ...extra], excused };
 }
 
-export async function audit(project, { preview = false, now = Date.now(), details = false } = {}) {
-  let result;
+export async function audit(project, { preview = false, now = Date.now(), details = false, browse = true } = {}) {
+  let result, tell = [], reach = 'not proven';
   try {
     const site = await readSite(project);
     result = site.missing ? { found: [{ code: site.missing, page: null, detail: '' }], notes: [], pages: 0 } : check(site, { preview });
+    if (!site.missing) {
+      const forms = await tryForms(site, { browse }), reached = enquiries(site, forms), secrets = privateIn(site.root).filter(item => item.level === 'unsure');
+      result.found.push(...forms.dead.map(([page, detail]) => ({ code: 'form_goes_nowhere', page: page.address, detail })));
+      // What the owner should hear and nothing should stop for. Each is a whole sentence they can act on.
+      tell = [...(reached.answer === 'no' && !forms.dead.length ? [reached.say] : []), ...forms.unproven.map(([page, why]) => couldnt(`that the form on ${page.address === '/' ? 'the home page' : page.address} reaches you, because ${why}`, 'Send one yourself once the site is live, and see it arrive.')), ...secrets.map(item => item.say)];
+      reach = reached.answer; result.notes = [...result.notes, ...tell.map(line => `Tell the person: ${line}`)];
+    }
   } catch (error) {
     // A crash is a check that didn't run. It never reads as a pass.
     result = { found: [{ code: 'check_stopped', page: null, detail: error.message }], notes: [], pages: 0 };
   }
   const { left, excused } = excuse(project, result.found, now);
   const ok = left.length === 0 && result.pages > 0;
-  return { ok, scope: 'audit', origin: result.origin, pages: result.pages, findings: left, excused, notes: result.notes, output: say({ ...result, left, excused, ok, preview, details }) };
+  return { ok, scope: 'audit', origin: result.origin, pages: result.pages, findings: left, excused, notes: result.notes, tell, enquiries: reach, output: say({ ...result, left, excused, ok, preview, details }) };
 }
 
-function say({ left, excused, notes, pages, ok, preview, details }) {
+export function say({ left, excused, notes, pages, ok, preview, details }) {
   const lines = [], counted = `${pages} page${pages === 1 ? '' : 's'}`, groups = new Map();
   for (const finding of left) groups.set(finding.code, [...(groups.get(finding.code) || []), finding]);
   const order = [...groups].sort(([a], [b]) => Number(Boolean(WORDS[b]?.never)) - Number(Boolean(WORDS[a]?.never)));

@@ -3,7 +3,7 @@
  *
  * The board judge asks whether a drawing is as good as the reference it was drawn from, and it
  * answers before the canvas is published. Nothing then asked the same question about the thing
- * the client actually receives. On the eastcoast v3 build the home page was lifted from the
+ * the client actually receives. On the September v3 build the home page was lifted from the
  * picked board with six "safe" edits that between them inverted the pick, and eighteen inner
  * pages were kit assembly nobody held against anything: every mechanical gate passed, because
  * every mechanical gate measures whether a page rendered.
@@ -77,7 +77,7 @@ function project({ picks = true, looks = null, built = ['/', '/security-windows'
   for (const route of built) {
     const sub = route === '/' ? 'dist/client' : join('dist/client', route.replace(/^\//, ''));
     mkdirSync(join(dir, sub), { recursive: true });
-    writeFileSync(join(dir, sub, 'index.html'), page(route === '/' ? 'Eastcoast Aluminium' : route));
+    writeFileSync(join(dir, sub, 'index.html'), page(route === '/' ? 'Kestrel Lane Joinery' : route));
   }
   const shots = join(dir, '.palate', 'explore', 'shots', 'b3');
   mkdirSync(shots, { recursive: true });
@@ -302,7 +302,7 @@ test('a page rebuilt after the comparisons were stated is refused as stale', (t)
   const req = request(dir);
   // The build ran again between the request and the answers: the verdicts describe pixels that
   // are no longer on disk, and applying them would bless a page nobody judged.
-  writeFileSync(join(dir, 'dist/client/index.html'), page('Eastcoast Aluminium, rebuilt'));
+  writeFileSync(join(dir, 'dist/client/index.html'), page('Kestrel Lane Joinery, rebuilt'));
   const r = judge(dir, answers(req));
   assert.notEqual(r.code, 0, 'a rebuilt page cannot be blessed by a verdict about the old one');
   assert.match(r.err, /rebuilt|stale/);

@@ -86,7 +86,10 @@ function writePng(name, width, height, colour) {
 
 // ------------------------------------------------------------------- the gates ----
 
-test('a flat fill is REFUSED, not scored as top-decile taste', async () => {
+// The model library is an optional install. Without it these are skipped by name, never passed.
+const noModel = await import('@huggingface/transformers').then(() => false, () => '@huggingface/transformers is not installed (scripts/reference-capture/setup.sh)');
+
+test('a flat fill is REFUSED, not scored as top-decile taste', { skip: noModel }, async () => {
   // 33 of 2,194 library heroes are mathematically single-colour because they never rendered,
   // and this head scores them at a MEDIAN percentile of 86.7. An ungated head reports a blank
   // capture as excellent design.
@@ -97,7 +100,7 @@ test('a flat fill is REFUSED, not scored as top-decile taste', async () => {
   assert.equal(r.embedding, undefined);
 });
 
-test('a full-page composite is refused as the wrong viewport', async () => {
+test('a full-page composite is refused as the wrong viewport', { skip: noModel }, async () => {
   // The processor squashes to 384x384 without preserving aspect, so a tall composite becomes
   // something the head was never trained on, and it still returns a confident number.
   const r = await embedHero(writePng('tall.png', 1440, 9000, [10, 20, 30]));
@@ -108,20 +111,20 @@ test('a full-page composite is refused as the wrong viewport', async () => {
   assert.match(r.detail, /1440x900|fullPage/);
 });
 
-test('a mobile still is refused as the wrong viewport, not as "too small"', async () => {
+test('a mobile still is refused as the wrong viewport, not as "too small"', { skip: noModel }, async () => {
   // Diagnosing a 390x844 still as "too small" would send someone hunting for a resolution
   // problem when the real fault is that they handed over the phone capture.
   const r = await embedHero(writePng('mobile.png', 390, 844, [10, 20, 30]));
   assert.equal(r.reason, 'not-a-desktop-viewport-still');
 });
 
-test('a too-small desktop-shaped still is refused on size', async () => {
+test('a too-small desktop-shaped still is refused on size', { skip: noModel }, async () => {
   const r = await embedHero(writePng('small.png', 320, 200, [10, 20, 30]));
   assert.equal(r.applicable, false);
   assert.equal(r.reason, 'image-too-small');
 });
 
-test('an unreadable file is refused rather than throwing', async () => {
+test('an unreadable file is refused rather than throwing', { skip: noModel }, async () => {
   const p = join(TMP, 'not-an-image.png');
   writeFileSync(p, 'this is not a png');
   const r = await embedHero(p);
@@ -129,13 +132,13 @@ test('an unreadable file is refused rather than throwing', async () => {
   assert.equal(r.reason, 'unreadable-image');
 });
 
-test('a missing file is refused rather than throwing', async () => {
+test('a missing file is refused rather than throwing', { skip: noModel }, async () => {
   const r = await embedHero(join(TMP, 'does-not-exist.png'));
   assert.equal(r.applicable, false);
   assert.equal(r.reason, 'unreadable-image');
 });
 
-test('every refusal carries a reason and never a score', async () => {
+test('every refusal carries a reason and never a score', { skip: noModel }, async () => {
   for (const p of [
     writePng('r1.png', 1440, 900, [128, 128, 128]),
     writePng('r2.png', 1440, 9000, [1, 2, 3]),
@@ -173,7 +176,7 @@ test('alpha is ignored, not composited', () => {
   assert.ok(s.maxStdev < REFUSE_MAX_STDEV, 'so it must still be refused');
 });
 
-test("reproduces sharp's per-channel stdev on real library heroes", { skip: !haveLibrary && 'library clone not present' }, async () => {
+test("reproduces sharp's per-channel stdev on real library heroes", { skip: noModel || (!haveLibrary && 'library clone not present') }, async () => {
   // Ground truth: sharp().stats() inside the grader worker, on these exact files. Asserted
   // through the public result rather than the internal helper, so this covers the path that
   // actually runs.
@@ -192,7 +195,7 @@ test("reproduces sharp's per-channel stdev on real library heroes", { skip: !hav
   }
 });
 
-test('a real library hero embeds to a unit-length 768-vector', { skip: !haveLibrary && 'library clone not present' }, async () => {
+test('a real library hero embeds to a unit-length 768-vector', { skip: noModel || (!haveLibrary && 'library clone not present') }, async () => {
   const r = await embedHero(hero('linear'));
   assert.equal(r.applicable, true, r.detail);
   assert.equal(r.embedding.length, 768);
@@ -215,7 +218,7 @@ test('a real library hero embeds to a unit-length 768-vector', { skip: !haveLibr
  * module scope, so asserting first-run behaviour in-process would depend on
  * whichever test happened to touch it first.
  */
-test('an unauthorised first run refuses and downloads nothing', async () => {
+test('an unauthorised first run refuses and downloads nothing', { skip: noModel }, async () => {
   const { execFileSync } = await import('node:child_process');
   const { mkdtempSync, readdirSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');

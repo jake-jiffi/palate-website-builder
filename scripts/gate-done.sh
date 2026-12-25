@@ -624,7 +624,7 @@ fi
 #
 # The board judge asks whether a DRAWING is as good as the reference it was drawn from, before
 # the canvas is published. Nothing then asked the same question about the built site. On the
-# eastcoast v3 build the home page was lifted from the picked board with six safe-looking edits
+# September v3 build the home page was lifted from the picked board with six safe-looking edits
 # that between them inverted the pick, and eighteen inner pages were kit assembly nobody held
 # against anything, with every mechanical gate passing: they all measure whether a page
 # RENDERED, and none of them can see bland.
@@ -654,7 +654,7 @@ fi
 # THE LOCAL GRADE'S OWN LADDER: did the agent's free self-check already say this build reads
 # worse than its exemplar?
 #
-# On the eastcoast v3 build `grade-local.mjs` had already judged the built home `somewhat_worse`
+# On the September v3 build `grade-local.mjs` had already judged the built home `somewhat_worse`
 # than both exemplars, at the 12.9th taste percentile, with `flattery.risk: true` - the
 # instrument that exists to say "the honest number is likely lower than this" was already
 # tripped. Nothing read the file. It is a done-gate check because A.12 in SKILL.md runs the full

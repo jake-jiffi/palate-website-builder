@@ -67,7 +67,7 @@ const SIGNATURE_FLOOR = 0.6;
 /**
  * FRAMING, WHICH IS THE THING A SIMILARITY SCORE CANNOT SEE.
  *
- * The eastcoast v3 home shipped with its hero photograph inset where the picked board bled it
+ * The September v3 home shipped with its hero photograph inset where the picked board bled it
  * edge to edge, and the h1 demoted from 64px over the photograph to a 28px kicker above it.
  * Every check above passed: same faces, same accent, same scale, the section present and
  * structurally the same. The appearance head read 0.928 against a 0.85 floor, because it

@@ -56,7 +56,7 @@ const FAULTS = [
   ['the site was built for another address', 'address_mismatch', '/about/', () => {}, { SITE_URL: 'https://harbour-drain-co.netlify.example' }],
   ['a page is hidden and nobody said why', 'index_exclusion_review', '/services/blocked-drains/', () => swap('src/pages/services/blocked-drains.astro', '<Page ', '<Page noindex '), {}],
   ['a folder is closed to crawlers', 'crawler_exclusion_review', '/services/', () => swap('dist/robots.txt', 'Allow: /', 'Allow: /\nDisallow: /services/'), false],
-  ['a script still calls this computer', 'local_address', null, () => write('dist/_astro/enquiry.js', "fetch('http://localhost:3000/api')"), false],
+  ['a script still calls this computer', 'script_calls_here', null, () => write('dist/_astro/enquiry.js', "fetch('http://localhost:3000/api')"), false],
   ['a page tells Google to show no words', 'snippet_restricted', '/about/', () => swap('dist/about/index.html', '<head>', '<head><meta name="robots" content="max-snippet:0">'), false],
   ['a page tells Google to ignore its links', 'nofollow_review', '/about/', () => swap('dist/about/index.html', '<head>', '<head><meta name="robots" content="nofollow">'), false],
 
@@ -142,6 +142,9 @@ const FAULTS = [
   ['a link to a missing part of a page', 'anchor_missing', '/about/', () => about('<p><a href="/services/#prices">Prices</a></p>'), {}],
   ['a button with only a picture in it', 'link_unnamed', '/about/', () => about('<button><svg viewBox="0 0 1 1"><path d="M0 0h1v1z" /></svg></button>'), {}],
   ['a broken email link', 'contact_link_broken', '/about/', () => about('<p><a href="mailto:hello">Email</a></p>'), {}],
+  ['a button called something it does not say', 'name_differs', '/about/', () => about('<a href="/contact/" aria-label="Contact us">Book a visit</a>'), {}],
+  ['the way to get in touch comes second', 'action_not_first', '/', () => swap('src/pages/index.astro', '<a class="button" href="/contact/">', '<a class="button" href="/about/">About us</a> <a class="button" href="/contact/">'), {}],
+  ['the header and the opening ask for different things', 'action_split', '/', () => swap('src/components/Page.astro', '</nav></header>', "</nav><a class=\"button\" href={`tel:${phone.replaceAll(' ', '')}`}>Call us</a></header>"), {}],
   ['a field with no label', 'input_unlabelled', '/contact/', () => swap('src/pages/contact.astro', '<label for="name">Your name</label>', ''), {}],
   ['a form that sends nothing anywhere', 'form_goes_nowhere', '/contact/', () => swap('src/pages/contact.astro', ' action="/api/enquiry"', ''), {}],
   ['two things with one name', 'duplicate_id', '/contact/', () => swap('src/pages/contact.astro', 'id="phone"', 'id="name"'), {}],
@@ -165,8 +168,8 @@ const FAULTS = [
   ['a form that posts to a blocked address', 'policy_blocks_content', '/contact/', () => swap('src/pages/contact.astro', '/api/enquiry', 'https://forms.example/f/123'), {}],
   ['a script from a stranger', 'policy_blocks_content', '/about/', () => about('<script is:inline src="https://cdn.example/slider.js"></script>'), {}],
   ['design options in the finished site', 'draft_published', null, () => write('public/directions/a/index.html', read('dist/about/index.html')), {}],
-  ['a settings file in the finished site', 'draft_published', null, () => write('public/.env', 'X=1'), {}],
-  ['a private key in a script', 'secret_published', null, () => about(`<script is:inline>const key = 'sk_live_${'0'.repeat(24)}';</script>`), {}],
+  ['a settings file in the finished site', 'settings_published', null, () => write('public/.env', 'X=1'), {}],
+  ['a private key in a script', 'secret_published', null, () => about(`<script is:inline>const key = 'sk_live_${'q7Zt4KxW9bRn2MhV6cYp8LdJ'}';</script>`), {}],
   ['tracking that asks nobody', 'tracking_without_consent', '/', () => swap('src/layouts/BaseLayout.astro', '<slot name="head" />', '<script is:inline async src="https://www.googletagmanager.com/gtag/js?id=G-TEST0000"></script>'), {}],
   ['a visitor-counting ID with a typo', 'measurement_id_wrong', null, () => swap('src/site.ts', "ga4Id: ''", "ga4Id: 'UA-12345'"), {}],
   ['a picture over a connection that is not secure', 'mixed_content_review', '/about/', () => about('<img src="http://pictures.example/van.jpg" alt="Van" width="800" height="500" />'), {}],
@@ -198,7 +201,7 @@ const FAULTS = [
   ['an exception with no reason', 'exception_invalid', '/thanks/', () => swap('.palate/audit-exceptions.json', 'Shown only after the form is sent.', 'ok'), false],
   ['an exception that never ends', 'exception_invalid', '/thanks/', () => swap('.palate/audit-exceptions.json', later(300), '2099-01-01'), false],
   ['an exception list that cannot be read', 'exception_invalid', null, () => write('.palate/audit-exceptions.json', '{'), false],
-  ['an exception for hiding the whole site', 'exception_refused', null, () => { write('dist/robots.txt', 'User-agent: *\nDisallow: /\n'); write('.palate/audit-exceptions.json', JSON.stringify({ exceptions: [{ check: 'hidden_from_search', page: 'site', reason: 'The client asked for it.', expires: later(30) }] })); }, false],
+  ['an exception for a private key', 'exception_refused', null, () => { write('.palate/audit-exceptions.json', JSON.stringify({ exceptions: [{ check: 'secret_published', page: 'site', reason: 'The client asked for it.', expires: later(30) }] })); }, false],
 
   // Rarer ways to break the same things.
   ['no home page', 'home_missing', null, () => fs.rmSync(at(HOME)), false],

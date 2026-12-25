@@ -120,8 +120,12 @@ export function readStatus(project) {
   const selectionCurrent = Boolean(selected?.current && (!state.selection.combine?.length || selected.fingerprint !== state.selection.fingerprint));
   const currentSource = fingerprint(project);
   const currentBuild = buildFingerprint(project);
-  const currentVerification = [...state.verification].reverse().find(record => record.result === 'passed' && record.sourceFingerprint === currentSource && record.buildFingerprint === currentBuild && currentBuild && record.decisionId === state.selection?.decisionId && record.checks.every(evidenceCurrent) && record.required.every(scope => record.checks.some(check => check.scope === scope && check.result === 'passed')));
-  return { state, validity: { directions, selectionCurrent, verificationCurrent: Boolean(selectionCurrent && currentVerification), sourceFingerprint: currentSource, buildFingerprint: currentBuild } };
+  const ofThisBuild = record => record.sourceFingerprint === currentSource && record.buildFingerprint === currentBuild && currentBuild && record.decisionId === state.selection?.decisionId;
+  const currentVerification = [...state.verification].reverse().find(record => record.result === 'passed' && ofThisBuild(record) && record.checks.every(evidenceCurrent) && record.required.every(scope => record.checks.some(check => check.scope === scope && check.result === 'passed')));
+  // Everything passed except a taste grade that never started, and the record says why it didn't.
+  const last = state.verification.at(-1), taste = last?.checks.find(check => check.scope === 'taste' && check.result === 'failed' && check.unjudged), others = last?.checks.filter(check => check !== taste) || [];
+  const onlyUngraded = taste && selectionCurrent && !last.sourceChangedDuringChecks && ofThisBuild(last) && others.every(check => check.result === 'passed' && evidenceCurrent(check)) && last.required.every(scope => scope === 'taste' || others.some(check => check.scope === scope));
+  return { state, validity: { directions, selectionCurrent, verificationCurrent: Boolean(selectionCurrent && currentVerification), ...(onlyUngraded && { ungraded: taste.unjudged }), sourceFingerprint: currentSource, buildFingerprint: currentBuild } };
 }
 export function processIdentity(pid = process.pid) {
   try { const start = execFileSync('ps', ['-p', String(pid), '-o', 'lstart='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); return start || null; }

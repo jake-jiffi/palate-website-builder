@@ -38,7 +38,7 @@ async function verifiable(t) {
   const astro = write(project, 'node_modules/.bin/astro', '#!/bin/sh\ncase "$1" in check) exit 0;; build) rm -rf dist && cp -R .stub-dist dist;; *) exit 1;; esac\n');
   fs.chmodSync(astro, 0o755); fs.cpSync(liveDist, path.join(project, '.stub-dist'), { recursive: true });
   write(project, '.palate/evidence/browser.json', { cases: [{ name: 'enquiry journey', result: 'passed' }] });
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
   write(project, '.palate/grade/local-grade.json', { ladder: { applicable: true, rung: 'comparable' }, flattery: { risk: false } });
   write(project, 'src/styles/system.css', 'h1{font-size:var(--h1)}h2{font-size:var(--h2)}h3{font-size:var(--h3)}h4{font-size:var(--h4)}h5{font-size:var(--h5)}h6{font-size:var(--h6)}.padding-global{}.container-large{}.padding-section-large{}.heading-style-h1{}.heading-style-h2{}.heading-style-h3{}.heading-style-h4{}.heading-style-h5{}.heading-style-h6{}.text-size-regular{}'); await ready(project);
   return fixture;
@@ -238,6 +238,13 @@ test('compatibility policy refuses new creation without touching the target, whi
   const status = await child([path.join(packageRoot, 'scripts/palate.mjs'), 'status', '--project', project]); assert.equal(status.code, 0, status.stderr);
   const pinnedInit = await child([path.join(project, 'scripts/palate.mjs'), 'init', '--project', target, '--expect', '0', '--op', 'pinned']); assert.equal(pinnedInit.code, 1); assert.match(pinnedInit.stderr, /INSTALLED_PACKAGE_REQUIRED/);
   const help = await child([cli, '--help']); assert.equal(help.code, 0); assert.match(help.stdout, /"productKind":"service"/);
+  // Asked about one command, it prints that command's part and nothing else. Every command has one.
+  for (const name of ['init', 'status', 'source', 'option', 'select', 'verify', 'release', 'checkpoint', 'media', 'system', 'seo', 'audit', 'facts', 'fact', 'keep', 'palette', 'motion', 'look', 'online']) {
+    const part = await child([cli, name, '--help']); assert.equal(part.code, 0, name);
+    assert.ok(part.stdout.includes(`palate.mjs ${name}`) || part.stdout.startsWith(`${name}:`), `${name} has no part of its own`); assert.ok(part.stdout.length < help.stdout.length / 2, name);
+    assert.equal((await child([cli, 'help', name])).stdout, part.stdout, name); assert.ok(help.stdout.includes(name), `${name} isn't named in the list`);
+  }
+  assert.doesNotMatch(help.stdout, /media consent|checkpoint restore/); assert.equal((await child([cli, 'nonsense', '--help'])).stdout, help.stdout);
 });
 
 test('a ready option is grounded in references actually read, or says why it is not', async t => {
@@ -284,25 +291,25 @@ test('seo, facts and taste bind verification, and release needs a verified build
   write(project, '.stub-dist/index.html', clean.replace(/<link rel="canonical"[^>]*>/, '')); await failed('seo');
   write(project, '.stub-dist/index.html', clean);
   // Facts: an unsupported claim, a quote the page does not carry, and an unexplained disagreement each fail.
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'nothing says so', verdict: 'unsupported' }] }); await failed('facts', /unsupported/);
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Family owned since 1990', source: 'profile', verdict: 'supported' }] }); await failed('facts', /does not appear/);
-  write(project, '.palate/evidence/facts.json', { claims: [] }); await failed('facts', /noClaims/);
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'nothing says so', verdict: 'unsupported' }] }); await failed('facts', /unsupported/);
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Family owned since 1990', source: 'profile', verdict: 'supported' }] }); await failed('facts', /does not appear/);
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [] }); await failed('facts', /noClaims/);
   fs.rmSync(path.join(project, '.palate/evidence/facts.json')); await failed('facts', /facts\.json/);
   write(project, '.stub-dist/about/index.html', clean.replace('<body>', '<body><p>We are rated 4.9 stars across 42 reviews.</p>'));
   write(project, '.stub-dist/contact/index.html', clean.replace('<body>', '<body><p>We are rated 4.8 stars across 41 reviews.</p>'));
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
   assert.equal(spawnSync('npm', ['run', 'build'], { cwd: project }).status, 0);
   const factsCheck = () => spawnSync(process.execPath, [path.join(project, 'scripts/palate.mjs'), 'facts', 'check'], { cwd: project, encoding: 'utf8' });
   const disagree = factsCheck(); assert.equal(disagree.status, 1); assert.match(disagree.stdout, /two values for \\"rating\\"/); assert.match(disagree.stdout, /two values for \\"reviews\\"/);
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }], disagreements: [{ label: 'rating', reason: 'Two branches, rated separately.' }] });
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }], disagreements: [{ label: 'rating', reason: 'Two branches, rated separately.' }] });
   assert.equal(factsCheck().status, 1, 'one explained disagreement does not excuse the other');
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }], disagreements: [{ label: 'rating', reason: 'Two branches, rated separately.' }, { label: 'reviews', reason: 'Two branches, rated separately.' }] });
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }], disagreements: [{ label: 'rating', reason: 'Two branches, rated separately.' }, { label: 'reviews', reason: 'Two branches, rated separately.' }] });
   assert.equal(factsCheck().status, 0, factsCheck().stdout);
   fs.rmSync(path.join(project, '.stub-dist/about'), { recursive: true }); fs.rmSync(path.join(project, '.stub-dist/contact'), { recursive: true });
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
   // Taste: a worse rung or flattery risk cannot be marked passed; a ladder that did not run must say why.
   assert.equal((await mutate(project, 'verify', { ...verifyInput, reviews: [verifyInput.reviews[0]] })).verification.result, 'failed', 'taste is required');
-  assert.equal((await mutate(project, 'verify', { ...verifyInput, commands: verifyInput.commands.slice(0, 4) })).verification.result, 'failed', 'facts is required');
+  const short = (await mutate(project, 'verify', { ...verifyInput, commands: verifyInput.commands.slice(0, 4) })).verification; assert.equal(short.result, 'failed', 'facts is required'); assert.match(short.why.join(' '), /facts was not run/);
   for (const grade of [{ ladder: { applicable: true, rung: 'somewhat_worse' }, flattery: { risk: false } }, { ladder: { applicable: true, rung: 'comparable' }, flattery: { risk: true } }]) {
     write(project, '.palate/grade/local-grade.json', grade); await assert.rejects(mutate(project, 'verify', verifyInput), /cannot be marked passed/);
   }
@@ -310,7 +317,27 @@ test('seo, facts and taste bind verification, and release needs a verified build
   await assert.rejects(mutate(project, 'verify', verifyInput), /did not run/);
   const unjudged = { ...verifyInput, reviews: [verifyInput.reviews[0], { ...verifyInput.reviews[1], unjudged: 'The library was unreachable.' }] };
   const judged = (await mutate(project, 'verify', unjudged)).verification;
-  assert.equal(judged.result, 'passed'); assert.equal(judged.checks.find(c => c.scope === 'taste').unjudged, 'The library was unreachable.');
+  // It ran and nobody could judge. That's no more a grade than one that never ran.
+  assert.equal(judged.result, 'failed'); assert.deepEqual(judged.why, ["taste wasn't judged: The library was unreachable."]); assert.equal(judged.checks.find(c => c.scope === 'taste').unjudged, 'The library was unreachable.');
+  // A grade that never started leaves no file. Saying why is recorded, and the site still isn't verified.
+  const never = { ...verifyInput, reviews: [verifyInput.reviews[0], { scope: 'taste', unjudged: 'The model could not be downloaded.' }] };
+  const unread = (await mutate(project, 'verify', never)).verification;
+  assert.equal(unread.result, 'failed'); assert.deepEqual(unread.why, ["taste wasn't judged: The model could not be downloaded."]);
+  await assert.rejects(mutate(project, 'verify', { ...never, reviews: [never.reviews[0], { scope: 'taste', unjudged: ' ' }] }), /passed or failed/);
+  await assert.rejects(mutate(project, 'verify', { ...never, reviews: [{ scope: 'browser', unjudged: 'No browser.' }] }), /passed or failed/);
+  // It can still go live, if somebody says so in as many words. The record says it wasn't graded.
+  const web = await (await import('node:http')).createServer((req, res) => res.end('ok')); await new Promise(resolve => web.listen(0, '127.0.0.1', resolve)); t.after(() => web.close());
+  const put = { url: `http://127.0.0.1:${web.address().port}/`, host: 'vercel', production: false };
+  write(project, 'src/ungraded.txt', 'a site that has never passed'); await ready(project); const alone = (await mutate(project, 'verify', never)).verification; assert.deepEqual(alone.why, ["taste wasn't judged: The model could not be downloaded."]);
+  await assert.rejects(mutate(project, 'release', put), /only thing missing is the taste grade.*"ungraded":true.*wasn't graded/s);
+  const gone = await mutate(project, 'release', { ...put, ungraded: true });
+  assert.equal(gone.release.ungraded, 'The model could not be downloaded.'); assert.match(gone.tell.join(' '), /wasn't graded/); assert.equal(gone.stage, 'building', 'a preview of an unverified site is still being built');
+  // The other way round to no grade: it ran, and couldn't judge. Nobody goes live ungraded without hearing it.
+  write(project, 'src/ungraded.txt', 'again'); await ready(project); assert.equal((await mutate(project, 'verify', unjudged)).verification.result, 'failed');
+  await assert.rejects(mutate(project, 'release', put), /only thing missing is the taste grade.*library was unreachable/s); const other = await mutate(project, 'release', { ...put, ungraded: true }); assert.equal(other.release.ungraded, 'The library was unreachable.'); assert.match(other.tell.join(' '), /wasn't graded/);
+  // It excuses the grade and nothing else.
+  await ready(project); await mutate(project, 'verify', { ...never, reviews: [never.reviews[1]] }); await assert.rejects(mutate(project, 'release', { ...put, ungraded: true }), /current passing verification/, 'the journeys were never walked');
+  await ready(project); await mutate(project, 'verify', never); write(project, 'src/late.txt', 'late'); await assert.rejects(mutate(project, 'release', { ...put, ungraded: true }), /current passing verification/, 'changed since'); fs.rmSync(path.join(project, 'src/late.txt'));
   // Release: refused without a current verification, refused when the URL does not answer, recorded when it does.
   const http = await import('node:http');
   const server = http.createServer((req, res) => { res.statusCode = req.url === '/' ? 200 : 404; res.end('ok'); });
@@ -318,7 +345,9 @@ test('seo, facts and taste bind verification, and release needs a verified build
   const origin = `http://127.0.0.1:${server.address().port}`;
   write(project, 'src/new.txt', 'new');
   await assert.rejects(mutate(project, 'release', { url: `${origin}/`, host: 'vercel', production: false }), /current passing verification/);
-  await ready(project); assert.equal((await mutate(project, 'verify', unjudged)).verification.result, 'passed');
+  await ready(project); write(project, '.palate/grade/local-grade.json', { ladder: { applicable: true, rung: 'comparable' }, flattery: { risk: false } }); const fine = (await mutate(project, 'verify', verifyInput)).verification; assert.equal(fine.result, 'passed');
+  assert.equal(fine.why, undefined); fs.appendFileSync(path.join(project, 'src/site.ts'), '\n// a small edit\n');
+  const stale = (await mutate(project, 'verify', verifyInput)).verification; assert.equal(stale.result, 'failed'); assert.match(stale.why.join(' '), /chosen direction has changed since it was last looked at.*`option`/); await ready(project); await mutate(project, 'verify', verifyInput);
   await assert.rejects(mutate(project, 'release', { url: `${origin}/missing`, host: 'vercel', production: false }), /answered 404/);
   await assert.rejects(mutate(project, 'release', { url: 'http://example.com/', host: 'vercel' }), /https/);
   // An address only this computer can open is never a release, whether or not production is spelt out.
