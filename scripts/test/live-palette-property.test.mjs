@@ -35,7 +35,7 @@ function start(run) {
   if (kind === 4) return { colours: SUBJECTS[run % SUBJECTS.length].map((hex, i) => ({ name: `thing ${i}`, hex })), seed };
   return { seed };
 }
-const faults = { none: [], missing: [], purple: [], unread: [], untrue: [], unnamed: [], apartFromIt: [], unsaid: [], warned: [] };
+const faults = { none: [], missing: [], purple: [], unread: [], untrue: [], unnamed: [], apartFromIt: [], unsaid: [], warned: [], same: [] };
 for (let run = 0; run < TOTAL; run++) {
   const input = start(run), { candidates: list, pick } = candidates(input), where = JSON.stringify(input), brand = input.brand || [], begun = [...brand, ...(input.colours || []).map(item => item.hex)];
   if (list.length < 2) faults.none.push(where);
@@ -45,6 +45,7 @@ for (let run = 0; run < TOTAL; run++) {
   if (brand.length > 1 && !list.some(item => brand.filter(hex => has(item, hex)).length === Math.min(3, brand.length))) faults.apartFromIt.push(where);
   for (const item of list) {
     const left = brand.filter(hex => !has(item, hex));
+    if (look(item.themes.light.ground).l - look(item.themes.dark.ground).l < 0.12) faults.same.push(`${where} ${item.id} ${item.themes.light.ground} ${item.themes.dark.ground}`);
     if (left.length !== item.unused.length || left.some(hex => !item.unused.includes(hex)) || Boolean(left.length) !== /leaves out your/.test(item.why)) faults.unsaid.push(`${where} ${item.id} leaves out ${left.join(' ') || 'nothing'}: ${item.why}`);
     if (item.ownLooks.includes('purple-indigo') && !brand.some(hex => isViolet(look(hex), 0.045))) faults.warned.push(`${where} ${item.id}`);
     const first = item.themes[item.native], main = ['ground', 'panel', 'accent'].map(role => first[role]), at = `${where} ${item.id}`;
@@ -83,3 +84,4 @@ test('every reason given is true', () => report('untrue'));
 test('one of the choices has all the colours they gave, together', () => report('apartFromIt'));
 test('a choice that leaves one of their colours out says so', () => report('unsaid'));
 test('nobody is told their navy is a purple that AI sites use', () => report('warned'));
+test('the light version is lighter than the dark one', () => report('same'));

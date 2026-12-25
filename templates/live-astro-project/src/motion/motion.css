@@ -51,6 +51,8 @@
 /* A stage that stays put while its section scrolls past: pin() in motion.ts tells it how far along it is, and
    takes the extra height away again on a phone that gets the stacked version. */
 [data-motion="pin"]:not([data-stacked]) > [data-stage] { position: sticky; top: 0; min-height: 100vh; min-height: 100svh; }
+/* Stacked, it still holds whatever is laid out inside it, or that would spread over the sections below. */
+[data-motion="pin"][data-stacked] > [data-stage] { position: relative; }
 /* A thing the visitor moves: handle() in motion.ts. Sideways drags leave the page free to scroll. */
 [data-motion="handle"] { touch-action: pan-y; cursor: grab; user-select: none; -webkit-user-select: none; }
 [data-motion="handle"][data-axis="y"] { touch-action: none; }
