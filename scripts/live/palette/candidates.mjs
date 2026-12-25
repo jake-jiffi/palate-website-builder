@@ -91,7 +91,7 @@ const orchid = hex => { const { c, h } = lchOf(hex); return c > 0.1 && h > 288 &
 // The ways three colours can share a page. Each takes a main colour, an accent and sometimes a second
 // colour, and says who gets the room. `native` is the theme the idea was made for.
 const LAYOUTS = {
-  flood: { name: 'One colour fills the page', native: main => (lchOf(main).l < 0.62 ? 'dark' : 'light'), light: (m, a) => ({ ground: m, panel: lchOf(m).l > 0.6 ? deep(m, 0.27) : pale(m, 0.03, 0.965), accent: a }), dark: (m, a) => (lchOf(m).l < 0.62 ? { ground: m, panel: pale(m, 0.03, 0.965), accent: a } : { ground: deep(m, 0.27, 0.06), panel: m, accent: a }) },
+  flood: { name: 'One colour fills the page', native: main => (lchOf(main).l < 0.62 ? 'dark' : 'light'), light: (m, a) => (lchOf(m).l < 0.62 ? { ground: pale(m, 0.05, 0.93), panel: m, accent: a } : { ground: m, panel: deep(m, 0.27), accent: a }), dark: (m, a) => (lchOf(m).l < 0.62 ? { ground: m, panel: pale(m, 0.03, 0.965), accent: a } : { ground: deep(m, 0.27, 0.06), panel: m, accent: a }) },
   tinted: { name: 'Pale paper that is clearly a colour', native: () => 'light', light: (m, a) => ({ ground: pale(m, 0.045, 0.945), panel: m, accent: a }), dark: (m, a) => ({ ground: deep(m, 0.25, 0.055), panel: m, accent: a }) },
   white: { name: 'White, with a great deal of one colour', native: () => 'light', light: (m, a) => ({ ground: '#FFFFFF', panel: m, accent: a }), dark: (m, a) => ({ ground: deep(m, 0.24, 0.05), panel: m, accent: a }) },
   night: { name: 'Deep colour instead of black', native: () => 'dark', light: (m, a) => ({ ground: pale(m, 0.04, 0.94), panel: deep(m, 0.3, 0.07), accent: a }), dark: (m, a) => ({ ground: deep(m, 0.29, 0.07), panel: pale(m, 0.05, 0.9), accent: a }) },
@@ -147,9 +147,9 @@ function build({ layout, method, main, accent, second, brand, start, source, eas
     if (three.ground === '#FFFFFF') three.ground = neutral.find(hex => lchOf(hex).l > 0.93) || three.ground;
     for (const role of ['ground', 'panel']) three[role] = hold(three[role]);
     // A shade of the client's colour is not the client's colour. If the real one isn't in the three, it
-    // takes the place of whichever of them is closest to it.
+    // takes the place of whichever of them is closest to it. A dark colour can't be the paper of the light one.
     if (brand.length && !MAIN.some(role => mine.some(hex => hex.toUpperCase() === three[role].toUpperCase()))) {
-      const swaps = MAIN.flatMap(role => mine.map(hex => ({ role, hex, gap: distance(hex, three[role]) }))).sort((a, b) => a.gap - b.gap);
+      const swaps = MAIN.flatMap(role => mine.map(hex => ({ role, hex, gap: distance(hex, three[role]) + (role === 'ground' && (lchOf(hex).l < 0.62) !== (mode === 'dark') ? 9 : 0) }))).sort((a, b) => a.gap - b.gap);
       three[swaps[0].role] = swaps[0].hex;
     }
     // For a client's brand only the theme they'll see first is judged on strength; for anything else, both.
