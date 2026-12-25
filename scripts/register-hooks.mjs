@@ -25,11 +25,13 @@ const dir = path.join(home, ".claude");
 const file = path.join(dir, "settings.json");
 
 const OURS = /palate-(manifest|pretooluse|stop|wall-stop)\.mjs/;
+// The Palate matcher is the one in hooks/hooks.json (scripts/test/hook-names.test.mjs holds them together).
+const PALATE = "^mcp__(palate|plugin_palate[-a-z0-9]*_palate|claude_ai_[Pp]alate)__|^mcp__.+__(refs|palate)_[a-z_]+$";
 // [event, matcher (null = no tool matcher), hook script]
 const ENTRIES = [
-  ["PostToolUse", "mcp__palate__.*", "palate-manifest.mjs"],
+  ["PostToolUse", PALATE, "palate-manifest.mjs"],
   ["PostToolUse", "Edit|Write|MultiEdit", "palate-manifest.mjs"],
-  ["PostToolUseFailure", "mcp__palate__.*", "palate-manifest.mjs"],
+  ["PostToolUseFailure", PALATE, "palate-manifest.mjs"],
   ["PreToolUse", "Write|MultiEdit", "palate-pretooluse.mjs"],
   ["Stop", null, "palate-stop.mjs"],
   ["Stop", null, "palate-wall-stop.mjs"],

@@ -117,8 +117,8 @@ if [ "${mcpcalls:-0}" -lt 1 ]; then
   if [ "${fileswritten:-0}" -ge 1 ]; then
     echo "Done gate: source files were written but ZERO Palate MCP calls were recorded." >&2
     echo "  The build ran WITHOUT the Palate taste layer - the MCP is likely not connected or was renamed (e.g. after a plugin upgrade)." >&2
-    echo "  Reconnect: claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp" >&2
-    echo "  Then restart Claude Code (or run /mcp and reconnect) so the mcp__palate__* tools load." >&2
+    echo "  Reconnect it. In the Claude app: Plugins, open Palate, Connect. In a terminal: type /mcp, choose palate, then Authenticate." >&2
+    echo "  Then start a new session so Palate's tools load." >&2
   fi
   # A SKIP THAT LOOKS LIKE A SHRUG IS THE PROBLEM. On a real client build this line was the only
   # thing printed while EIGHT fully-built variants, a dist/ and a passing verify-report sat on

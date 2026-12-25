@@ -69,7 +69,7 @@ if [ "${mcpcalls:-0}" -lt 1 ]; then
   if [ "${jlines:-0}" -ge 1 ]; then
     ungrounded "the manifest records no Palate calls, but $JOURNAL has $jlines. The survey happened and this manifest lost it (blanked, moved or replaced). The next Palate call restores it automatically; re-run this gate after it."
   fi
-  ungrounded "no Palate MCP calls recorded, so this build carries no Palate taste layer (the MCP is not connected or was renamed, or the survey ran in a subagent whose calls never reached this manifest). Connect it with: claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp"
+  ungrounded "no Palate MCP calls recorded, so this build carries no Palate taste layer (the MCP is not connected or was renamed, or the survey ran in a subagent whose calls never reached this manifest). To connect it: In the Claude app: Plugins, open Palate, Connect. In a terminal: type /mcp, choose palate, then Authenticate."
 fi
 
 refs=$(jq '(.references_surveyed // []) | unique | length' "$MANIFEST")

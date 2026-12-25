@@ -21,6 +21,8 @@ const selectedId = state?.selection?.optionId;
           return <li class="card" data-option={direction.id} data-status={direction.status}>
             {hasThumbnail ? <img class="thumbnail" src={`/_palate/thumbnails/${direction.id}`} alt={`${direction.label} preview`} width="720" height="450" loading="lazy" /> : <div class="thumbnail placeholder"><span>Preview image not captured yet</span></div>}
             <div class="details"><p class="status">{status}{selectedId === direction.id && ' · Selected'}</p><h2>{direction.label}</h2><p class="rationale">{direction.rationale || 'The direction is taking shape.'}</p><p class="option-id">Option {direction.id}</p>
+              {available && direction.ungrounded && <p>Made without Palate's library: {direction.ungrounded}</p>}
+              {available && direction.readsUnchecked && <p>Its references weren't checked: {direction.readsUnchecked}</p>}
               {direction.status === 'failed' && <p>This direction could not be finished. Your assistant can repair it; the other options remain available.</p>}
               {direction.stale && <p>The source changed. Open the current version; it needs another review before selection.</p>}
               {available && <a class="open" href={`/_palate/directions/${direction.id}`}>Open {direction.label}<span aria-hidden="true"> ↗</span></a>}

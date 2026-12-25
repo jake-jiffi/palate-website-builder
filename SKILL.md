@@ -23,7 +23,7 @@ Use copy and imagery grounded in the available brief and material. With no suppl
 
 At the start of new live work, run `node <package>/scripts/palate.mjs media detect` once. When it reports `available: true`, or Higgsfield MCP tools are present, read [generated-media.md](references/generated-media.md) before composing options: it asks once and spends only within the agreed cap. Otherwise never mention Higgsfield, generated media or installing anything.
 
-Both Codex and Claude use the same project commands and hosted `palate` MCP connection. Use actual tool results and inspect the supporting screenshots or motion clips. Never claim that a search, process exit or screenshot proves a complete customer journey.
+Library not connected, or refusing? Say so plainly with [setup](commands/setup.md) section 4's one step. Use actual tool results and inspect the supporting screenshots or motion clips. Never claim that a search, process exit or screenshot proves a complete customer journey.
 
 When a direction is chosen, codify it into the site system before building any other page: read [site-system.md](references/site-system.md). Every page and every later edit composes from that system and its hidden style guide at `/_palate/style-guide`; a genuinely new size, colour or variant is added to the system first. `node scripts/palate.mjs system check` must pass before the site is verified, with the `seo check`, the `facts check` (every factual claim sourced from the client) and the local grade's taste ladder as the second judge. A site is released only by `node scripts/palate.mjs release` after deploying the verified build.
 

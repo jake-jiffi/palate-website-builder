@@ -1,11 +1,28 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { siteNames, sitesIn } from "./live-site.mjs";
+import { slugsRead } from "./tool-names.mjs";
 import { hookWorkflow, reportRoute } from "../scripts/lib/workflow-route.mjs";
+
+/** What a session opening in a live project is told, or null anywhere else. */
+export function liveSessionLine(payload) {
+  const cwd = payload.cwd || process.cwd(), sites = sitesIn(cwd).filter((s) => !s.error);
+  if (sites.length > 1) return { root: null, line: `[palate] Live design projects in this folder: ${siteNames(sites)}. Work inside the one the person means; run node scripts/palate.mjs status there to resume.` };
+  if (!sites.length) return null;
+  const [{ root, state }] = sites, below = hookWorkflow(payload).kind !== "live";
+  return { root, line: `[palate] Live design project${below ? ` in ${siteNames(sites)}` : ""}, ${state.stage}; run node scripts/palate.mjs status${below ? " there" : ""} to resume.` };
+}
 
 /** Return true when the legacy hook must stop. No design gate runs on the live path. */
 export function handleLiveWorkflow(payload, event, additional = []) {
-  const result = hookWorkflow(payload, additional);
+  let result = hookWorkflow(payload, additional);
+  // A library read names no file, and Claude may be one folder above the site, with other projects beside
+  // it. With one live site there, the read is that site's.
+  if (result.kind === "legacy" && String(payload.tool_name || "").startsWith("mcp__palate__")) {
+    const sites = sitesIn(payload.cwd || process.cwd()).filter((s) => !s.error);
+    if (sites.length === 1) result = hookWorkflow(payload, [sites[0].root]);
+  }
   if (result.kind === "legacy") return false;
   if (result.kind === "unsupported") {
     reportRoute(result, event);
@@ -16,9 +33,6 @@ export function handleLiveWorkflow(payload, event, additional = []) {
       },
     }) + "\n");
     return true;
-  }
-  if (event === "SessionStart") {
-    process.stdout.write(`[palate] Live design project, ${result.state.stage}; run node scripts/palate.mjs status to resume.\n`);
   }
   if (event === "PostToolUse" && payload.tool_use_id) {
     try {
@@ -37,9 +51,8 @@ export function handleLiveWorkflow(payload, event, additional = []) {
       // Which references a Palate call read, and whether it answered. This is what lets the
       // runtime refuse a "ready" option whose reference decisions name nothing actually read.
       if (String(payload.tool_name || "").startsWith("mcp__palate__")) {
-        const input = payload.tool_input || {};
-        record.slugs = [...new Set([input.slug, ...(Array.isArray(input.slugs) ? input.slugs : [])].filter(s => typeof s === "string" && s))];
         const response = payload.tool_response ?? payload.tool_output ?? null;
+        record.slugs = slugsRead(payload.tool_input, response);
         const text = typeof response === "string" ? response : JSON.stringify(response ?? "");
         record.ok = Boolean(response) && !/"isError"\s*:\s*true|quota_exceeded/.test(text);
       }

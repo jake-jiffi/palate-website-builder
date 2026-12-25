@@ -8,6 +8,7 @@ import { allowedArtefact, emptyTarget, stagingDirectory, activate, createCheckpo
 import { detect, readBudget, summary, consent, quote, generate, record, connector } from './media.mjs';
 import { checkSystem } from './system.mjs';
 import { seoCheck, factsCheck, tasteEvidence, probeRelease } from './gates.mjs';
+import { audit } from './audit/index.mjs';
 import { palette } from './palette/index.mjs';
 import { motionCheck } from './motion/check.mjs';
 
@@ -16,6 +17,7 @@ function options(args) {
   const parsed = { command: args.shift() || 'status' };
   if (parsed.command === '--help') return { command: 'help' };
   if (['checkpoint', 'media', 'system', 'seo', 'facts', 'motion'].includes(parsed.command)) parsed.action = args.shift();
+  if (parsed.command === 'audit' && args[0] && !args[0].startsWith('--')) parsed.action = args.shift();
   while (args.length) {
     const flag = args.shift();
     if (!['--project', '--input', '--expect', '--op', '--id', '--into', '--check', '--help'].includes(flag)) fail(`Unknown argument: ${flag}`);
@@ -60,7 +62,7 @@ function safeProfile(input) {
   inspect(profile);
   return profile;
 }
-/** Slugs of Palate references this project actually read, from the hook record; null where no hook ran (Codex). */
+/** Slugs of Palate references this project actually read, from the hook record; null where it holds no Palate read. */
 function recordedSlugs(project) {
   const folder = path.join(project, '.palate', 'events');
   if (!fs.existsSync(folder)) return null;
@@ -84,7 +86,15 @@ function groundOption(project, record, input) {
   }
   delete record.ungrounded;
   const seen = recordedSlugs(project);
-  if (!seen) return;
+  delete record.readsUnchecked;
+  if (!seen) {
+    // Anything at all in the record means a hook runs here, so a Palate read would be in it too.
+    const kept = fs.existsSync(path.join(project, '.palate', 'events')) && fs.readdirSync(path.join(project, '.palate', 'events')).some(name => name.endsWith('.json'));
+    const why = input.readsUnchecked;
+    if (kept || typeof why !== 'string' || !why.trim()) fail(`There is no record of this project reading any Palate reference, so the references named here cannot be checked. Read them with the Palate tools from inside the project.${kept ? '' : ' If this tool keeps no record of what it reads, the command help says how to register the option as unchecked.'}`, 'UNGROUNDED');
+    record.readsUnchecked = why.trim();
+    return;
+  }
   const unread = record.referenceDecisions.map(d => d.slug).filter(slug => !seen.has(slug));
   if (unread.length) fail(`These reference decisions name references this project never read: ${unread.join(', ')}. Read them with the Palate tools first.`, 'UNGROUNDED');
 }
@@ -263,8 +273,9 @@ export async function execute(args) {
   if (args.command === 'media') return media(args, input);
   if (args.command === 'system') { if (args.action !== 'check') fail('Use system check.'); return checkSystem(resolveProject(args.project)); }
   if (args.command === 'seo') { if (args.action !== 'check') fail('Use seo check.'); return seoCheck(resolveProject(args.project)); }
+  if (args.command === 'audit') { if (args.action && !['preview', 'details'].includes(args.action)) fail('Use audit, audit details or audit preview.'); return audit(resolveProject(args.project), { preview: args.action === 'preview', details: args.action === 'details' }); }
   if (args.command === 'facts') { if (args.action !== 'check') fail('Use facts check.'); return factsCheck(resolveProject(args.project)); }
-  if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return motionCheck(resolveProject(args.project)); }
+  if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return motionCheck(resolveProject(args.project), { tell: line => process.stderr.write(`${line}\n`) }); }
   if (args.command === 'palette') return palette(resolveProject(args.project), input);
   if (args.command === 'status') return { ok: true, ...readStatus(resolveProject(args.project)) };
   if (args.command === 'verify' && args.check) {
@@ -277,7 +288,7 @@ export async function execute(args) {
   if (args.command === 'init') return initialise(args, input, digest);
   const project = resolveProject(args.project);
   readState(project); // Unknown schemas never create even a lock artefact.
-  const receipt = args.command === 'release' ? await probeRelease(input) : null;
+  const receipt = args.command === 'release' ? await probeRelease(input, resolveProject(args.project)) : null;
   const release = await acquireLock(project);
   try {
     const state = readState(project);
@@ -316,7 +327,7 @@ export async function execute(args) {
       if (!status.validity.verificationCurrent) fail('Release needs a current passing verification of the selected source and build. Run verify, then deploy that build.', 'NOT_VERIFIED');
       const verification = [...state.verification].reverse().find(record => record.result === 'passed' && record.sourceFingerprint === status.validity.sourceFingerprint && record.buildFingerprint === status.validity.buildFingerprint);
       state.release = { ...receipt, at: new Date().toISOString(), decisionId: state.selection.decisionId, verificationId: verification.id, sourceFingerprint: status.validity.sourceFingerprint, buildFingerprint: status.validity.buildFingerprint };
-      state.stage = 'released'; details.release = state.release;
+      state.stage = receipt.production && !receipt.waitingFor ? 'released' : 'verified'; details.release = state.release;
     } else if (args.action === 'create') details.checkpoint = createCheckpoint(project, state);
     else if (args.action === 'restore') {
       if (!args.into) fail('checkpoint restore needs --into <empty directory>.');
@@ -346,7 +357,7 @@ productKind: service, portfolio, editorial, saas-marketing, commerce, hybrid or 
 option input (pending and failed work may be registered before a file exists):
 {"id":"a","label":"Coastal architecture","status":"ready","entry":"src/directions/a/index.astro","rationale":"Source-specific composition and interaction decisions","previewUrl":"http://127.0.0.1:4321/_palate/directions/a","referenceDecisions":[{"slug":"linear","observed":"Sticky product stage","uses":"Pinned hero that changes as the visitor scrolls"}]}
 Optional thumbnail/proofs: {"path":".palate/previews/a.png","sha256":"optional-verified-hash"}. Reference decisions describe actual inspected evidence, never invented calls.
-A ready option needs at least one reference decision whose slug this project actually read (checked against the hook record where one exists), or "ungrounded":"<reason>" when the library could not be reached. An ungrounded option is labelled as one.
+A ready option needs at least one reference decision whose slug this project actually read (checked against the hook record; where none can exist, "readsUnchecked":"<reason>"), or "ungrounded":"<reason>" when the library could not be reached. Both are labelled on the option.
 Ready registration records current source bytes after reopening the option. Refresh it after shared/full-site edits before verification. Isolated sibling directions do not stale each other.
 
 select input: {"optionId":"a"}
@@ -360,12 +371,13 @@ Facts evidence is .palate/evidence/facts.json: {"claims":[{"page":"/about/","quo
 Taste evidence is local-grade.json from grade-local.mjs: passed only when its ladder reads comparable or better with no flattery risk. A ladder that could not run is recorded with "unjudged":"<reason>".
 node scripts/palate.mjs system check    type and colour from src/styles/system.css only, after a direction is chosen (references/site-system.md)
 node scripts/palate.mjs seo check       gate-seo over dist: sitemap, robots, canonicals, structured data, llms.txt
+node scripts/palate.mjs audit           the whole finished site, in plain words; "audit details" lists every page and the name an exception needs. seo check runs it too
 node scripts/palate.mjs facts check     gate-facts over dist, plus the claims in .palate/evidence/facts.json
 node scripts/palate.mjs palette --input FILE   colours to choose from, as pages: {"brand":["#00B2A9"]} or "photo":"src/shop.jpg" or "word":"waratah" or "subject":[{"name":"hammer felt","hex":"#C81E3A"}] or nothing; plus "name", "line", "action", "items", "object" (a cut-out), "count", "seed"
 node scripts/palate.mjs motion check           measures the built site in a real browser: the signature moment, touch, less movement, hidden words, half-finished stops, slow phones, jumps
 node scripts/palate.mjs verify --check is read-only and refuses stale source/build evidence.
 release input, after deploying the verified build: {"url":"https://example.com/","host":"vercel","production":true}
-node scripts/palate.mjs release --input FILE --expect REV --op ID   needs current verification; checks the URL answers
+node scripts/palate.mjs release --input FILE --expect REV --op ID   needs current verification; opens the live site and refuses one that hides from search or names another address. "production":false records a preview
 
 node scripts/palate.mjs checkpoint create --expect REV --op ID
 node scripts/palate.mjs checkpoint restore --id HASH --into /absolute/empty-target --expect REV --op ID
@@ -384,7 +396,7 @@ node scripts/palate.mjs media connector --input FILE --op ID   the same input fo
 node scripts/palate.mjs media record --input FILE --op ID      {"credits":2,"url":"https://..."} for a connector job, or {"model":"...","credits":15,"purpose":"...","file":"src/..."}
 node scripts/palate.mjs media status
 `); return; }
-    const result = await execute(args); process.stdout.write(`${JSON.stringify(result)}\n`);
+    const result = await execute(args); process.stdout.write(args.command === 'audit' ? `${result.output}\n` : `${JSON.stringify(result)}\n`);
     if (result.verification?.result === 'failed' || result.ok === false) process.exitCode = 1;
   } catch (error) { process.stderr.write(`${JSON.stringify({ ok: false, code: error.code || 'ERROR', message: error.message })}\n`); process.exitCode = 1; }
 }

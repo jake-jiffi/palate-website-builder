@@ -45,7 +45,12 @@ else ENV_KIND="sandbox"; fi
 
 if command -v node >/dev/null 2>&1; then
   HAS_NODE="yes"
-  [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)" -ge 22 ] && NODE_OK="yes" || NODE_OK="no"
+  # New enough for the starter, which names its own oldest Node. One place to change it.
+  STARTER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)/templates/live-astro-project/package.json"
+  [ "$(node -e '
+    let floor = "22.12.0"; try { floor = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).engines.node.replace(/^>=/, ""); } catch {}
+    const [a, b] = [process.versions.node, floor].map((v) => v.split(".").map(Number)); const i = a.findIndex((n, k) => n !== b[k]);
+    console.log(i < 0 || a[i] > b[i]);' "$STARTER" 2>/dev/null)" = "true" ] && NODE_OK="yes" || NODE_OK="no"
 else HAS_NODE="no"; NODE_OK="no"; fi
 
 echo "ENV_KIND=${ENV_KIND}"

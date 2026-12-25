@@ -2,7 +2,19 @@
   "hooks": {
     "PostToolUse": [
       {
-        "matcher": "mcp__palate__.*",
+        "matcher": "^mcp__([0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|claude_ai_.+)__|^mcp__.*[Hh]iggsfield.*__",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-media-guard.mjs\"" }
+        ]
+      },
+      {
+        "matcher": "^mcp__.+__palate_(taste_score|grade_pack)$",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-lookups.mjs\"" }
+        ]
+      },
+      {
+        "matcher": "^mcp__(palate|plugin_palate[-a-z0-9]*_palate|claude_ai_[Pp]alate)__|^mcp__.+__(refs|palate)_[a-z_]+$",
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-manifest.mjs\"" }
         ]
@@ -16,13 +28,19 @@
     ],
     "PostToolUseFailure": [
       {
-        "matcher": "mcp__palate__.*",
+        "matcher": "^mcp__(palate|plugin_palate[-a-z0-9]*_palate|claude_ai_[Pp]alate)__|^mcp__.+__(refs|palate)_[a-z_]+$",
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-manifest.mjs\"" }
         ]
       }
     ],
     "PreToolUse": [
+      {
+        "matcher": "^mcp__.+__palate_(taste_score|grade_pack)$",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-lookups.mjs\"" }
+        ]
+      },
       {
         "matcher": "Write|MultiEdit|Workflow|apply_patch",
         "hooks": [
@@ -33,11 +51,13 @@
         "matcher": "Bash",
         "hooks": [
           { "type": "command", "if": "Bash(higgsfield *)", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-media-guard.mjs\"" },
-          { "type": "command", "if": "Bash(higgs *)", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-media-guard.mjs\"" }
+          { "type": "command", "if": "Bash(higgs *)", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-media-guard.mjs\"" },
+          { "type": "command", "if": "Bash(*vercel*)", "timeout": 200, "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-keep.mjs\"" },
+          { "type": "command", "if": "Bash(*deploy*)", "timeout": 200, "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-keep.mjs\"" }
         ]
       },
       {
-        "matcher": "mcp__.*higgsfield.*",
+        "matcher": "^mcp__([0-9a-fA-F]{8}-[0-9a-fA-F-]{27}|claude_ai_.+)__|^mcp__.*[Hh]iggsfield.*__",
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-media-guard.mjs\"" }
         ]
@@ -47,13 +67,15 @@
       {
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-stop.mjs\"" },
-          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-wall-stop.mjs\"" }
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-wall-stop.mjs\"" },
+          { "type": "command", "timeout": 30, "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-keep.mjs\"" }
         ]
       }
     ],
     "SessionStart": [
       {
         "hooks": [
+          { "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/node-check.sh\"" },
           { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/palate-sessionstart.mjs\"" }
         ]
       }
