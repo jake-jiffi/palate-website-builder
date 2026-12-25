@@ -6,4 +6,4 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const live = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 /** The starter: beside the plugin's scripts, or packed into a site's own copy. */
 export const starter = [path.join(live, '../template'), path.join(live, '../../templates/live-astro-project')].find(at => fs.existsSync(at));
-export const { DAYS, week, daysIn, sayDays, clock, list, sentence, opens, closes, special } = await import(pathToFileURL(path.join(starter, 'src/launch/hours.mjs')).href);
+export const { DAYS, week, daysIn, sayDays, clock, list, sentence, opens, closes, special } = starter ? await import(pathToFileURL(path.join(starter, 'src/launch/hours.mjs')).href) : {};
