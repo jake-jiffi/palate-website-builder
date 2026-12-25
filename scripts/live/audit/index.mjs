@@ -44,7 +44,7 @@ export async function audit(project, { preview = false, now = Date.now(), detail
   return { ok, scope: 'audit', origin: result.origin, pages: result.pages, findings: left, excused, notes: result.notes, output: say({ ...result, left, excused, ok, preview, details }) };
 }
 
-function say({ left, excused, notes, pages, ok, preview, details }) {
+export function say({ left, excused, notes, pages, ok, preview, details }) {
   const lines = [], counted = `${pages} page${pages === 1 ? '' : 's'}`, groups = new Map();
   for (const finding of left) groups.set(finding.code, [...(groups.get(finding.code) || []), finding]);
   const order = [...groups].sort(([a], [b]) => Number(Boolean(WORDS[b]?.never)) - Number(Boolean(WORDS[a]?.never)));

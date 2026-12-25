@@ -122,7 +122,7 @@ test('publishing builds afresh, and a build that fails or cannot run is never a 
   const broken = await keep(project, 'publish', { build: async () => 'The site did not build: Unexpected token' });
   assert.equal(broken.ok, false); assert.match(broken.do, /Not checked, so not passed/);
   const none = await keep(project, 'publish'); assert.equal(none.ok, false); assert.match(none.notRun[0], /packages are not installed/);
-  let builds = 0; const fine = await keep(project, 'publish', { build: async () => { builds++; return fakeBuild(project); } });
+  let builds = 0; const fine = await keep(project, 'publish', { build: async () => { builds++; return fakeBuild(project); }, inspect: async () => ({ stops: [], newer: [] }) });
   assert.deepEqual([fine.ok, builds], [true, 1], JSON.stringify(fine));
 });
 

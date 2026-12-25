@@ -146,6 +146,10 @@ test("something left as it is goes live, and the person is told in one line", ()
   const live = "The Our bench page has a pink the rest of your site doesn't use. I've left it as it is. Want it matched?";
   assert.deepEqual(publish(pack({ ...good, live }), site(), "vercel --prod").json, { systemMessage: live });
 });
+test("Claude hears what the person was offered, so it can do it", () => {
+  const { json } = publish(pack({ ...good, live: "One thing. Want me to fix it?", context: "name_differs on /about/" }), site(), "vercel --prod");
+  assert.deepEqual(json, { systemMessage: "One thing. Want me to fix it?", hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: "name_differs on /about/" } });
+});
 test("no answer is not a pass: going live is refused", () => {
   const { json } = publish(pack("Segmentation fault"), site(), "vercel --prod");
   assert.equal(json.hookSpecificOutput.permissionDecision, "deny");

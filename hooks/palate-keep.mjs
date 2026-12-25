@@ -67,14 +67,15 @@ function main() {
     const unclear = each.find((sites) => sites.length > 1);
     if (unclear) return deny(`There is more than one Palate site here (${siteNames(unclear)}), so nothing has been checked or put live. Ask which one is going live, then run it from that site's folder.`);
     const roots = [...new Set(each.flat().map((s) => s.root))];
-    const live = [];
+    const live = [], context = [];
     for (const root of roots) {
       const a = keep("publish", root, 180_000 / roots.length);
       if (a && !a.ok) return deny(a.do || "This site couldn't be checked, so it hasn't been put live. Nothing changed online. Run the check again, and say what stopped it if it fails twice.");
       if (a?.live) live.push(a.live);
+      if (a?.context) context.push(a.context);
     }
     // Going ahead, with something nobody answered. The person hears it now, while it's easy to change.
-    if (live.length) print({ systemMessage: live.join("\n") });
+    if (live.length || context.length) print({ ...(live.length && { systemMessage: live.join("\n") }), ...(context.length && { hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: context.join("\n\n") } }) });
   } else if (event === "Stop") {
     // From the folder above, a site is only checked when this turn changed it: the check also corrects
     // files, and work on something else is no reason to. Every site is still checked before it goes live.

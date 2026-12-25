@@ -5,7 +5,7 @@ argument-hint: "[files...] (defaults to the working tree diff)"
 
 For a project with `palate.project.json` (including a parent directory), use the live-design route below. If the marker is corrupt or unsupported, report it and leave state unchanged.
 
-In the project, run `npm run build`, then `node scripts/palate.mjs audit details`. A site made before that command existed rejects it, so run `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs" audit details --project <site>` there instead. Fix every finding at its cause, then build and run it again until it passes. `node scripts/palate.mjs system check` covers type and colour. Tell the person what was wrong, why it mattered and what you changed, in the audit's own words and without the names it lists for exceptions.
+In the project, run `npm run build`, then `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs" audit details --project <site>`. That's the plugin's copy, because the site's own only knows the rules it was made with. It lists what stops the site going live apart from what is only new since then. Fix every finding at its cause, then build and run it again until it passes. `node scripts/palate.mjs system check` covers type and colour. Tell the person what was wrong, why it mattered and what you changed, in the audit's own words and without the names it lists for exceptions.
 
 An exception is only for something the person has agreed to. Add it to `.palate/audit-exceptions.json` as `{"exceptions":[{"check":"<name>","page":"/thanks/","reason":"<their reason>","expires":"YYYY-MM-DD"}]}`. For a phone number or email, add `"about":"<that number>"`, so it excuses that one only. It lasts a year at most, and nothing that hides the site can be excused.
 

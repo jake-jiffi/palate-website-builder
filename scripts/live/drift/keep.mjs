@@ -17,6 +17,7 @@ import { addToGuide, refreshGuideFiles } from './guide.mjs';
 import { holdUp } from './compare.mjs';
 import { checkFinish } from './finish.mjs';
 import { readSystem } from './tokens.mjs';
+import { judge, heldToIt, offer, row, todo } from '../audit/publish.mjs';
 
 const live = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const template = () => [path.join(live, '../template'), path.join(live, '../../templates/live-astro-project')].find(at => fs.existsSync(at));
@@ -64,7 +65,19 @@ async function meet(project, chosen, { all }) {
   await recordBefore(project, old.map(keyOf));
 }
 
-export async function keep(project, event, { build = runBuild, look = checkFinish } = {}) {
+const LIMIT = 150000; // the publish hook gives up at 180 seconds
+/** The audit, on the site as its host would build it. A site from an older copy is built once more for that. */
+async function outgoing(project, { build, spent, took }) {
+  if (heldToIt(project)) return judge(project, { asLive: true, address: true });
+  const release = readState(project).release, address = process.env.SITE_URL || (release && release.production !== false ? new URL(release.url).origin : null);
+  if (spent + took * 1.3 > LIMIT) return { stops: [], newer: [], skipped: "The site takes too long to build for it to be looked over as its host would build it, so it couldn't be checked for being hidden from search or for forms that go nowhere." };
+  const problem = await build(project, { SITE_ENV: 'production', ...(address && { SITE_URL: address }) });
+  if (problem) { await build(project); throw new Error(problem); }
+  return judge(project, { asLive: true, address });
+}
+
+export async function keep(project, event, { build: make = runBuild, look = checkFinish, inspect = outgoing } = {}) {
+  const began = Date.now(); let took = 0; const build = async (...given) => { const from = Date.now(); try { return await make(...given); } finally { took = Math.max(took, Date.now() - from); } };
   if (!['start', 'edit', 'publish'].includes(event)) fail('Use keep --event start, edit or publish.');
   const state = readState(project), chosen = state.selection?.optionId;
   const idle = { ok: true, active: false, repeat: false, say: [], do: '', fixed: [], left: [], asked: [], notRun: [] };
@@ -123,17 +136,24 @@ export async function keep(project, event, { build = runBuild, look = checkFinis
   const silent = (result.asked || []).filter(item => !(last.held || []).includes(keyOf(item)));
   const done = finish(result); if (!done.ok) return done;
   if (silent.length) { saveLast(project, { held: [...new Set([...(readLast(project).held || []), ...silent.map(keyOf)])] }); return { ...done, ok: false, do: `${report([], result, project, silent).do}\n\nThen publish again. What is left as it is by then goes live that way, and won't hold it again.` }; }
+  // The site as visitors and search engines will meet it. An audit that breaks is said, and stops nobody.
+  let sent; try { sent = await inspect(project, { build, spent: Date.now() - began, took: Math.max(took, last.took || 0) }); } catch (error) { sent = { stops: [], newer: [], skipped: `The finished site couldn't be checked for being hidden from search or for forms that go nowhere: ${error.message}` }; }
+  saveLast(project, { took, at: Date.now() });
+  if (sent.stops.length) return { ...done, ok: false, do: `This has to be fixed before the site goes live:\n${todo(sent.stops)}\n\nFix each one, build and publish again. If the owner means a page to stay out of search, record that: ${command('audit details')} --project "${project}" names it.` };
+  const heard = readLast(project).heard || [], name = item => `${item.code}|${item.page || ''}`, newer = sent.newer.filter(item => !heard.includes(name(item))), offered = offer(newer);
+  const context = [offered && `The person has been told about these and asked if they want them fixed. Fix them if they say yes:\n${newer.slice(0, 40).map(row).join('\n')}\nAll of it: ${command('audit details')} --project "${project}"`, sent.unsure && !heard.includes('unsure') && "Couldn't tell whether search engines can find this site, because its address isn't recorded. Open it once it's live and look at /robots.txt.", sent.skipped].filter(Boolean).join('\n\n');
+  const hear = () => saveLast(project, { heard: [...heard, ...newer.map(name), ...(sent.unsure ? ['unsure'] : [])] });
   // What nobody answered goes live as it is. The owner hears about it, once.
-  const told = readLast(project).told || [], alone = (result.asked || []).filter(item => !told.includes(keyOf(item))), live = leftAlone(project, alone);
-  if (live) { saveLast(project, { told: [...told, ...alone.map(keyOf)] }); Object.assign(done, { live, say: [...done.say, live] }); }
+  const told = readLast(project).told || [], alone = (result.asked || []).filter(item => !told.includes(keyOf(item))), left = leftAlone(project, alone), live = [left, offered].filter(Boolean).join(' ') || undefined, before = done.say;
+  if (live || context) { saveLast(project, { told: [...told, ...alone.map(keyOf)] }); hear(); Object.assign(done, { ...(live && { live, say: [...done.say, ...[left, offered].filter(Boolean)] }), ...(context && { context }) }); }
   if (!last.known) return done;
   // A page nobody has published before is held once against its siblings. Once: a small page can be what the owner wants.
   const held = last.held || [], fresh = result.pages.filter(page => !last.known.includes(page.route) && !held.includes(page.route) && !page.noindex && !page.error && !isPlain(page.route)).slice(0, 3), notes = [];
   for (const page of fresh) { const made = await holdUp(project, readSystem(project), page.route, look); const found = [...made.short, ...made.finish].map(item => `- ${item.todo}`); if (found.length) notes.push(`${page.route} doesn't hold up beside its siblings yet:\n${found.join('\n')}`); if (made.notRun.length) notes.push(`${page.route}: ${made.notRun.join(' ')} Look at it yourself beside two others.`); }
   if (!notes.length) { saveLast(project, { known: routes(project) }); return done; }
   // Held after all, so nothing has gone live to tell anybody about yet.
-  saveLast(project, { held: [...held, ...fresh.map(page => page.route)], told });
-  return { ...done, live: undefined, say: done.say.filter(line => line !== live), ok: false, do: `${notes.join('\n\n')}\n\nFix what is right for this page, build and publish again. It won't be held for this twice.` };
+  saveLast(project, { held: [...held, ...fresh.map(page => page.route)], told, heard });
+  return { ...done, live: undefined, context: undefined, say: before, ok: false, do: `${notes.join('\n\n')}\n\nFix what is right for this page, build and publish again. It won't be held for this twice.` };
 }
 /** Did a fix reach the words? Pages can differ between builds for reasons of their own (a clock, a quote of the day), so the difference has to hold something the fixes wrote or took out. */
 function changedWords(before, after, fixes) {
@@ -142,9 +162,9 @@ function changedWords(before, after, fixes) {
   for (const route of new Set([...before.keys(), ...after.keys()])) { const x = before.get(route) || [], y = after.get(route) || []; if (x.join('\n') !== y.join('\n') && marks.some(mark => count(x, mark) !== count(y, mark))) return true; }
   return false;
 }
-function runBuild(project) {
+function runBuild(project, settings = {}) {
   if (!fs.existsSync(path.join(project, 'node_modules'))) return 'The site\'s packages are not installed, so it could not be built. Run npm install, then try again.';
-  const run = spawnSync('npm', ['run', 'build'], { cwd: project, encoding: 'utf8', timeout: 160000, maxBuffer: 32 * 1024 * 1024 });
+  const run = spawnSync('npm', ['run', 'build'], { cwd: project, encoding: 'utf8', timeout: 160000, env: { ...process.env, ...settings }, maxBuffer: 32 * 1024 * 1024 });
   return run.status === 0 ? null : `The site did not build: ${`${run.stderr || ''}\n${run.stdout || ''}`.replace(/\u001b\[[\d;]*m/g, '').trim().split('\n').filter(line => /error|fail|cannot|unexpected/i.test(line)).slice(0, 4).join(' ') || run.error?.message || 'no reason given'}`;
 }
 

@@ -18,7 +18,7 @@ async function site(t) {
   const project = await finished(room(t)); fakeBuild(project);
   const file = path.join(project, 'palate.project.json'), state = JSON.parse(fs.readFileSync(file, 'utf8')); fs.writeFileSync(file, JSON.stringify({ ...state, stage: 'verified' })); return project;
 }
-const publish = project => keep(project, 'publish', { build: async () => fakeBuild(project), look: async () => ({ faults: [] }) });
+const publish = project => keep(project, 'publish', { build: async () => fakeBuild(project), look: async () => ({ faults: [] }), inspect: async () => ({ stops: [], newer: [] }) });
 const found = project => scanSource(project, { chosen: 'a' }).findings;
 
 test('a see-through grey is only ever matched to a grey, or to what looks the same', async t => {
@@ -63,14 +63,14 @@ test('the style guide\'s own scale can hold plain numbers, and so can what is no
 
 test('a slow site that was cut off builds once on the next try, not twice', async t => {
   const project = await site(t); style(project, '.near { color: #b7472e; }'); let builds = 0, dies = true;
-  const build = async () => { builds++; if (dies && builds === 2) throw new Error('cut off'); return fakeBuild(project); }, look = async () => ({ faults: [] });
-  await assert.rejects(keep(project, 'publish', { build, look }), /cut off/); assert.equal(builds, 2);
-  dies = false; const answer = await keep(project, 'publish', { build, look });
+  const build = async () => { builds++; if (dies && builds === 2) throw new Error('cut off'); return fakeBuild(project); }, look = async () => ({ faults: [] }), inspect = async () => ({ stops: [], newer: [] });
+  await assert.rejects(keep(project, 'publish', { build, look, inspect }), /cut off/); assert.equal(builds, 2);
+  dies = false; const answer = await keep(project, 'publish', { build, look, inspect });
   assert.deepEqual([answer.ok, builds], [true, 3], answer.do); assert.match(read(project, about), /var\(--color-brick\)/);
 });
 test('words kept from the first build are not trusted once the site has changed', async t => {
   const project = await site(t); style(project, '.near { color: #b7472e; }'); let builds = 0;
-  const build = async () => { builds++; if (builds === 2) throw new Error('cut off'); return fakeBuild(project); }, look = async () => ({ faults: [] });
-  await assert.rejects(keep(project, 'publish', { build, look })); edit(project, about, 'Nell cuts', 'Nell also cuts');
-  await keep(project, 'publish', { build, look }); assert.equal(builds, 4, 'the page has other words now, so they are read again');
+  const build = async () => { builds++; if (builds === 2) throw new Error('cut off'); return fakeBuild(project); }, look = async () => ({ faults: [] }), inspect = async () => ({ stops: [], newer: [] });
+  await assert.rejects(keep(project, 'publish', { build, look, inspect })); edit(project, about, 'Nell cuts', 'Nell also cuts');
+  await keep(project, 'publish', { build, look, inspect }); assert.equal(builds, 4, 'the page has other words now, so they are read again');
 });

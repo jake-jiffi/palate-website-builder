@@ -37,7 +37,7 @@ const noindex = text => { const words = text.toLowerCase().replace(/max-image-pr
 
 export function check(site, { preview = false } = {}) {
   const found = [], notes = [];
-  const add = (code, page = null, detail = '', about) => found.push({ code, page: page?.address ?? page, detail: String(detail), ...(about ? { about } : {}) });
+  const add = (code, page = null, detail = '', about, form) => found.push({ code, page: page?.address ?? page, detail: String(detail), ...(about ? { about } : {}), ...(form ? { form } : {}) });
   const { facts, pages, keys, has } = site;
   const business = facts.business || {}, home = keys.get('/');
   const live = pages.filter(page => !page.lost);
@@ -350,11 +350,11 @@ export function check(site, { preview = false } = {}) {
   if (!sets.length) add('headers_missing', null, 'none at all'); else if (site.onVercel && !site.vercel) add('headers_missing', null, 'nothing for Vercel, which is where this site is published');
   const lacking = new Set(sets.flatMap(set => wanted.filter(([name, ok]) => !ok(set[name] || '')).map(([name]) => name))); if (lacking.size) add('headers_missing', null, [...lacking].join(', '));
   for (const policy of new Set(sets.map(set => set['content-security-policy']).filter(Boolean))) for (const page of pages) {
-    const stopped = new Set(), test = (directive, href) => { if (href && /^(?:https?:)?\/\//i.test(href) && !policyAllows(policy, directive, href, origin)) stopped.add(new URL(href, origin).hostname); };
+    const stopped = new Set(); let form = false; const test = (directive, href) => { if (href && /^(?:https?:)?\/\//i.test(href) && !policyAllows(policy, directive, href, origin)) { stopped.add(new URL(href, origin).hostname); form ||= directive === 'form-action'; } };
     for (const item of page.elements) { const a = item.attrs; if (item.tag === 'script') test('script-src', a.src); if (item.tag === 'iframe') test('frame-src', a.src); if (item.tag === 'form') test('form-action', a.action); if (item.tag === 'link' && /stylesheet/i.test(a.rel || '')) test('style-src', a.href); if (item.tag === 'img') test('img-src', a.src); if (['video', 'audio'].includes(item.tag)) test('media-src', a.src); }
     for (const css of page.styles || []) for (const [, href] of css.matchAll(/@import\s+(?:url\()?["']?([^"')\s;]+)/g)) test('style-src', href);
     for (const text of page.of('script').filter(item => !item.attrs.src).map(item => item.raw).concat(scriptsOf(page).map(name => site.text(name) || ''))) for (const [, href] of text.matchAll(/\bfetch\(\s*["'`](https?:\/\/[^"'`]+)/g)) test('connect-src', href);
-    if (stopped.size) add('policy_blocks_content', page, [...stopped].join(', '));
+    if (stopped.size) add('policy_blocks_content', page, [...stopped].join(', '), undefined, form);
   }
 
   // ---------------------------------------------------------------- old addresses

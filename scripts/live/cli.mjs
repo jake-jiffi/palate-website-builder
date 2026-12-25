@@ -11,6 +11,8 @@ import { keep } from './drift/keep.mjs';
 import { changeFact } from './drift/fact.mjs';
 import { seoCheck, factsCheck, tasteEvidence, probeRelease } from './gates.mjs';
 import { audit } from './audit/index.mjs';
+import { auditFinished, heldToIt } from './audit/publish.mjs';
+import { wasFinished } from './drift/check.mjs';
 
 const runtimeRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 function options(args) {
@@ -274,7 +276,10 @@ export async function execute(args) {
   if (args.command === 'keep') return keep(resolveProject(args.project), args.event);
   if (args.command === 'fact') return changeFact(resolveProject(args.project), input);
   if (args.command === 'seo') { if (args.action !== 'check') fail('Use seo check.'); return seoCheck(resolveProject(args.project)); }
-  if (args.command === 'audit') { if (args.action && !['preview', 'details'].includes(args.action)) fail('Use audit, audit details or audit preview.'); return audit(resolveProject(args.project), { preview: args.action === 'preview', details: args.action === 'details' }); }
+  if (args.command === 'audit') { if (args.action && !['preview', 'details'].includes(args.action)) fail('Use audit, audit details or audit preview.'); const at = resolveProject(args.project), details = args.action === 'details';
+    // From the plugin, a finished site is told what is new to it apart from what stops it. Its own copy only knows its own rules.
+    if (args.action !== 'preview' && !fs.existsSync(path.join(runtimeRoot, 'digest.json')) && !heldToIt(at) && wasFinished(readState(at))) return auditFinished(at, { details });
+    return audit(at, { preview: args.action === 'preview', details: args.action === 'details' }); }
   if (args.command === 'facts') { if (args.action !== 'check') fail('Use facts check.'); return factsCheck(resolveProject(args.project)); }
   if (args.command === 'status') return { ok: true, ...readStatus(resolveProject(args.project)) };
   if (args.command === 'verify' && args.check) {
