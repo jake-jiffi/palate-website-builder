@@ -3,10 +3,12 @@
 import { lchOf } from './colour.mjs';
 
 const between = (value, low, high) => value >= low && value <= high;
-const violet = c => c.c > 0.065 && between(c.h, 266, 327);
+// Navy is a dark, quiet blue that leans a few degrees towards violet. It isn't purple, so purple starts later there.
+const from = ({ l, c }) => (l < 0.42 && c < 0.125 ? 276 : 268);
+const violet = c => c.c > 0.065 && between(c.h, from(c), 327);
 export const isPurple = hex => violet(lchOf(hex));
 /** A start that is itself purple, however dark: a plum brand is a purple brand. */
-export const bringsPurple = hex => { const { c, h } = lchOf(hex); return c > 0.045 && between(h, 266, 327); };
+export const bringsPurple = hex => { const colour = lchOf(hex); return colour.c > 0.045 && between(colour.h, from(colour), 327); };
 const neighbour = c => c.c > 0.07 && between(c.h, 235, 360);
 const plain = c => c.c < 0.065; // pale pink and pale lilac count: indigo on either is the same look
 /** Each rule returns the roles that cause the look, or nothing. */

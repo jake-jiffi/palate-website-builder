@@ -30,7 +30,7 @@ export function stylesheet(item) {
   const other = item.native === 'light' ? 'dark' : 'light', first = block(item.native), second = block(other);
   return `/* Shares: ground 60, panel 30, accent 10. The site starts ${item.native}. Put data-theme="${other}" on <html>, or on one section, for the other. */
 :root {
-${[...raw].map(([value, key]) => `  --color-${key}: ${value};`).join('\n')}${(item.unused || []).map((value, index) => `\n  --color-brand-${index + 1}: ${value}; /* the client's own, not used by a role */`).join('')}
+${[...raw].map(([value, key]) => `  --color-${key}: ${value};`).join('\n')}${(item.unused || []).map((value, index) => `\n  --color-brand-${index + 1}: ${value}; /* the client's own, and not one of the three here */`).join('')}
 }
 :root, [data-theme="${item.native}"] {
 ${first}

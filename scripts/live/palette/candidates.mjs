@@ -75,11 +75,13 @@ export const checks = theme => [...TEXT.map(pair => [...pair, 4.5]), ...SHAPE.ma
  * client whose real colours are close to each other: they still need a palette, so the accent and the
  * tints do the separating.
  */
-function weakness({ ground, panel, accent }, ease = 0) {
+function weakness({ ground, panel, accent }, ease = 0, own = () => false) {
+  if (ease > 2) return null;
   const [g, p, a] = [ground, panel, accent].map(lchOf), soft = [1, 0.7, 0.4][ease];
   if (distance(accent, ground) < 0.2 * soft || distance(accent, panel) < 0.13 * soft) return 'the accent disappears';
   if (distance(ground, panel) < 0.12 * soft) return 'the ground and the panel look the same';
-  if (!ease) for (const [x, y] of [[g, p], [g, a], [p, a]]) if (x.c > 0.13 && y.c > 0.13 && Math.abs(x.l - y.l) < 0.09 && Math.abs(hueGap(x.h, y.h)) > 60) return 'two strong colours buzz against each other';
+  // Two of the client's own colours are never told they buzz. That is what their brand looks like.
+  if (!ease) for (const [x, y, one, two] of [[g, p, ground, panel], [g, a, ground, accent], [p, a, panel, accent]]) if (!(own(one) && own(two)) && x.c > 0.13 && y.c > 0.13 && Math.abs(x.l - y.l) < 0.09 && Math.abs(hueGap(x.h, y.h)) > 60) return 'two strong colours buzz against each other';
   if (Math.max(g.c, p.c, a.c) < (ease ? 0.04 : 0.08)) return 'nothing in it is a colour';
   return null;
 }
@@ -113,29 +115,34 @@ const MAIN = ['ground', 'panel', 'accent'];
 const isNear = (hex, start) => start.some(own => isColour(own) && Math.abs(hueGap(lchOf(own).h, lchOf(hex).h)) < 28);
 
 /** What is true of the finished palette, in words for somebody who has never made a website. */
-function describe({ three, main, start, brand, source, added }) {
+function describe({ three, main, start, brand, source, added, unused }) {
   const does = { ground: 'fills the page', panel: 'takes about a third of the page', accent: 'does the pointing' }, said = [];
   if (brand.length) {
     const own = MAIN.filter(role => brand.includes(three[role]));
     if (own.length === 3) return 'Every colour is your own.';
     said.push(`Your ${own.map(role => `${nameOf(three[role])} ${does[role]}`).join(', and your ')}.`);
-    if (!added.length) said.push('The rest are lighter and darker versions of your own colours.');
+    // Two colours can share a name, and codes mean nothing to the person reading.
+    const called = hex => { const same = brand.filter(one => nameOf(one) === nameOf(hex)); return same.length > 1 ? `${['first', 'second', 'third'][same.indexOf(hex)] || 'other'} ${nameOf(hex)}` : nameOf(hex); };
+    if (unused.length) said.push(`It leaves out your ${unused.map(called).join(' and your ')}.`);
+    if (!added.length && MAIN.every(role => brand.includes(three[role]) || isColour(three[role]))) said.push(`The rest ${MAIN.length - own.length > 1 ? 'are lighter and darker versions' : 'is a lighter or darker version'} of your own ${brand.length > 1 ? 'colours' : 'colour'}.`);
   } else if (source && isNear(three.ground, [main]) | isNear(three.panel, [main])) said.push(`It starts from the ${source}.`);
   const from = lchOf(three.panel).c > lchOf(three.ground).c ? three.panel : three.ground, gap = Math.abs(hueGap(lchOf(from).h, lchOf(three.accent).h));
-  if (isColour(from) && isColour(three.accent)) said.push(gap > 150 ? `The accent is nearly opposite the ${nameOf(from)} on the colour wheel.` : gap > 80 ? `The accent is a long way round the colour wheel from the ${nameOf(from)}.` : gap > 28 ? `The accent is a neighbour of the ${nameOf(from)} on the colour wheel.` : `The accent is the same kind of colour as the ${nameOf(from)}, lighter or darker.`);
+  if (isColour(from) && isColour(three.accent)) said.push(gap > 150 ? `The accent is nearly opposite the ${nameOf(from)} on the colour wheel.` : gap > 80 ? `The accent is a long way round the colour wheel from the ${nameOf(from)}.` : gap > 45 ? `The accent is some way round the colour wheel from the ${nameOf(from)}.` : gap > 28 ? `The accent is a neighbour of the ${nameOf(from)} on the colour wheel.` : `The accent is the same kind of colour as the ${nameOf(from)}, lighter or darker.`);
   return said.join(' ') || `Nearly all of it is quiet, and the ${nameOf(three.accent)} does the pointing.`;
 }
 
-function build({ layout, method, main, accent, second, brand, start, source, ease }) {
-  const shape = LAYOUTS[layout], native = shape.native(main), own = new Map(brand.map(hex => [hex.toUpperCase(), hex])), neutral = brand.filter(hex => !isColour(hex));
+function build({ layout, method, main, accent, second, brand, start, source, ease, given = null }) {
+  const shape = LAYOUTS[layout], native = given ? (lchOf(given.ground).l < 0.62 ? 'dark' : 'light') : shape.native(main), own = new Map(brand.map(hex => [hex.toUpperCase(), hex])), neutral = brand.filter(hex => !isColour(hex));
   const strong = brand.filter(isColour), mine = strong.length ? strong : brand, purple = start.some(bringsPurple);
-  // A tint of a blue can slide into purple by itself. Hold it on the blue side, or the pink one.
-  const hold = hex => { if (purple || !isPurple(hex) || own.has(hex.toUpperCase())) return hex; const { l, c, h } = lchOf(hex); return oklch(l, c, h < 300 ? 258 : 338); };
+  // A tint of a blue can slide into purple by itself. Hold it on the blue side, or the pink one. With a blue to
+  // begin from it always goes back to blue, and even a hint of lilac in the paper is held.
+  const blue = isColour(main) && lchOf(main).h > 225 && lchOf(main).h < 285;
+  const hold = hex => { if (purple || own.has(hex.toUpperCase())) return hex; const { l, c, h } = lchOf(hex); if (!isPurple(hex) && !(blue && c > 0.012 && h > 276 && h < 327)) return hex; return oklch(l, c, blue || h < 300 ? 258 : 338); };
   // The client's colours, and the shades and tints worked out from them, count as theirs.
   const theirs = hex => brand.some(one => distance(one, hex) < 0.01 || (isColour(one) && isColour(hex) && Math.abs(hueGap(lchOf(one).h, lchOf(hex).h)) < 14));
   const threes = {}, looks = new Set();
   for (const mode of ['light', 'dark']) {
-    const three = shape[mode](main, accent, second);
+    const three = !given ? shape[mode](main, accent, second) : mode === native ? { ...given } : { ...given, ground: mode === 'dark' ? deep(given.ground, 0.27, 0.05) : pale(given.ground, 0.04, 0.945) };
     // The client's own light neutral is used where white is wanted.
     if (three.ground === '#FFFFFF') three.ground = neutral.find(hex => lchOf(hex).l > 0.93) || three.ground;
     for (const role of ['ground', 'panel']) three[role] = hold(three[role]);
@@ -146,7 +153,7 @@ function build({ layout, method, main, accent, second, brand, start, source, eas
       three[swaps[0].role] = swaps[0].hex;
     }
     // For a client's brand only the theme they'll see first is judged on strength; for anything else, both.
-    const weak = (mode === native || !brand.length) && weakness(three, ease); if (weak) return { problem: weak };
+    const weak = (mode === native || !brand.length) && weakness(three, ease, hex => own.has(hex.toUpperCase())); if (weak) return { problem: weak };
     for (const look of tells(three, theirs)) if (look.theirs) looks.add(look.name); else return { problem: look.name };
     threes[mode] = Object.fromEntries(MAIN.map(role => [role, own.get(three[role].toUpperCase()) || three[role]]));
   }
@@ -155,6 +162,8 @@ function build({ layout, method, main, accent, second, brand, start, source, eas
     const three = threes[mode], words = Object.fromEntries(MAIN.map(role => [role, [...neutral].sort((a, b) => contrast(b, three[role]) - contrast(a, three[role]))[0]]));
     // A client's hex is handed back exactly as they wrote it.
     themes[mode] = Object.fromEntries(Object.entries(roles({ ...three, tone: main, words })).map(([role, hex]) => [role, own.get(hex.toUpperCase()) || (MAIN.includes(role) ? hex : hold(hex))]));
+    // Moving a tint off purple changes how it reads, by a hair or by enough. Whatever no longer reads falls back.
+    for (const { words: role, on, needs, ok } of checks(themes[mode])) if (!ok) themes[mode][role] = [themes[mode][`${on}-ink`], '#FFFFFF', '#000000'].find(hex => contrast(hex, three[on]) >= needs) || themes[mode][role];
     if (!purple && Object.values(themes[mode]).some(hex => isPurple(hex) && !own.has(hex.toUpperCase()))) return { problem: 'purple-indigo' };
   }
   const pairs = Object.fromEntries(Object.entries(themes).map(([mode, theme]) => [mode, checks(theme)]));
@@ -162,8 +171,9 @@ function build({ layout, method, main, accent, second, brand, start, source, eas
   const three = threes[native], added = start.length ? [...new Set(MAIN.map(role => three[role]))].filter(hex => isColour(hex) && !own.has(hex.toUpperCase()) && !isNear(hex, start)) : [];
   // Rotating a hue lands on orchid far more often than a person would choose it. It has to come from them.
   if (MAIN.some(role => orchid(three[role]) && !own.has(three[role].toUpperCase()) && !isNear(three[role], start))) return { problem: 'an orchid purple nobody asked for' };
-  const unused = brand.filter(hex => !Object.values(themes[native]).includes(hex));
-  return { layout, method, title: shape.name, native, themes, checks: pairs, shares: SHARES, main, source: source || null, why: describe({ three, main, start, brand, source, added }), how: three.accent.toUpperCase() === accent.toUpperCase() && !own.has(accent.toUpperCase()) ? METHODS[method] : null, added, unused, ownLooks: [...looks], problem: null };
+  // Left out: a colour of theirs that isn't one of the three. A white, a black or a grey counts if it's the words.
+  const unused = brand.filter(hex => !(isColour(hex) ? MAIN.map(role => three[role]) : Object.values(themes[native])).includes(hex));
+  return { layout, method, title: given ? 'Your own colours, side by side' : shape.name, native, themes, checks: pairs, shares: SHARES, main, source: source || null, why: describe({ three, main, start, brand, source, added, unused }), how: three.accent.toUpperCase() === accent.toUpperCase() && !own.has(accent.toUpperCase()) ? METHODS[method] : null, added, unused, ownLooks: [...looks], problem: null };
 }
 
 /** Plain measurements of the theme people see first. The pick and its reasons both come from these. */
@@ -194,6 +204,24 @@ function reasonsFor(best, list, brand) {
 function apart(a, b) {
   const x = a.themes[a.native], y = b.themes[b.native];
   return distance(x.ground, y.ground) * 0.5 + distance(x.panel, y.panel) * 0.35 + distance(x.accent, y.accent) * 0.25 + (a.layout === b.layout ? 0 : 0.06);
+}
+
+/**
+ * Every way of putting two or three of the client's colours in the same palette. Whatever is still
+ * missing is a tint, a shade, white, or an accent worked out from one of them. The strictest tests that
+ * leave anything standing are the ones used, and colours too alike to pass any of them still get one.
+ */
+function together(brand, start, rng) {
+  const three = brand.slice(0, 3), orders = three.length === 3 ? [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]].map(order => Object.fromEntries(order.map((at, i) => [MAIN[i], three[at]])))
+    : MAIN.flatMap(gap => { const [x, y] = MAIN.filter(role => role !== gap), [a, b] = three; return [[a, b], [b, a]].flatMap(([one, two]) => [a, b].flatMap(from => [
+      '#FFFFFF', pale(from, 0.03, 0.965), pale(from, 0.045, 0.945), deep(from, 0.27), atLightness(from, 0.84, 0.13), atLightness(from, 0.5), ...(gap === 'accent' ? Object.keys(METHODS).filter(method => method !== 'tonal').map(method => accentFor(from, method, rng)) : []),
+    ]).map(hex => ({ [x]: one, [y]: two, [gap]: hex }))); });
+  const seen = new Set(), unique = orders.filter(item => { const key = MAIN.map(role => item[role]).join(); return !seen.has(key) && seen.add(key); });
+  for (let ease = 0; ease < 4; ease++) {
+    const good = unique.map(given => build({ layout: 'pair', method: 'three', main: three.find(isColour) || three[0], accent: given.accent, brand, start, ease, given })).filter(item => !item.problem && three.every(hex => !item.unused.includes(hex)));
+    if (good.length) return good.map(item => ({ ...item, ...score(item, brand) }));
+  }
+  return [];
 }
 
 /**
@@ -244,6 +272,13 @@ export function candidates({ brand = [], colours = [], seed = 1, count = 4 }) {
     const next = good.reduce((best, item) => (gap(item) + item.total * 0.12 > gap(best) + best.total * 0.12 ? item : best));
     if (gap(next) < 0.03) break;
     chosen.push(next); good.splice(good.indexOf(next), 1);
+  }
+  // However the picks fell, one of them has all the client's colours in it.
+  const fits = Math.min(3, brand.length), whole = item => brand.length - item.unused.length >= fits;
+  if (brand.length > 1 && !chosen.some(whole)) {
+    const others = chosen.slice(0, count - 1), full = together(brand, start, rng).sort((a, b) => b.total - a.total), gap = item => Math.min(1, ...others.map(other => apart(item, other)));
+    const best = full.slice(0, Math.max(3, Math.ceil(full.length / 3))).reduce((top, item) => (!top || gap(item) > gap(top) ? item : top), null);
+    if (best) chosen.splice(0, chosen.length, ...others, { ...best, total: Math.min(best.total, 0.6) });
   }
   const list = chosen.map((item, index) => ({ id: String.fromCharCode(97 + index), ...item }));
   if (!list.length) return { seed, candidates: list, rejected, pick: null };

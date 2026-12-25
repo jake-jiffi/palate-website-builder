@@ -16,30 +16,40 @@ function lab(hex) {
 }
 const look = hex => { const [l, a, b] = lab(hex); return { l, c: Math.hypot(a, b), h: (Math.atan2(b, a) * 180 / Math.PI + 360) % 360 }; };
 const apart = (a, b) => { const x = lab(a), y = lab(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
-const purple = hex => { const { c, h } = look(hex); return c > 0.07 && h >= 268 && h <= 325; };
+// Navy is a dark, quiet blue that leans a little towards violet. It isn't purple, so purple starts later there.
+const navy = ({ l, c }) => l < 0.42 && c < 0.125, isViolet = (colour, least) => colour.c > least && colour.h >= (navy(colour) ? 276 : 268) && colour.h <= 327;
+const purple = hex => isViolet(look(hex), 0.07);
 
 // Every start is made from its number, so a failure can be run again by itself.
 let state = 0; const next = () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
 const anyHex = () => `#${Array.from({ length: 3 }, () => Math.floor(next() * 256).toString(16).padStart(2, '0')).join('')}`;
-const AWKWARD = [['#00B2A9'], ['#5C3A21'], ['#F7CAC9', '#92A8D1'], ['#fff'], ['#000'], ['#111', '#fff'], ['#808080'], ['#FFFF00'], ['#0000FF'], ['#E4002B', '#E5002C'], ['#777777', '#767676'], ['#F5F0E6', '#B5532A'], ['#0A0A0A', '#C6FF3D'], ['#7C3AED'], ['#7C3AED', '#fff'], ['#FDFDFD', '#FCFCFA'], ['#FFE4E1'], ['#000080', '#000090', '#0000A0']];
-const SUBJECTS = [['#C65D3B'], ['#23272B', '#A6432D'], ['#C81E3A', '#C06A3A'], ['#F0CDBE'], ['#8D7CC9'], ['#7FA594'], ['#E2A12C', '#4E5D6C']];
+const AWKWARD = [['#00B2A9'], ['#5C3A21'], ['#F7CAC9', '#92A8D1'], ['#fff'], ['#000'], ['#111', '#fff'], ['#808080'], ['#FFFF00'], ['#0000FF'], ['#E4002B', '#E5002C'], ['#777777', '#767676'], ['#F5F0E6', '#B5532A'], ['#0A0A0A', '#C6FF3D'], ['#7C3AED'], ['#7C3AED', '#fff'], ['#FDFDFD', '#FCFCFA'], ['#FFE4E1'], ['#000080', '#000090', '#0000A0'], ['#00B2A9', '#FF6F59'], ['#4179F6'], ['#4E7BE8'], ['#4B79F0'], ['#3E7CED'], ['#427CEB'], ['#1C2A5A'], ['#1B2A4A'], ['#14213D'], ['#1C2A5A', '#E4572E']];
+const SUBJECTS = [['#C65D3B'], ['#23272B', '#A6432D'], ['#C81E3A', '#C06A3A'], ['#F0CDBE'], ['#8D7CC9'], ['#7FA594'], ['#E2A12C', '#4E5D6C'], ['#1C2A5A'], ['#1F2A50'], ['#14213D', '#F2C14E']];
 function start(run) {
   state = run * 7919 + 17; next();
   if (run < AWKWARD.length * 10) return { brand: AWKWARD[run % AWKWARD.length], seed: 1 + Math.floor(run / AWKWARD.length) };
+  // Ordinary blues, where the words on them sit right at the limit.
+  if (run % 12 === 6) return { brand: [`#${[56 + next() * 32, 112 + next() * 24, 215 + next() * 40].map(v => Math.floor(v).toString(16).padStart(2, '0')).join('')}`], seed: Math.floor(next() * 1e9) };
   const kind = run % 6, seed = Math.floor(next() * 1e9);
   if (kind < 4) return { brand: Array.from({ length: [1, 1, 2, 3][kind] }, anyHex), seed };
   if (kind === 4) return { colours: SUBJECTS[run % SUBJECTS.length].map((hex, i) => ({ name: `thing ${i}`, hex })), seed };
   return { seed };
 }
-const faults = { none: [], missing: [], purple: [], unread: [], untrue: [], unnamed: [] };
+const faults = { none: [], missing: [], purple: [], unread: [], untrue: [], unnamed: [], apartFromIt: [], unsaid: [], warned: [] };
 for (let run = 0; run < TOTAL; run++) {
   const input = start(run), { candidates: list, pick } = candidates(input), where = JSON.stringify(input), brand = input.brand || [], begun = [...brand, ...(input.colours || []).map(item => item.hex)];
   if (list.length < 2) faults.none.push(where);
   const strong = brand.filter(hex => look(hex).c > 0.045), mine = strong.length ? strong : brand;
+  // At least one choice has every colour they gave, up to the three that fit. A white or a grey can be the words.
+  const has = (item, hex) => { const first = item.themes[item.native]; return (look(hex).c > 0.045 ? ['ground', 'panel', 'accent'].map(role => first[role]) : Object.values(first)).includes(hex); };
+  if (brand.length > 1 && !list.some(item => brand.filter(hex => has(item, hex)).length === Math.min(3, brand.length))) faults.apartFromIt.push(where);
   for (const item of list) {
+    const left = brand.filter(hex => !has(item, hex));
+    if (left.length !== item.unused.length || left.some(hex => !item.unused.includes(hex)) || Boolean(left.length) !== /leaves out your/.test(item.why)) faults.unsaid.push(`${where} ${item.id} leaves out ${left.join(' ') || 'nothing'}: ${item.why}`);
+    if (item.ownLooks.includes('purple-indigo') && !brand.some(hex => isViolet(look(hex), 0.045))) faults.warned.push(`${where} ${item.id}`);
     const first = item.themes[item.native], main = ['ground', 'panel', 'accent'].map(role => first[role]), at = `${where} ${item.id}`;
     if (brand.length && !mine.some(hex => main.some(used => used === hex))) faults.missing.push(at);
-    const purpleStart = begun.some(hex => { const { c, h } = look(hex); return c > 0.045 && h >= 266 && h <= 327; }); // a plum brand is a purple brand
+    const purpleStart = begun.some(hex => { const { c, h } = look(hex); return c > 0.045 && h >= (navy(look(hex)) ? 276 : 268) && h <= 327; }); // a plum brand is a purple brand, a navy one isn't
     for (const theme of Object.values(item.themes)) {
       if (!purpleStart && Object.values(theme).some(purple)) faults.purple.push(at);
       if (!brand.length && purpleStart && purple(theme.accent) && look(theme.ground).c < 0.06) faults.purple.push(at);
@@ -47,6 +57,7 @@ for (let run = 0; run < TOTAL; run++) {
     }
     // Anything strongly coloured that isn't close to a colour they gave has to be named as added.
     if (begun.length) for (const hex of main) if (look(hex).c > 0.06 && begun.every(own => { const gap = Math.abs(((look(own).h - look(hex).h + 540) % 360) - 180); return look(own).c < 0.045 || gap > 32; }) && !item.added.includes(hex)) faults.unnamed.push(`${at} ${hex}`);
+    if (/neighbour/.test(item.why)) { const from = look(first.panel).c > look(first.ground).c ? first.panel : first.ground, gap = Math.abs(((look(from).h - look(first.accent).h + 540) % 360) - 180); if (gap > 50) faults.untrue.push(`${at} neighbours ${Math.round(gap)} degrees apart: ${from} ${first.accent}`); }
     if (/every colour is your own/i.test(item.why) && main.some(hex => !brand.includes(hex))) faults.untrue.push(`${at} ${item.why}`);
   }
   // Each reason for the pick is measured again here, against every other palette on the page.
@@ -69,3 +80,6 @@ test('no purple or indigo in any role, in light or dark, unless they brought it'
 test('every word reads', () => report('unread'));
 test('a colour nobody gave is named as added', () => report('unnamed'));
 test('every reason given is true', () => report('untrue'));
+test('one of the choices has all the colours they gave, together', () => report('apartFromIt'));
+test('a choice that leaves one of their colours out says so', () => report('unsaid'));
+test('nobody is told their navy is a purple that AI sites use', () => report('warned'));
