@@ -21,8 +21,8 @@ const { phone, email } = facts, other = [phone.text && `ring ${phone.text}`, ema
     // Said beside the field, in words that help. Without this script the browser says it.
     form.noValidate = true;
     const wrong = (field: HTMLInputElement) => {
-      const name = (field.labels?.[0]?.textContent || field.name).replace(/\s+/g, ' ').replace(/[?:*\s]+$/, '').trim(), id = `${field.name.replace(/\W+/g, '-')}-wrong`, note = form.querySelector<HTMLElement>(`#${id}`);
-      const say = field.validity.valid ? '' : field.validity.valueMissing ? (field.type === 'checkbox' ? 'Tick this to send.' : `This one's needed: ${name.toLowerCase()}.`) : field.type === 'email' ? "That email address doesn't look right." : field.validationMessage;
+      const id = `${field.name.replace(/\W+/g, '-')}-wrong`, note = form.querySelector<HTMLElement>(`#${id}`);
+      const say = field.validity.valid ? '' : field.validity.valueMissing ? (field.type === 'checkbox' ? 'Tick this to send.' : 'This one is needed.') : field.type === 'email' ? "That email address doesn't look right." : field.validationMessage;
       if (!say) { note?.remove(); field.removeAttribute('aria-invalid'); field.removeAttribute('aria-describedby'); return false; }
       const spot = note || Object.assign(document.createElement('span'), { id, className: 'enquiry_wrong' }); spot.textContent = say; if (!note) field.after(spot);
       field.setAttribute('aria-invalid', 'true'); field.setAttribute('aria-describedby', id); return true;

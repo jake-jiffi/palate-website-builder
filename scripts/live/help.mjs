@@ -30,7 +30,7 @@ Where the site gives two values for one thing, fix it or explain it under "disag
 {"commands":[{"scope":"check","argv":["npm","run","check"]},{"scope":"build","argv":["npm","run","build"]},{"scope":"system","argv":["node","scripts/palate.mjs","system","check"]},{"scope":"seo","argv":["node","scripts/palate.mjs","seo","check"]},{"scope":"facts","argv":["node","scripts/palate.mjs","facts","check"]}],"reviews":[{"scope":"browser","path":".palate/evidence/browser.json","result":"passed"},{"scope":"taste","path":".palate/grade/local-grade.json","result":"passed"}]}
 browser.json: {"cases":[{"name":"enquiry journey","result":"passed"}]}, one for each journey walked.
 taste is the file grade-local.mjs writes. If it never started, send {"scope":"taste","unjudged":"<reason>"}. If it ran but couldn't judge, add "unjudged" beside the path. Either way the site stays unverified.
-${run} verify --check    changes nothing; says whether the last one still holds`],
+${run} verify --check    says whether the last one still holds`],
 ];
 const MORE = [
   [['system'], `${run} system guide    what the site is made of: read it before adding a page, section or part

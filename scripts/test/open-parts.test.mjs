@@ -32,7 +32,7 @@ test('on a phone the bar is there until the form is, big enough for a thumb, and
 });
 test('every state of the form: what is missing, not sent, too quick, and sent', { skip }, async () => {
   let host = await standInHost(project); const page = await open(host); try {
-    await press(page); await wait(100); let now = await look(page); assert.deepEqual(now.wrong, ["This one's needed: your name.", "This one's needed: phone or email.", "This one's needed: what do you need."]); assert.equal(now.focus, 'name'); assert.equal(now.result, '');
+    await press(page); await wait(100); let now = await look(page); assert.deepEqual(now.wrong, ['This one is needed.', 'This one is needed.', 'This one is needed.']); assert.equal(now.focus, 'name'); assert.equal(now.result, '');
     await fill(page, { name: 'Priya Nair', 'phone or email': '0400 000 142', message: 'A wing chair that has gone at the knees.' }); assert.deepEqual((await look(page)).wrong, [], 'each note goes as its field is put right');
     // No key on the host: it says so, keeps the message, and gives another way.
     await wait(1800); await press(page); await wait(600); now = await look(page); assert.equal(now.result, 'failed'); assert.match(now.said, /wasn't sent\. Please ring 02 5550 0120\./); assert.match(now.message, /wing chair/); assert.equal(inbox.length, 0);
