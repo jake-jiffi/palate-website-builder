@@ -52,3 +52,7 @@ test('with the address connected, it says you\'re open, and what is proven and w
   await run('open', 'inbox', { to: 'arlo@wattlestreet.example' }); assert.equal((await run('open')).open, false); assert.match(read(project, 'GUIDE.md'), /Enquiries aren't reaching anyone yet/);
 });
 test('a CLAUDE.md somebody wrote is left alone', async () => { write(project, 'CLAUDE.md', 'mine'); await run('open', 'guide'); assert.equal(read(project, 'CLAUDE.md'), 'mine'); });
+test('the owner\'s page can be read in any site\'s colours', async () => {
+  const { colours } = await import('../live/open/guide.mjs'), { contrast, parseColour } = await import('../live/drift/values.mjs'), ratio = (a, b) => contrast(parseColour(a), parseColour(b));
+  for (const design of [null, {}, { background: '#ffffff', text: '#888', accent: '#ffe600', onAccent: '#fff' }, { background: '#0b0b0c', text: '#eee', accent: '#111' }, { background: 'oklch(0.97 0.02 90)', text: '#222', accent: 'hsl(12 60% 45%)', onAccent: 'white' }, { background: '#f00', text: '#0f0', accent: '#f00' }, { background: 'nonsense', text: 'var(--x)', accent: 'rgba(0,0,0,.02)' }]) { const c = colours(design); assert.ok(ratio(c.ink, c.ground) >= 4.5, JSON.stringify([design, c])); assert.ok(ratio(c.onBand, c.band) >= 4.5, JSON.stringify([design, c])); }
+});

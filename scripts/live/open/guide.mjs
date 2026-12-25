@@ -83,17 +83,20 @@ This is a Palate site (Astro). The commands below are \`node scripts/palate.mjs 
 }
 
 const esc = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-/** The site's own colours and type, held to a contrast anybody can read. */
+/** The site's own colours, held to a contrast anybody can read: { ground, ink, band, onBand }. */
+export function colours(design) {
+  const white = parseColour('#fff'), black = parseColour('#000'), solid = (value, on) => { const colour = value && parseColour(value); return colour && over(colour, on); };
+  const ground = solid(design?.background, white) || white, reads = (on, least, ...choices) => choices.filter(Boolean).find(colour => contrast(colour, on) >= least) || (contrast(white, on) > contrast(black, on) ? white : black);
+  const ink = reads(ground, 7, solid(design?.text, ground)), accent = solid(design?.accent, ground), band = accent && distance(accent, ground) >= 0.12 ? accent : ink, onBand = reads(band, 4.5, solid(design?.onAccent, band), ground, ink);
+  return { ground: toHex(ground), ink: toHex(ink), band: toHex(band), onBand: toHex(onBand) };
+}
 async function brand(project) {
   const root = ['dist', 'dist/client'].map(name => path.join(project, name)).find(at => fs.existsSync(path.join(at, 'index.html'))); let design = null;
   if (root) try { const { pageCss, readDesign } = await import(pathToFileURL(path.join(starter, 'src/launch/design.mjs')).href), file = path.join(root, 'index.html'); design = readDesign(pageCss(fs.readFileSync(file, 'utf8'), file, root), root); } catch { /* the plain page still says everything */ }
-  const white = parseColour('#fff'), black = parseColour('#171717'), solid = (value, on) => { const colour = value && parseColour(value); return colour && over(colour, on); };
-  const ground = solid(design?.background, white) || white, reads = (on, least, ...choices) => choices.filter(Boolean).find(colour => contrast(colour, on) >= least) || (contrast(white, on) > contrast(black, on) ? white : black);
-  const ink = reads(ground, 7, solid(design?.text, ground)), accent = solid(design?.accent, ground), band = accent && distance(accent, ground) >= 0.12 ? accent : ink, onBand = reads(band, 4.5, solid(design?.onAccent, band), ground, ink);
   const wanted = new Map(); for (const [role, face] of [['heading', design?.heading], ['body', design?.body]]) wanted.set(role, face?.family || []);
   const faces = []; for (const { family, file } of design?.faces || []) if ([...wanted.values()].flat().includes(family) && !faces.some(face => face.family === family)) { try { const data = file.startsWith('data:') ? file : `data:font/woff2;base64,${fs.readFileSync(file).toString('base64')}`; if (data.length < 400_000) faces.push({ family, data }); } catch { /* the fallback is used */ } }
   const stack = role => [...wanted.get(role).map(name => (/^(?:serif|sans-serif|monospace|system-ui|ui-[\w-]+|cursive)$/.test(name) ? name : `"${name.replace(/"/g, '')}"`)), 'system-ui', 'sans-serif'].join(', ');
-  return { ground: toHex(ground), ink: toHex(ink), band: toHex(band), onBand: toHex(onBand), heading: stack('heading'), body: stack('body'), weight: /^\d+$/.test(design?.heading.weight || '') ? design.heading.weight : '700', upper: Boolean(design?.heading.upper), faces };
+  return { ...colours(design), heading: stack('heading'), body: stack('body'), weight: /^\d+$/.test(design?.heading.weight || '') ? design.heading.weight : '700', upper: Boolean(design?.heading.upper), faces };
 }
 
 export function page(c, look) {
