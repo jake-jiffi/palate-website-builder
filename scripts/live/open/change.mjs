@@ -32,7 +32,7 @@ export async function changeBare(project, { from, to }) {
 export async function report(project, finish, say, hint = '') {
   const asked = await settle(project), built = finish(), shows = built?.shows ? tell(project, built.shows) : undefined;
   return {
-    ok: !built?.failed, say: [...say, ...asked.say], ...(shows && { shows }), ...(asked.changed.length && { changed: asked.changed }), ...(asked.ask.length && { ask: asked.ask }), ...(asked.quotes.length && { quotes: asked.quotes }),
+    ok: !built?.failed, say: [...say, ...asked.say], ...(shows && { shows }), ...(asked.ask.length && { ask: asked.ask }), ...(asked.quotes.length && { quotes: asked.quotes }),
     next: [built?.failed ? `The site didn't build: ${built.failed} Put that right and build it again.` : built ? `Read the owner every line in "shows": it's what now reads differently on the finished pages${built.others ? ', with anything else changed since the last build' : ''}.` : 'Build the site, then show the owner each page that says it.',
       shows?.some(line => !/What Google is told/.test(line) && /\([^)]*(?:day|closed)[^)]*\)/.test(line.split('is now').pop())) && 'Where a line now carries a day in brackets, reword it so it reads well, with the times still from `facts`.', asked.next, hint, 'Look at each page on a phone, to see nothing wrapped badly.'].filter(Boolean).join(' '),
   };

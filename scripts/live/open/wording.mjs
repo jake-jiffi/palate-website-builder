@@ -70,7 +70,7 @@ function placeOf(doc, text, start, end) {
 }
 /**
  * Puts new words where the old ones were. An item with `read` is tied to the record from then on; one without is
- * only retyped. `{ text, tied }`, and `tied` is false when this page can't hold the record's wording.
+ * only retyped. `{ text, moved }`, and `moved(at)` says where an untouched place is now.
  */
 export function replaceIn(file, text, items, tie = true) {
   let doc = null; try { doc = readSource(file, text); } catch { /* retyped, then */ }
@@ -79,7 +79,7 @@ export function replaceIn(file, text, items, tie = true) {
   for (const item of items) {
     const place = can && item.read ? placeOf(doc, text, item.start, item.end) : null, key = place && (place.token || place.attr);
     if (place?.kind === 'words') { edits.push({ ...item, text: `{${item.read}}` }); tied++; } else if (place?.kind === 'template') { edits.push({ ...item, text: `\${${item.read}}` }); tied++; }
-    else if (key) { whole.set(key, [...(whole.get(key) || []), item]); tied++; } else { const mark = text.slice(0, item.start).match(/=\s*(['"])[^'"]*$|[\s([,:](['"])[^'"\n]*$/), by = mark?.[1] || mark?.[2]; edits.push({ ...item, text: by && doc && item.next.includes(by) ? item.next.replaceAll(by, by === '"' ? '&quot;' : `\\${by}`) : item.next }); }
+    else if (key) { whole.set(key, [...(whole.get(key) || []), item]); tied++; } else { const mark = text.slice(0, item.start).match(/=(['"])[^'"]*$|[\s([{,:=](['"])[^'"\n]*$/), by = mark?.[1] || mark?.[2]; edits.push({ ...item, text: by && item.next.includes(by) ? item.next.replaceAll(by, mark[1] ? (by === '"' ? '&quot;' : '&#39;') : `\\${by}`) : item.next }); }
   }
   for (const [key, list] of whole) {
     const string = key.type !== undefined, [from, to] = string ? [key.start + 1, key.end - 1] : [key.valueStart, key.end - 1], raw = piece => (string ? piece.replace(/`|\$\{/g, '\\$&') : piece.replace(/\\/g, '\\\\')); let body = '', at = from;
@@ -92,5 +92,7 @@ export function replaceIn(file, text, items, tie = true) {
     next = !file.endsWith('.astro') ? line + next : /^\s*(?:<!--[\s\S]*?-->\s*)*---[^\S\n]*\r?\n/.test(next) ? next.replace(/^(\s*(?:<!--[\s\S]*?-->\s*)*---[^\S\n]*\r?\n)/, `$1${line}`) : `---\n${line}---\n${next}`;
   }
   if (tied) try { readSource(file, next); } catch { return replaceIn(file, text, items, false); } // never leave a page that can't be read
-  return { text: next, tied: tied === items.length };
+  // Where a place that wasn't changed has ended up.
+  const shift = next.length - edits.reduce((size, edit) => size + edit.text.length - (edit.end - edit.start), text.length);
+  return { text: next, moved: at => at + shift + edits.filter(edit => edit.end <= at).reduce((by, edit) => by + edit.text.length - (edit.end - edit.start), 0) };
 }

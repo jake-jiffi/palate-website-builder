@@ -47,45 +47,54 @@ function blocksOf(file, text, doc) {
 const declared = (tokens, i) => { for (let at = i - 1; at >= 0 && i - at < 16 && tokens[at].value !== ';'; at--) if (/^(?:const|let|var)$/.test(tokens[at].value)) return String(tokens[at + 1]?.value ?? ''); return String(tokens[i - 2]?.value ?? ''); };
 /** Strings in code, each with its key, what sits beside it, and whether its list or object is named as somebody's words. */
 function strings(tokens) {
-  const frames = [{ list: [], theirs: false }], out = [];
+  const frames = [{ list: [], theirs: false, up: null }], out = [];
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i], frame = frames.at(-1), before = tokens[i - 1]?.value, key = before === '=' ? declared(tokens, i) : before === ':' ? String(tokens[i - 2]?.value ?? '') : frame.key || '';
-    if (token.type === 'punct' && '{(['.includes(token.value)) { frames.push({ list: [], theirs: frame.theirs || SOMEBODY.test(key), key: token.value === '[' ? key : '' }); continue; }
+    if (token.type === 'punct' && '{(['.includes(token.value)) { frames.push({ list: [], up: frame, theirs: frame.theirs || SOMEBODY.test(key), key: token.value === '[' ? key : '' }); continue; }
     if (token.type === 'punct' && '})]'.includes(token.value)) { if (frames.length > 1) frames.pop(); continue; }
     if (!['string', 'template'].includes(token.type) || tokens[i + 1]?.value === ':' || before === 'from' || before === 'import') continue;
     const one = { ...token, key, frame, theirs: frame.theirs || SOMEBODY.test(key) }; if (frames.length > 1) frame.list.push(one); out.push(one);
   }
-  return out.map(one => ({ ...one, beside: one.frame.list.filter(other => other !== one && other.type === 'string').map(other => other.value).join(' ') }));
+  // What the thing it belongs to is called: the name beside it, or beside whatever holds it.
+  const called = one => { for (let frame = one.frame; frame; frame = frame.up) { const beside = frame.list.filter(other => other !== one && other.type === 'string' && other.value.length < 60), name = beside.find(other => NAMED.test(other.key)) || (frame === one.frame && frame.list.length < 4 && beside[0]); if (name) return [name.value]; } return []; };
+  return out.map(one => ({ ...one, under: called(one), beside: one.frame.list.filter(other => other !== one && other.type === 'string').map(other => other.value).join(' ') }));
 }
+const NAMED = /^(?:name|title|label|heading|shop|store|place|location|town|suburb|city|branch|who|person)$/i;
 const theirElement = element => /^(?:blockquote|q|cite|figcaption)$/.test(element.name) || SOMEBODY.test(`${element.name} ${element.attributes.filter(item => /^(?:class|class:list|id|data-[\w-]+|aria-label|itemprop)$/.test(item.name)).map(item => `${item.name} ${item.value}`).join(' ')}`);
 
-/** Every passage in a file: `{ start, text, words, before, key, quoted(from, to) }`. `words` lines up with `text`, letter for letter, and `before` is what's said just ahead of it or beside it. */
-export function passages(file, text) {
+/** Every passage in a file, in order: `{ start, text, words, before, under, key, quoted(from, to) }`. `words` lines up with `text`, letter for letter. `before` is what's said just ahead of it or beside it, and `under` the headings over it, or the name of the item it belongs to. */
+export function passages(file, text) { return read(file, text).sort((a, b) => a.start - b.start); }
+function read(file, text) {
   // A page about reviews has words of its own. A file of data named for them doesn't.
-  const theirs = !/^src\/(?:pages|components|layouts)\//.test(file) && /testimon|reviews?|quotes?/i.test(file.split('/').at(-1)); let doc = null; if (/\.(?:astro|[cm]?[jt]sx?|html)$/.test(file)) try { doc = readSource(file, text); } catch { /* a line at a time, then */ }
+  const theirs = !/^src\/(?:pages|components|layouts)\//.test(file) && /testimon|reviews?|quotes?/i.test(file.split('/').at(-1)); let doc = null; if (/\.(?:astro|[cm]?[jt]sx?|html|json)$/.test(file)) try { doc = readSource(file.replace(/\.json$/, '.js'), text); } catch { /* a line at a time, then */ }
   if (!doc) return lines(file, text, theirs);
   const out = [], add = (start, raw, words, own, more = {}) => { const quotes = marked(words); out.push({ start, text: raw, words, before: '', ...more, quoted: (from, to) => theirs || own || quotes.some(([a, z]) => a < to && z > from) || doc.elements.some(item => item.openEnd < start + to && item.end > start + from && theirElement(item)) }); };
   const blocks = blocksOf(file, text, doc).filter(block => !doc.elements.some(item => item.name === 'svg' && item.start <= block.start && item.end >= block.end)), inTag = [];
-  for (const [i, block] of blocks.entries()) add(block.start, text.slice(block.start, block.end), block.words, SIGNED.test(blocks[i + 1]?.words || ''), { before: blocks[i - 1]?.words || '' });
+  const heads = blocks.map(block => ({ at: block.start, level: Number(doc.elements.findLast(item => /^h[1-6]$/.test(item.name) && item.openEnd <= block.start && item.end >= block.end)?.name[1] || 0), words: block.words })).filter(head => head.level);
+  const over = at => { const out = []; for (const head of heads) { if (head.at >= at) break; out.length = Math.min(out.length, head.level - 1); out[head.level - 1] = head.words; } return out.filter(Boolean); };
+  for (const [i, block] of blocks.entries()) add(block.start, text.slice(block.start, block.end), block.words, SIGNED.test(blocks[i + 1]?.words || ''), { before: blocks[i - 1]?.words || '', under: over(block.start) });
   const drawing = element => { for (let up = element; up; up = up.parent) if (up.name === 'svg') return true; return false; };
   for (const element of doc.elements) {
     const own = theirElement(element);
     if (!drawing(element)) for (const item of element.attributes) {
       if (!reads(element, item)) continue;
-      if (item.kind === 'text' && !item.bare) add(item.valueStart, item.value, plain(item.value), own || SOMEBODY.test(item.name), { key: item.name, before: element.attributes.filter(one => one !== item && one.kind === 'text' && !/^(?:class|id|href|src)$/.test(one.name)).map(one => one.value).join(' ') });
-      else for (const token of strings(item.tokens || [])) inTag.push({ ...token, theirs: own || SOMEBODY.test(item.name) || token.theirs });
+      if (item.kind === 'text' && !item.bare) add(item.valueStart, item.value, plain(item.value), own || SOMEBODY.test(item.name), { key: item.name, under: over(element.start), before: element.attributes.filter(one => one !== item && one.kind === 'text' && !/^(?:class|id|href|src)$/.test(one.name)).map(one => one.value).join(' ') });
+      else for (const token of strings(item.tokens || [])) inTag.push({ ...token, under: [...over(element.start), ...token.under], theirs: own || SOMEBODY.test(item.name) || token.theirs });
     }
     // Labels for search engines, typed out by hand.
     if (element.name === 'script' && element.raw && element.attributes.some(item => /json/.test(item.value))) for (const one of lines('labels.json', element.raw.text, theirs)) out.push({ ...one, start: one.start + element.raw.start });
   }
-  for (const token of [...inTag, ...strings(doc.code)]) { const raw = text.slice(token.start + 1, token.end - 1); add(token.start + 1, raw, plain(raw), token.theirs, { key: token.key, before: token.beside }); }
+  for (const token of [...inTag, ...strings(doc.code)]) { const raw = text.slice(token.start + 1, token.end - 1); add(token.start + 1, raw, plain(raw), token.theirs, { key: token.key, before: token.beside, under: token.under }); }
   return out;
 }
 function lines(file, text, theirs) {
-  const out = [], prose = !/\.(?:json|ya?ml)$/.test(file); let at = 0;
-  for (const line of text.split('\n')) {
-    const words = plain(line), quotes = prose ? marked(words) : [], own = theirs || (prose ? /^\s*>/.test(line) : SOMEBODY.test(/^\s*["']?([\w-]+)["']?\s*:/.exec(line)?.[1] || ''));
-    out.push({ start: at, text: line, words, before: '', quoted: (from, to) => own || quotes.some(([a, z]) => a < to && z > from) }); at += line.length + 1;
+  const out = [], prose = !/\.(?:json|ya?ml)$/.test(file), rows = text.split('\n'), heads = []; let at = 0;
+  // In a list of data, the item is named by whichever of its lines says a name.
+  const item = i => { const starts = row => /^\s*-\s/.test(row), deep = row => /^\s*/.exec(row)[0].length; let from = i, to = i + 1; while (from > 0 && !starts(rows[from]) && rows[from].trim()) from--; while (to < rows.length && rows[to].trim() && !(starts(rows[to]) && deep(rows[to]) <= deep(rows[from]))) to++; const names = rows.slice(from, to).map(row => /^\s*(?:-\s*)?["']?([\w-]+)["']?\s*:\s*["']?(.+?)["']?\s*$/.exec(row)).filter(found => found && NAMED.test(found[1])); return names.length ? [names[0][2]] : []; };
+  for (const [i, line] of rows.entries()) {
+    const words = plain(line), quotes = prose ? marked(words) : [], own = theirs || (prose ? /^\s*>/.test(line) : SOMEBODY.test(/^\s*["']?([\w-]+)["']?\s*:/.exec(line)?.[1] || '')), head = prose && /^(#{1,6})\s+(.*)$/.exec(line), value = !prose && /^\s*(?:-\s*)?["']?[\w-]+["']?\s*:\s*["']?/.exec(line)?.[0].length || 0;
+    out.push({ start: at + value, text: line.slice(value), words: words.slice(value), before: '', under: prose ? heads.filter(Boolean) : item(i), quoted: (from, to) => own || quotes.some(([a, z]) => a < to && z > from) }); at += line.length + 1;
+    if (head) { heads.length = Math.min(heads.length, head[1].length - 1); heads[head[1].length - 1] = head[2]; }
   }
   return out;
 }

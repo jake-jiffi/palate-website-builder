@@ -32,7 +32,7 @@ async function changeWords(project, input) {
   const finish = around(project), record = inRecord(project, from, to); note(project, { from, to });
   const pictures = filesOf(project).length && fs.existsSync(path.join(project, 'public')) && fs.readdirSync(path.join(project, 'public'), { recursive: true }).some(file => /(?:og|social|share)[^/]*\.(?:png|jpe?g|webp)$/i.test(String(file)));
   const done = await report(project, finish, [record ? `"${to}" is on record now, in place of "${from}". Everything that reads the record follows.` : `"${from}" isn't one of the facts on record, so nothing follows by itself.`, ...(pictures ? ['If the old one is printed inside a picture, that picture still needs replacing.'] : [])]);
-  return { ...done, changed: [...(record ? ['src/site.ts'] : []), ...(done.changed || [])] };
+  return { ...done, changed: record ? ['src/site.ts'] : [] };
 }
 /** Changes it in the record's facts, and leaves the record's sentences to the owner. */
 function inRecord(project, from, to) {

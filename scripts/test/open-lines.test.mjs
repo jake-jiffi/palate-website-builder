@@ -28,12 +28,12 @@ test('no command changes a typed line, whoever it is about', async t => {
 });
 test('the owner is asked once, about every line, with where it is and what it would become', async t => {
   const body = Array.from({ length: 9 }, (_, n) => `<p>Line ${n + 1} is until 5pm.</p>`).join(''), project = await studio(t, { [about]: page('About', `<h1>Hours</h1>${body}<blockquote>My bowl was fired by 5pm the same day.</blockquote>`) }), done = await fact(project, { from: '5pm', to: '4pm' }), said = done.say.join('\n');
-  assert.match(said, /9 lines were typed by hand and still say the old one\. I haven't changed them.*Shall I change them all, or should some stay\?/); for (let n = 1; n < 10; n++) assert.match(said, new RegExp(`${n}\\. The about page(?:, beside "Hours")?: "Line ${n} is until 5pm\\." would become "Line ${n} is until 4pm\\."`)); assert.doesNotMatch(said, /more\b/);
+  assert.match(said, /9 lines were typed by hand and still say the old one\. I haven't changed them.*Shall I change them all, or should some stay\?/); for (let n = 1; n < 10; n++) assert.match(said, new RegExp(`${n}\\. The about page: "Line ${n} is until 5pm\\." would become "Line ${n} is until 4pm\\."`)); assert.doesNotMatch(said, /more\b/);
   assert.match(said, /Left alone, because it's somebody else's words: The about page: "My bowl was fired by 5pm the same day\."/); assert.equal(done.quotes.length, 1); assert.ok(!every(done).some(line => /bowl/.test(line)));
 });
 test('yes to all, less the ones they name: each yes reads the record from then on, and each no is never asked again', async t => {
   const project = await studio(t, { [shop]: SECOND }), done = await fact(project, { from: '5pm', to: '4pm' }), other = done.ask.find(line => line.file === shop), was = read(project, shop);
-  await assert.rejects(fact(project, { lines: 'all' }), /owner's own words/); await assert.rejects(fact(project, { lines: ['zzzzzz'], said: 'yes' }), /No open line has the id "zzzzzz"/);
+  await assert.rejects(fact(project, { lines: 'all' }), /owner's own words/); await assert.rejects(fact(project, { lines: ['zzzzzz'], said: 'yes' }), /The last question had no line with the id "zzzzzz"/);
   const answer = await fact(project, { lines: 'all', leave: [other.id], said: 'Yes, but not Mittagong, that is the other shop' }); assert.equal(answer.ok, true); assert.match(answer.say.join(' '), /1 line changed\. 1 stays as it is, and I won't ask about it again\./);
   assert.match(read(project, about), /We're open until \{facts\.hours\.closes\('Tu-Fr'\)\}\./); assert.equal(read(project, shop), was);
   write(project, 'dist/index.html', '<!doctype html><html lang="en"><head><title>x</title></head><body><main><h1>x</h1><p>We\'re open Tuesday to Friday, 9am to 5pm.</p></main></body></html>'); assert.doesNotMatch((await audit(project, { browse: false })).output, /recorded opening hours don't/, 'the audit knows they said no'); fs.rmSync(path.join(project, 'dist'), { recursive: true });
@@ -43,7 +43,7 @@ test('yes to all, less the ones they name: each yes reads the record from then o
 });
 test('a question nobody answers stays open, in status, the audit, the publish check and the next change', async t => {
   const project = await studio(t, { 'src/pages/notes.md': 'We\'re open until 5pm.\n' }); write(project, 'dist/index.html', '<!doctype html><html lang="en"><head><title>x</title></head><body><main><h1>x</h1></main></body></html>'); assert.equal((await run(project, 'status')).unanswered, undefined);
-  await fact(project, { from: '5pm', to: '4pm' }); const says = /2 lines somebody typed still say what your site said before a change: The about page, beside "Contact": "We're open until 5pm\."; The notes page: "We're open until 5pm\."\. Shall I change them/;
+  await fact(project, { from: '5pm', to: '4pm' }); const says = /2 lines somebody typed still say what your site said before a change: The about page: "We're open until 5pm\."; The notes page: "We're open until 5pm\."\. Shall I change them/;
   assert.match((await run(project, 'status')).unanswered, says); assert.match((await audit(project, { browse: false })).tell.join(' '), says); await run(project, 'open'); assert.match(read(project, 'GUIDE.md'), /2 lines somebody typed still say/); assert.match((await run(project, 'keep', null, { event: 'start' })).say.join(' '), says);
   const again = await fact(project, { from: '4pm', to: '3pm' }); assert.deepEqual(again.ask.map(line => line.becomes), ["We're open until 3pm.", "We're open until 3pm."], 'the old lines are asked about again, with the newest time');
   await fact(project, { lines: 'all', said: 'yes' }); assert.equal((await run(project, 'status')).unanswered, undefined); assert.doesNotMatch((await audit(project, { browse: false })).tell.join(' '), /somebody typed/);
@@ -53,11 +53,11 @@ test('publishing goes ahead, and says it every time', async () => {
   for (let n = 0; n < 2; n++) { const answer = await kept(project, 'publish', async () => ({ ok: true, active: true, say: [], do: '' })); assert.equal(answer.ok, true); assert.match(answer.live, /1 line somebody typed still says.*"We're open until 5pm\."/); assert.match(answer.say.join(), /Shall I change it/); }
   const heard = await kept(project, 'publish', async () => ({ ok: true, active: true, say: ['x'], do: '', live: `Also this. ${(await run(project, 'status')).unanswered}` })); assert.equal(heard.live.match(/somebody typed/g).length, 1, 'once is enough');
 });
-test('a line that can\'t read the record is retyped after a yes, and follows by itself from then on', async t => {
+test('a line that can\'t read the record is retyped after a yes, and is asked about at the next change', async t => {
   const project = await studio(t, { 'src/pages/notes.md': 'We\'re open until 5:00 pm.\n', 'src/data/words.json': '{"foot":"Open until 5pm"}\n' }); edit(project, 'src/site.ts', "summary: ''", "summary: 'Pots by the water, open until 5pm.'");
   assert.equal((await fact(project, { from: '5pm', to: '4pm' })).ask.length, 4); assert.match(read(project, 'src/site.ts'), /open until 5pm\./); await fact(project, { lines: 'all', said: 'All of them' });
   assert.match(read(project, 'src/pages/notes.md'), /until 4:00 pm\./); assert.match(read(project, 'src/data/words.json'), /until 4pm"/); assert.match(read(project, 'src/site.ts'), /open until 4pm\./);
-  const next = await fact(project, { from: '4pm', to: '3:30pm' }); assert.equal(next.ask, undefined, JSON.stringify(next.ask)); assert.match(read(project, 'src/pages/notes.md'), /until 3:30 pm\./); assert.match(read(project, 'src/data/words.json'), /until 3:30pm"/); assert.match(read(project, 'src/site.ts'), /open until 3:30pm\./);
+const next = await fact(project, { from: '4pm', to: '3:30pm' }); assert.deepEqual(next.ask.map(line => line.becomes).sort(), ['Open until 3:30pm', 'Pots by the water, open until 3:30pm.', "We're open until 3:30 pm."], 'nothing typed ever follows by itself'); await fact(project, { lines: 'all', said: 'yes' }); assert.match(read(project, 'src/pages/notes.md'), /until 3:30 pm\./);
 });
 test('a line one time can\'t answer is asked about in words, and stays open until it is written', async t => {
   const project = await studio(t, { [about]: page('About', '<h1>Hours</h1><p>We\'re open until 5pm on weekdays.</p><dl><dt>Friday</dt><dd>9am to 5pm</dd><dt>Tuesday</dt><dd>9am to 5pm</dd></dl><p>Tue-Fri 9-5</p>') }), done = await fact(project, { hours: ['Tu-Th 09:00-17:00', 'Fr 09:00-15:00'] });

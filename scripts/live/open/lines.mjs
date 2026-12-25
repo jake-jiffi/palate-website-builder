@@ -1,24 +1,29 @@
 // Lines somebody typed that say a fact which has since changed. Palate never changes one on its own: "We're open
 // until 5pm" can be a second shop, the bakery's answer in an interview, or the owner's. So the owner is asked,
-// with every line in front of them. What they say is kept: a yes ties the line to the record, a no is remembered,
-// and a question nobody has answered stays open. It's worked out afresh each time from what the facts used to be.
+// with every line in front of them. An answer covers the lines that question showed, as they stood when it was
+// asked: each is kept with its words and what's around it, and one that no longer matches in exactly one place is
+// left alone and asked about again. Nothing is ever told apart by where it sits in a file.
 import fs from 'node:fs';
 import path from 'node:path';
 import { atomicJson, confined, fail, listFiles, readState, sha256 } from '../project.mjs';
-import { lineAt } from '../drift/parse.mjs';
-import { isPage, partName, routeOf, words as spoken } from '../drift/source.mjs';
+import { lineAt, readSource } from '../drift/parse.mjs';
+import { isPage, partName, routeOf, siteGraph, words as spoken } from '../drift/source.mjs';
 import { DAYS, week, dialled, opens, closes } from './hours.mjs';
 import { MONEY, SPAN, TIME, passages, sentence } from './passages.mjs';
 import { RECORD, readRecord } from './record.mjs';
 import { daysSaid, inShape, replaceIn, shortDays, timesIn } from './wording.mjs';
-import { around, namer, tell } from './shown.mjs';
+import { around as around_, namer, tell } from './shown.mjs';
 
 export const LEDGER = '.palate/facts.json';
 const quote = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), one = (count, single, many) => (count === 1 ? single : many);
-export const readLedger = project => { let kept = {}; try { kept = JSON.parse(fs.readFileSync(path.join(project, LEDGER), 'utf8')); } catch { /* nothing has changed yet */ } return { was: [], leave: [], yours: [], ...kept }; };
+/** `was` holds what each fact used to be. `files` says which change each file was first here for. `asked` is the last question, and `leave` the lines that stay. */
+export const readLedger = project => { let kept = {}; try { kept = JSON.parse(fs.readFileSync(path.join(project, LEDGER), 'utf8')); } catch { /* nothing has changed yet */ } return { n: 0, was: [], files: {}, asked: [], leave: [], ...kept }; };
 const saveLedger = (project, kept) => { fs.mkdirSync(confined(project, '.palate'), { recursive: true }); atomicJson(confined(project, LEDGER), { ...kept, was: kept.was.slice(-60) }); };
-/** Keeps what a fact used to be: { hours }, { price, was } or { from, to }. */
-export function note(project, entry) { const kept = readLedger(project); saveLedger(project, { ...kept, was: [...kept.was.filter(old => !(entry.from && (old.from === entry.to || old.from === entry.from))).map(old => (entry.from && old.to === entry.from ? { ...old, to: entry.to } : old)), entry] }); }
+/** Keeps what a fact used to be: { hours }, { price, was } or { from, to }. An old value is only looked for in files that were here when it changed. */
+export function note(project, entry) {
+  const kept = readLedger(project), n = kept.n + 1, was = kept.was.filter(old => !(entry.from && (old.from === entry.to || old.from === entry.from))).map(old => (entry.from && old.to === entry.from ? { ...old, to: entry.to } : old));
+  saveLedger(project, { ...kept, n, was: [...was, { ...entry, n }], files: Object.fromEntries(filesOf(project).map(file => [file, kept.files[file] || n])) });
+}
 
 export const thingOf = line => { const [amount] = new RegExp(MONEY).exec(line) || [], thing = amount && line.slice(0, line.indexOf(amount)).replace(/\b(?:from|starts?(?: at)?|is|at|for|only)\s*$/i, '').replace(/[\s:,–-]+$/, '').trim(); return thing && thing.length > 2 ? thing : null; };
 export const amountOf = line => new RegExp(MONEY).exec(line || '')?.[0] || null;
@@ -83,82 +88,125 @@ export function filesOf(project) {
 /** In the record, only its sentences are typed. Its facts are the facts. */
 export const typedIn = (file, passage) => file !== RECORD || /^(?:summary|description)$/.test(passage.key || '');
 const QUOTED = 'it\'s somebody else\'s words';
-/** The few words beside a short line that say which one it is. */
-const label = (before, text) => { const near = show(before.replace(/[\u0000\u0003]/g, ' ')); return near && near.length < 40 && !/[.!?]/.test(near) && show(text).split(' ').length < 9 ? near : ''; };
 const show = text => text.replace(/<[^>]*>/g, ' ').replace(/^[^<]*>|<[^>]*$/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&(?:ndash|mdash);/g, '–').replace(/&(?:rsquo|lsquo|apos|#39);|\\'/g, "'").replace(/&(?:ldquo|rdquo|quot);/g, '"').replace(/^\s*(?:[-*]|#+)\s/, ' ').replace(/\s+/g, ' ').replace(/ (?=[.,!?])/g, '').trim();
-const named = file => (file === RECORD ? 'Your short description' : isPage(file) ? (routeOf(file) === '/' ? 'The home page' : `The ${spoken(routeOf(file).split('/').filter(Boolean).at(-1))} page`) : file.startsWith('public/') ? `The file ${path.basename(file)}` : `The "${spoken(partName(file))}" part`);
-
-/** Every typed line that says something the record no longer does: { id, file, line, on, says, becomes, quote, items }. `becomes` is null when it needs new words. */
-export function staleLines(project, site) {
-  const { was } = readLedger(project), out = new Map(); if (!was.length) return [];
-  const b = site?.business || {}, hours = was.filter(old => old.hours).map(old => old.hours), prices = was.filter(old => old.price), words = was.filter(old => old.from), facts = site?.business ? known(site) : new Map(), can = fs.existsSync(path.join(project, 'src/launch/facts.ts'));
-  for (const file of filesOf(project)) {
-    const text = fs.readFileSync(path.join(project, file), 'utf8'), seen = new Set();
-    for (const passage of passages(file, text)) {
-      if (!typedIn(file, passage)) continue;
-      const items = [...(hours.length ? staleTimes(passage, hours, b.hours || []) : []), ...(prices.length ? stalePrices(passage, prices, b.prices || []) : []), ...words.flatMap(old => readIn(passage, old.from, old.to)).map(item => ({ ...item, read: facts.get(item.next) || null }))];
-      for (const item of items) {
-        const start = passage.start + item.index; if (seen.has(start)) continue; seen.add(start);
-        const [from, to] = sentence(passage.words, item.index), key = `${file}:${passage.start + from}`, line = out.get(key) || { file, line: lineAt(text, start), from: passage.start + from, raw: passage.text.slice(from, to), link: /^tel:/.test(item.text), beside: label(passage.before, passage.text), apart: '', why: '', items: [] };
-        if (passage.quoted(item.index, item.index + item.text.length)) line.apart = QUOTED; else if (item.apart && !line.items.length) line.apart ||= item.apart; else if (!item.apart && line.apart !== QUOTED) line.apart = ''; line.why ||= item.why || ''; if (item.apart && line.items.length) continue; line.items.push({ start, end: start + item.text.length, next: item.next, read: can && file !== RECORD ? item.read : null }); out.set(key, line);
-      }
-    }
-  }
-  let called = null; const placeName = file => { if (!isPage(file)) return named(file); try { called ||= namer(project); } catch { called = () => ''; } const name = called([routeOf(file)]); return /^the /.test(name) ? `The ${name.slice(4)}` : named(file); };
-  const nth = new Map();
-  return [...out.values()].map(({ from, raw, link, ...line }) => {
-    const said = text => (link ? `the link that dials ${text.trim().replace(/^tel:/, '')}` : show(text)), next = line.items.every(item => item.next !== null) ? [...line.items].sort((a, z) => z.start - a.start).reduce((text, item) => text.slice(0, item.start - from) + item.next + text.slice(item.end - from), raw) : null, says = said(raw);
-    const key = `${line.file}\n${line.beside}\n${says}`, count = nth.get(key) || 0; nth.set(key, count + 1);
-    return { id: sha256(`${key}\n${count || ''}`).slice(0, 6), ...line, nth: count, on: placeName(line.file), says, becomes: next === null ? null : said(next) };
-  });
-}
-const kept = (list, line) => list.some(item => item.file === line.file && item.says === line.says && (item.beside || '') === (line.beside || '') && (item.nth || 0) === (line.nth || 0) && Boolean(item.apart) === Boolean(line.apart));
-const memory = ({ file, says, beside, nth }) => ({ file, says, ...(beside && { beside }), ...(nth && { nth }) });
-/** The ones nobody has answered for. Somebody else's quote needs no answer. */
-export async function unanswered(project) {
-  try { if (!readLedger(project).was.length) return []; const site = await readRecord(project).catch(() => null), { leave } = readLedger(project); return staleLines(project, site).filter(line => !line.apart && !kept(leave, line)); } catch { return []; }
-}
-const cut = text => (text.length > 220 ? `${text.slice(0, 217)}...` : text), row = line => `${line.on}${line.beside ? `, beside "${line.beside}"` : ''}: "${cut(line.says)}"`;
-/** One sentence for whatever reports on the site, naming every line. '' when there are none. */
-export async function openQuestion(project) { const lines = await unanswered(project); return lines.length ? `${lines.length} ${one(lines.length, 'line', 'lines')} somebody typed still ${one(lines.length, 'says', 'say')} what your site said before a change: ${lines.map(row).join('; ')}. Shall I change ${one(lines.length, 'it, or is it', 'them, or are some')} about something else?` : ''; }
-
-/** Changes these lines: tied to the record where the page can read it, retyped where it can't. Returns the files changed, and the retyped lines as they now read. */
-function change(project, lines) {
-  const files = new Set(), retyped = [];
-  for (const file of new Set(lines.map(line => line.file))) {
-    const mine = lines.filter(line => line.file === file), at = path.join(project, file), text = fs.readFileSync(at, 'utf8'), done = replaceIn(file, text, mine.flatMap(line => line.items));
-    if (done.text !== text) { fs.writeFileSync(confined(project, file), done.text); files.add(file); } if (!done.tied) retyped.push(...mine.map(line => ({ ...memory(line), says: line.becomes })));
-  }
-  return { files: [...files], retyped };
-}
-/** After a fact has changed in the record: lines the owner has called theirs before follow it, and the rest become one question. */
-export async function settle(project) {
-  const site = await readRecord(project).catch(() => null), ledger = readLedger(project), lines = staleLines(project, site).filter(line => !kept(ledger.leave, line)), follow = lines.filter(line => !line.apart && line.becomes && kept(ledger.yours, line)), done = change(project, follow);
-  if (follow.length) saveLedger(project, { ...ledger, yours: [...ledger.yours.filter(item => !kept(follow, item)), ...done.retyped] });
-  const left = follow.length ? staleLines(project, site).filter(line => !kept(ledger.leave, line)) : lines, ask = left.filter(line => !line.apart), quotes = left.filter(line => line.apart);
-  // Said once, so they aren't brought up at every change from then on.
-  if (quotes.length) { const now = readLedger(project); saveLedger(project, { ...now, leave: [...now.leave, ...quotes.map(line => ({ ...memory(line), apart: line.apart }))] }); }
-  return { changed: done.files, ...question(ask, quotes) };
-}
-function question(ask, quotes) {
-  const plain = ({ id, file, line, on, beside, says, becomes, why, apart }) => ({ id, file, line, on, ...(beside && { beside }), says, becomes, ...(why && { why }), ...(apart && { apart }) }), reasons = [...new Set(quotes.map(line => line.apart))];
-  return {
-    ask: ask.map(plain), quotes: quotes.map(plain),
-    say: [
-      ...(ask.length ? [`${ask.length} ${one(ask.length, 'line was', 'lines were')} typed by hand and still ${one(ask.length, 'says', 'say')} the old one. I haven't changed ${one(ask.length, 'it', 'them')}, because only you know whether ${one(ask.length, 'it\'s', 'each one is')} about you. Shall I change ${one(ask.length, 'it', 'them all, or should some stay')}?`, ...ask.map((line, index) => `${index + 1}. ${row(line)} ${line.becomes ? `would become "${cut(line.becomes)}"` : `needs new words, because ${line.why || 'one time won\'t do any more'}`}`)] : []),
-      ...reasons.map(why => `Left alone, because ${why}: ${quotes.filter(line => line.apart === why).map(row).join('; ')}`),
-    ],
-    next: ask.length ? 'Ask the owner about the lines in one question, with every one of them in it. Record what they say: {"lines":"all","said":"<their words>"}, and "leave":["<id>"] for any that stay. A line that needs new words is written with them, with its times from `facts`. Never answer for them.' : quotes.length ? 'If the owner says one in "quotes" is theirs after all, change it by its id: {"lines":["<id>"],"said":"<their words>"}.' : '',
+const flat = text => show(text.replace(/[\u0000\u0003]/g, ' ')), NEAR = 240;
+/** What each file is to the owner: the page it is, or the pages that show it. Worked out when there's something to say. */
+function placer(project) {
+  let graph = null, pages = [], called = () => ''; try { called = namer(project); } catch { /* not built yet */ }
+  const page = file => { const name = called([routeOf(file)]); return /^the /.test(name) ? name : routeOf(file) === '/' ? 'the home page' : `the ${spoken(routeOf(file).split('/').filter(Boolean).at(-1))} page`; };
+  const showing = file => { if (!graph) try { const all = filesOf(project).filter(name => name.startsWith('src/')), docs = new Map(); for (const name of all) try { docs.set(name, readSource(name, fs.readFileSync(path.join(project, name), 'utf8'))); } catch { docs.set(name, { elements: [], code: [] }); } graph = siteGraph(project, all, docs); pages = all.filter(isPage); } catch { return []; } return pages.filter(name => graph.reach([name]).has(file)); };
+  return file => {
+    const up = text => text[0].toUpperCase() + text.slice(1); if (file === RECORD) return 'Your short description'; if (isPage(file)) return up(page(file)); if (file.startsWith('public/')) return `The file ${path.basename(file)}`;
+    const on = showing(file), what = `"${spoken(partName(file))}"`; return !on.length ? `The ${what} ${/\.(?:json|ya?ml|ts|mjs|js)$/.test(file) ? 'list' : 'part'}` : on.length > 3 ? `${on.length} pages, in ${what}` : `${up(on.map(page).join(' and '))}, in ${what}`;
   };
 }
-/** The owner's answer: { lines: 'all' | [ids], leave: [ids], said }. */
+
+/** 5pm can be anybody's. An old phone number or email address was only ever the business's, so it's looked for on every page, whenever that was written. */
+const lasting = old => Boolean(old.from) && (isPhone(old.from) || /\S@\S/.test(old.from));
+/** Every typed line that says something the record no longer does. `becomes` is null when it needs new words, and `apart` says why a line isn't one to ask about. */
+export function staleLines(project, site) {
+  const ledger = readLedger(project), out = []; if (!ledger.was.length) return out;
+  const b = site?.business || {}, facts = site?.business ? known(site) : new Map(), can = fs.existsSync(path.join(project, 'src/launch/facts.ts'));
+  for (const file of filesOf(project)) {
+    const since = ledger.files[file], was = ledger.was.filter(old => !since || old.n >= since || lasting(old)); if (!was.length) continue;
+    const text = fs.readFileSync(path.join(project, file), 'utf8'), all = passages(file, text), seen = new Set(), here = new Map(), hours = was.filter(old => old.hours).map(old => old.hours), prices = was.filter(old => old.price), words = was.filter(old => old.from);
+    for (const [at, passage] of all.entries()) {
+      if (!typedIn(file, passage)) continue;
+      const items = [...(hours.length ? staleTimes(passage, hours, b.hours || []) : []), ...(prices.length ? stalePrices(passage, prices, b.prices || []) : []), ...words.flatMap(old => readIn(passage, old.from, old.to).map(item => ({ ...item, read: facts.get(item.next) || null, lasting: lasting(old) })))];
+      for (const item of items) {
+        const start = passage.start + item.index; if (seen.has(start)) continue; seen.add(start);
+        const [from, to] = sentence(passage.words, item.index), begins = passage.start + from, line = here.get(begins) || { file, line: lineAt(text, start), start: begins, raw: passage.text.slice(from, to), link: /^tel:/.test(item.text), at, from, to, fresh: !since, apart: '', why: '', items: [] };
+        if (passage.quoted(item.index, item.index + item.text.length)) line.apart = QUOTED; else if (item.apart && !line.items.length) line.apart ||= item.apart; else if (!item.apart && line.apart !== QUOTED) line.apart = ''; line.why ||= item.why || ''; if (item.lasting) line.fresh = false; if (item.apart && line.items.length) continue; line.items.push({ start, end: start + item.text.length, next: item.next, read: can && file !== RECORD ? item.read : null }); here.set(begins, line);
+      }
+    }
+    const mine = [...here.values()].map(({ at, from, to, link, ...line }) => {
+      const passage = all[at], near = (step, own) => { let said = own; for (let i = at + step; said.length < NEAR && all[i]; i += step) said = step < 0 ? `${flat(all[i].words)} ${said}` : `${said} ${flat(all[i].words)}`; return flat(step < 0 ? said.slice(-NEAR) : said.slice(0, NEAR)); };
+      const over = passage.under.map(flat), before = flat(passage.before), beside = before && before.length < 40 && !/[.!?]/.test(before) && !over.includes(before) && flat(line.raw).split(' ').length < 9 ? before : '';
+      return { ...line, text, over, under: (file === RECORD || (isPage(file) && over.length < 2) ? '' : over.at(-1)) || '', beside, above: near(-1, flat(passage.words.slice(0, from))), below: near(1, flat(passage.words.slice(to))), ...wording(line.raw, line.start, line.items, link) };
+    });
+    // Its words, and everything round it, are all there is to know it by.
+    for (const line of mine) { const like = mine.filter(other => other.raw === line.raw); line.count = like.length; line.twin = like.filter(other => around(other) === around(line)).length > 1; line.id = sha256(`${file}\n${line.raw}\n${around(line)}`).slice(0, 6); }
+    out.push(...mine);
+  }
+  return out;
+}
+const around = line => JSON.stringify([line.over, line.above, line.below]);
+/** The line as it is and as it would be, whole. A very long one keeps what's round each change, so the two never look the same. */
+function wording(raw, start, items, link) {
+  const list = [...items].sort((a, z) => a.start - z.start), ready = list.every(item => item.next !== null), said = text => (link ? `the link that dials ${text.trim().replace(/^tel:/, '')}` : flat(text));
+  const put = (from, to, changed) => { let text = '', at = from; for (const item of list) { const [a, z] = [item.start - start, item.end - start]; if (a < from || z > to) continue; text += raw.slice(at, a) + (changed ? item.next : raw.slice(a, z)); at = z; } return text + raw.slice(at, to); };
+  const windows = []; if (flat(raw).length > 420) for (const item of list) { const a = Math.max(0, raw.lastIndexOf(' ', Math.max(0, item.start - start - 90)) + 1), end = raw.indexOf(' ', item.end - start + 90), z = end < 0 ? raw.length : end; if (windows.length && a <= windows.at(-1)[1]) windows.at(-1)[1] = z; else windows.push([a, z]); } else windows.push([0, raw.length]);
+  const view = changed => windows.map(([a, z]) => `${a ? '... ' : ''}${said(put(a, z, changed))}${z < raw.length ? ' ...' : ''}`).join(' ').replaceAll('... ...', '...'); return { says: view(false), becomes: ready ? view(true) : null };
+}
+/** A line as it stood, for the ledger. */
+const kept = ({ id, file, raw, over, above, below, count, says, becomes, apart, twin }) => ({ id, file, raw, over, above, below, count, says, becomes, ...(apart && { apart }), ...(twin && { twin }) });
+/** Is this that line, with nothing about it changed? Two that can't be told apart are neither of them. */
+const same = (entry, line) => !line.twin && !entry.twin && entry.file === line.file && entry.raw === line.raw && entry.count === line.count && Boolean(entry.apart) === Boolean(line.apart) && around(entry) === around(line);
+const only = (entry, lines) => { const found = lines.filter(line => same(entry, line)); return found.length === 1 ? found[0] : null; };
+/**
+ * The ones nobody has answered for. A quote needs no answer. On a page written since the fact changed, an old
+ * time or price is that page's own business, unless it's a line already being asked about that has moved there.
+ */
+const waiting = (lines, { asked, leave }) => lines.filter(line => !line.apart && !leave.some(entry => same(entry, line)) && (!line.fresh || asked.some(entry => !entry.apart && entry.raw === line.raw)));
+async function look(project) { const site = await readRecord(project).catch(() => null); return staleLines(project, site); }
+export async function unanswered(project) { try { const ledger = readLedger(project); return ledger.was.length ? waiting(await look(project), ledger) : []; } catch { return []; } }
+
+/** Each line as the owner is told it: where it is, and its words. Two that would read the same say what comes before them, or after. Any that still do can't be told apart by anybody. */
+function rowsOf(project, lines) {
+  const place = lines.length ? placer(project) : null, tail = text => (text.length > 60 ? `...${text.slice(text.indexOf(' ', text.length - 60))}` : text), head = text => (text.length > 60 ? `${text.slice(0, text.lastIndexOf(' ', 60))} ...` : text);
+  const base = line => `${place(line.file)}${line.under ? `, under "${line.under}"` : ''}${line.beside ? `, beside "${line.beside}"` : ''}`, more = [() => '', line => (line.above ? `, after "${tail(line.above)}"` : ', first of all'), line => `, after "${tail(line.above)}" and before "${head(line.below)}"`];
+  let rows = lines.map(line => `${base(line)}: "${line.says}"`); for (const extra of more.slice(1)) rows = rows.map((row, i) => (rows.filter(other => other === row).length > 1 ? `${base(lines[i])}${extra(lines[i])}: "${lines[i].says}"` : row));
+  for (const [i, line] of lines.entries()) if (rows.filter(row => row === rows[i]).length > 1) line.twin = true;
+  return rows;
+}
+const still = count => `${count} ${one(count, 'line', 'lines')} somebody typed still ${one(count, 'says', 'say')} what your site said before a change`, shall = count => `Shall I change ${one(count, 'it, or is it', 'them, or are some')} about something else?`;
+/** One sentence for whatever reports on the site, naming every line. '' when there are none. */
+export async function openQuestion(project) { const lines = await unanswered(project); return lines.length ? `${still(lines.length)}: ${rowsOf(project, lines).join('; ')}. ${shall(lines.length)}` : ''; }
+/** The same as a list, for the owner's page. */
+export async function openList(project) { const lines = await unanswered(project); return lines.length ? [`${still(lines.length)}. ${shall(lines.length)}`, ...rowsOf(project, lines)] : []; }
+
+/** Changes these lines: tied to the record where the page can read it, retyped where it can't. Returns the files changed, and where an untouched place in one is now. */
+function change(project, lines) {
+  const files = [], moved = new Map();
+  for (const file of new Set(lines.map(line => line.file))) {
+    const mine = lines.filter(line => line.file === file), done = replaceIn(file, mine[0].text, mine.flatMap(line => line.items));
+    if (done.text !== mine[0].text) { fs.writeFileSync(confined(project, file), done.text); files.push(file); moved.set(file, done.moved); }
+  }
+  return { files, moved: (file, at) => (moved.get(file) || (place => place))(at) };
+}
+/** After a fact has changed in the record: every typed line that says the old one becomes one question. */
+export async function settle(project) {
+  const lines = await look(project), ledger = readLedger(project), ask = waiting(lines, ledger), apart = lines.filter(line => line.apart && !line.fresh && !ledger.leave.some(entry => same(entry, line))), told = question(project, ask, apart);
+  // What's left alone is said once, so it isn't brought up at every change from then on.
+  saveLedger(project, { ...ledger, asked: [...ask, ...apart].map(kept), leave: [...ledger.leave, ...apart.filter(line => !line.twin).map(kept)] }); return told;
+}
+function question(project, ask, apart) {
+  const all = [...ask, ...apart], said = rowsOf(project, all), row = line => said[all.indexOf(line)], place = ({ id, file, line, under, beside, says, becomes, why, apart: left, twin }) => ({ id, file, line, ...(under && { under }), ...(beside && { beside }), says, becomes, ...(why && { why }), ...(left && { apart: left }), ...(twin && { twin }) }), clear = ask.filter(line => !line.twin), alike = ask.filter(line => line.twin);
+  return {
+    ask: ask.map(place), quotes: apart.map(place),
+    say: [
+      ...(clear.length ? [`${clear.length} ${one(clear.length, 'line was', 'lines were')} typed by hand and still ${one(clear.length, 'says', 'say')} the old one. I haven't changed ${one(clear.length, 'it', 'them')}, because only you know whether ${one(clear.length, 'it\'s', 'each one is')} about you. Shall I change ${one(clear.length, 'it', 'them all, or should some stay')}?`, ...clear.map((line, index) => `${index + 1}. ${row(line)} ${line.becomes ? `would become "${line.becomes}"` : `needs new words, because ${line.why || 'one time won\'t do any more'}`}`)] : []),
+      ...(alike.length ? [`I can't tell these apart, so I won't change any of them until you say what's different about each: ${[...new Set(alike.map(row))].map(text => `${text} (${alike.filter(line => row(line) === text).length} times)`).join('; ')}`] : []),
+      ...[...new Set(apart.map(line => line.apart))].map(why => `Left alone, because ${why}: ${apart.filter(line => line.apart === why).map(row).join('; ')}`),
+    ],
+    next: [clear.length && 'Ask the owner about the lines in one question, with every one of them in it. Record what they say: {"lines":"all","said":"<their words>"}, and "leave":["<id>"] for any that stay. It covers these lines and no others. A line that needs new words is written with them, with its times from `facts`. Never answer for them.', alike.length && 'Lines that read the same with the same words round them are changed by hand, once the owner has said which is which.', !clear.length && apart.length && 'If the owner says one in "quotes" is theirs after all, change it by its id: {"lines":["<id>"],"said":"<their words>"}.'].filter(Boolean).join(' '),
+  };
+}
+/** The owner's answer to the last question: { lines: 'all' | [ids], leave: [ids], said }. It reaches the lines that question showed, where they still stand as they did. */
 export async function answer(project, input) {
   if (typeof input.said !== 'string' || !input.said.trim()) fail('Record it in the owner\'s own words: {"lines":"all","said":"..."}. Never answer for them.');
+  const ledger = readLedger(project), { asked } = ledger, wanted = input.lines === 'all' ? null : [input.lines ?? []].flat().map(String), leave = [input.leave ?? []].flat().map(String), strange = [...(wanted || []), ...leave].find(id => !asked.some(entry => entry.id === id));
+  if (strange) fail(`The last question had no line with the id "${strange}". ${asked.length ? `It had: ${asked.map(entry => `${entry.id} "${entry.says}"`).join('; ')}` : 'Nothing is waiting for an answer.'}`); if (!wanted && input.lines === undefined && !leave.length) fail('Say which lines: {"lines":"all"} or {"lines":["<id>"]}, and "leave":["<id>"] for any that stay.');
   // One left alone as a quote can be changed too, when the owner names it.
-  const open = await unanswered(project), apart = staleLines(project, await readRecord(project).catch(() => null)).filter(line => line.apart), wanted = input.lines === 'all' ? null : [input.lines ?? []].flat().map(String), leave = [input.leave ?? []].flat().map(String), strange = [...(wanted || []), ...leave].find(id => ![...open, ...apart].some(line => line.id === id));
-  if (strange) fail(`No open line has the id "${strange}". ${open.length ? `The open ones are: ${open.map(line => `${line.id} ${row(line)}`).join('; ')}` : 'Nothing is waiting for an answer.'}`); if (!wanted && input.lines === undefined && !leave.length) fail('Say which lines: {"lines":"all"} or {"lines":["<id>"]}, and "leave":["<id>"] for any that stay.');
-  const yes = [...open.filter(line => !leave.includes(line.id) && (!wanted || wanted.includes(line.id))), ...apart.filter(line => wanted?.includes(line.id))], can = yes.filter(line => line.becomes), words = yes.filter(line => !line.becomes), stay = open.filter(line => leave.includes(line.id)), finish = around(project), done = change(project, can), ledger = readLedger(project);
-  saveLedger(project, { ...ledger, leave: [...ledger.leave, ...stay.map(line => ({ ...memory(line), said: input.said.trim() }))], yours: [...ledger.yours, ...done.retyped] });
-  const built = done.files.length ? finish() : null, rest = await unanswered(project), said = [can.length && `${can.length} ${one(can.length, 'line', 'lines')} changed.`, stay.length && `${stay.length} ${one(stay.length, 'stays', 'stay')} as ${one(stay.length, 'it is', 'they are')}, and I won't ask about ${one(stay.length, 'it', 'them')} again.`, words.length && `${words.length} ${one(words.length, 'needs', 'need')} new words from you: ${words.map(row).join('; ')}`].filter(Boolean), waiting = rest.filter(line => !words.some(item => item.id === line.id));
-  return { ok: !built?.failed && !words.length, say: [...said, ...(waiting.length ? [`Still waiting for your answer: ${waiting.map(row).join('; ')}`] : [])], changed: done.files, ...(built?.shows && { shows: tell(project, built.shows) }), ...(rest.length && { ask: question(rest, []).ask }), next: built?.failed ? `The site didn't build: ${built.failed} Put that right and build it again.` : `${done.files.length ? built ? 'Read the owner every line in "shows". ' : 'Build the site, then show the owner each page that changed. ' : ''}${words.length ? 'Write the new words with the owner, with times from `facts`, such as {facts.hours.closes(\'Mo-Fr\')}. ' : ''}Look at each page on a phone, to see nothing wrapped badly.` };
+  const now = await look(project), found = entry => only(entry, now), yes = asked.filter(entry => !entry.twin && !leave.includes(entry.id) && (wanted ? wanted.includes(entry.id) : !entry.apart)), no = asked.filter(entry => leave.includes(entry.id) && !entry.twin), ready = yes.filter(entry => entry.becomes), good = ready.filter(entry => found(entry)?.becomes === entry.becomes), stay = no.filter(found), lost = [...ready.filter(entry => !good.includes(entry)), ...no.filter(entry => !stay.includes(entry))];
+  const finish = around_(project), unsaid = yes.length - ready.length, stays = [...ledger.leave.filter(entry => !good.some(line => line.id === entry.id)), ...stay], stood = stays.map(entry => [entry, found(entry)]), done = change(project, good.map(found)), after = await look(project);
+  // A line that stays is known by what's round it, and that may be what has just changed.
+  const still = stood.map(([entry, line]) => { const place = line && after.find(one => one.file === line.file && one.start === done.moved(line.file, line.start)); return place ? kept(place) : entry; }), next = { ...readLedger(project), leave: still }, rest = waiting(after, next), again = question(project, rest, []); saveLedger(project, { ...next, asked: rest.map(kept) });
+  const built = done.files.length ? finish() : null;
+  return {
+    ok: !built?.failed && !unsaid,
+    say: [[good.length && `${good.length} ${one(good.length, 'line', 'lines')} changed.`, stay.length && `${stay.length} ${one(stay.length, 'stays as it is', 'stay as they are')}, and I won't ask about ${one(stay.length, 'it', 'them')} again.`, lost.length && `${lost.length} ${one(lost.length, 'has', 'have')} changed since I asked, so I left ${one(lost.length, 'it', 'them')} alone.`, unsaid && `${unsaid} ${one(unsaid, 'needs', 'need')} new words from you.`].filter(Boolean).join(' '), ...again.say].filter(Boolean),
+    changed: done.files, ...(built?.shows && { shows: tell(project, built.shows) }), ...(rest.length && { ask: again.ask }),
+    next: [built?.failed ? `The site didn't build: ${built.failed} Put that right and build it again.` : done.files.length ? built ? 'Read the owner every line in "shows".' : 'Build the site, then show the owner each page that changed.' : '', again.next, 'Look at each page on a phone, to see nothing wrapped badly.'].filter(Boolean).join(' '),
+  };
 }
