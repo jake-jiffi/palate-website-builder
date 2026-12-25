@@ -12,25 +12,26 @@ import { changeFact } from './drift/fact.mjs';
 import { seoCheck, factsCheck, tasteEvidence, probeRelease } from './gates.mjs';
 import { audit } from './audit/index.mjs';
 import { auditFinished, heldToIt } from './audit/publish.mjs';
-import { wasFinished } from './drift/check.mjs';
+import { isFinished, recordOnline, unrecorded } from './drift/check.mjs';
+import { reasonGiven, wayPast, within } from './guard.mjs';
 import { palette } from './palette/index.mjs';
 import { motionCheck } from './motion/check.mjs';
 import { look } from './look.mjs';
 import { help } from './help.mjs';
-import { open } from './open/index.mjs';
+import { kept, open, reach, refresh, remembered } from './open/index.mjs';
 import { oldSite } from './open/old-site.mjs';
-import { remember, undo } from './open/undo.mjs';
+import { undo } from './open/undo.mjs';
 
 const runtimeRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 function options(args) {
   const parsed = { command: args.shift() || 'status' };
   if (['--help', 'help'].includes(parsed.command)) return { command: 'help', topic: args[0] };
   if (args.includes('--help')) return { command: 'help', topic: parsed.command };
-  if (['checkpoint', 'media', 'system', 'seo', 'facts', 'motion'].includes(parsed.command)) parsed.action = args.shift();
+  if (['checkpoint', 'media', 'system', 'seo', 'facts', 'motion', 'online'].includes(parsed.command)) parsed.action = args.shift();
   if (['audit', 'open'].includes(parsed.command) && args[0] && !args[0].startsWith('--')) parsed.action = args.shift();
   while (args.length) {
     const flag = args.shift();
-    if (!['--project', '--input', '--expect', '--op', '--id', '--into', '--event', '--page', '--check'].includes(flag)) fail(`Unknown argument: ${flag}`);
+    if (!['--project', '--input', '--expect', '--op', '--id', '--into', '--event', '--page', '--anyway', '--check'].includes(flag)) fail(`Unknown argument: ${flag}`);
     const key = flag.slice(2);
     if (key === 'check') parsed[key] = true;
     else { if (!args.length || args[0].startsWith('--')) fail(`Missing value for ${flag}`); parsed[key] = args.shift(); }
@@ -260,8 +261,11 @@ function runVerification(project, state, input) {
     if (PINNED[review.scope]) fail(`The ${review.scope} scope cannot be a supplied review; run ${PINNED[review.scope].join(' ')}.`);
     if (review.scope === 'browser') browserCases(project, review);
     const taste = review.scope === 'taste' ? tasteEvidence(project, review) : {};
-    checks.push({ scope: review.scope, kind: 'supplied-review', result: review.result, ...taste, ...proof(project, review) });
+    // Ran and couldn't judge is the same as never ran: nobody graded it.
+    checks.push({ scope: review.scope, kind: 'supplied-review', result: taste.unjudged ? 'failed' : review.result, ...taste, ...proof(project, review) });
   }
+  // What the search check would say to the owner is passed on, so nobody has to go and find it.
+  const seo = checks.find(check => check.scope === 'seo' && check.path); let tell = []; try { tell = JSON.parse(JSON.parse(fs.readFileSync(confined(project, seo.path), 'utf8')).stdout.trim().split('\n').at(-1)).tell || []; } catch { /* it said nothing that can be read */ }
   const source = fingerprint(project), build = buildFingerprint(project);
   const status = readStatus(project);
   const passed = before === source && build && status.validity.selectionCurrent && Object.keys(PINNED).every(scope => checks.some(check => check.scope === scope && check.kind === 'executed-command' && check.result === 'passed')) && required.every(scope => checks.some(check => check.scope === scope && check.result === 'passed')) && checks.every(check => check.result === 'passed');
@@ -271,9 +275,9 @@ function runVerification(project, state, input) {
     !build && 'There is no finished build. Run npm run build.',
     !status.validity.selectionCurrent && 'The chosen direction has changed since it was last looked at. Open it again, refresh its record with `option`, then verify.',
     ...required.filter(scope => !checks.some(check => check.scope === scope)).map(scope => `${scope} was not run.`),
-    ...checks.filter(check => check.result !== 'passed').map(check => (check.path ? `${check.scope} failed: see ${check.path}.` : `${check.scope} wasn't judged: ${check.unjudged}`)),
+    ...checks.filter(check => check.result !== 'passed').map(check => (!check.unjudged ? `${check.scope} failed: see ${check.path}.` : `${check.scope} wasn't judged: ${check.unjudged}`)),
   ].filter(Boolean);
-  return { id: crypto.randomUUID(), at: new Date().toISOString(), decisionId: state.selection.decisionId, scope: input.scope || 'full-site', required, checks, sourceFingerprint: source, buildFingerprint: build, result: passed ? 'passed' : 'failed', sourceChangedDuringChecks: before !== source, ...(why.length && { why }) };
+  return { id: crypto.randomUUID(), at: new Date().toISOString(), decisionId: state.selection.decisionId, scope: input.scope || 'full-site', required, checks, sourceFingerprint: source, buildFingerprint: build, result: passed ? 'passed' : 'failed', sourceChangedDuringChecks: before !== source, ...(why.length && { why }), ...(tell.length && { tell }) };
 }
 async function media(args, input) {
   if (args.action === 'detect') {
@@ -289,25 +293,33 @@ async function media(args, input) {
   if (args.action === 'record') return record(project, input, args.op);
   fail('Use media detect, status, consent, quote, generate, connector or record.');
 }
+/** Is it finished, and which page says what to do now? */
+function standing(project, state) {
+  const finished = isFinished(project, state), guess = unrecorded(project, state);
+  return { finished, next: !finished ? `Unfinished, however complete it looks. Carry on from "${state.stage}" in references/live-build.md.` : `Finished. Read references/site-system.md before changing anything, and references/release.md to publish.${guess ? ` It was made with an older Palate and nobody recorded it. Ask the person once whether it's already online, then record it: palate.mjs online yes, or online no. Treat it as finished until they answer.` : ''}` };
+}
+/** Nothing hangs. A check that runs out of time couldn't tell, which is neither a pass nor a fault. */
+const timed = (minutes, scope, work) => within(minutes * 60_000, work, () => ({ ok: null, scope, verdict: 'could not tell', gaveUp: true, next: `It took longer than ${minutes} minutes, so it wasn't checked. Tell the person, and look at the pages yourself.` }));
 export async function execute(args) {
   const input = args.input ? json(noSymlinks(path.resolve(args.input))) : {};
   if (args.command === 'media') return media(args, input);
   if (args.command === 'system') return system(args.action, resolveProject(args.project), input, args.page);
-  if (args.command === 'keep') return keep(resolveProject(args.project), args.event);
-  if (args.command === 'fact') { const at = resolveProject(args.project), before = Object.keys(input).some(key => key !== 'from'); if (before) remember(at, 'before a fact changed'); const done = await changeFact(at, input); if (before) remember(at, 'after a fact changed'); return done; }
+  if (args.command === 'keep') return kept(resolveProject(args.project), args.event, at => keep(at, args.event, { anyway: args.anyway }));
+  if (args.command === 'fact') return remembered(resolveProject(args.project), Object.keys(input).some(key => key !== 'from'), at => changeFact(at, input));
   if (args.command === 'open') return open(args.action, resolveProject(args.project), input);
   if (args.command === 'old-site') return oldSite(resolveProject(args.project), input);
   if (args.command === 'undo') return undo(resolveProject(args.project), input);
   if (args.command === 'seo') { if (args.action !== 'check') fail('Use seo check.'); return seoCheck(resolveProject(args.project)); }
   if (args.command === 'audit') { if (args.action && !['preview', 'details'].includes(args.action)) fail('Use audit, audit details or audit preview.'); const at = resolveProject(args.project), details = args.action === 'details';
     // From the plugin, a finished site is told what is new to it apart from what stops it. Its own copy only knows its own rules.
-    if (args.action !== 'preview' && !fs.existsSync(path.join(runtimeRoot, 'digest.json')) && !heldToIt(at) && wasFinished(readState(at))) return auditFinished(at, { details });
+    if (args.action !== 'preview' && !fs.existsSync(path.join(runtimeRoot, 'digest.json')) && !heldToIt(at) && isFinished(at, readState(at))) return auditFinished(at, { details });
     return audit(at, { preview: args.action === 'preview', details: args.action === 'details' }); }
   if (args.command === 'facts') { if (args.action !== 'check') fail('Use facts check.'); return factsCheck(resolveProject(args.project)); }
-  if (args.command === 'look') return look(resolveProject(args.project), { page: args.page, tell: line => process.stderr.write(`${line}\n`) });
-  if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return motionCheck(resolveProject(args.project), { page: args.page ?? null, tell: line => process.stderr.write(`${line}\n`) }); }
+  if (args.command === 'look') return timed(5, 'look', () => look(resolveProject(args.project), { page: args.page, tell: line => process.stderr.write(`${line}\n`) }));
+  if (args.command === 'motion') { if (args.action !== 'check') fail('Use motion check.'); return timed(15, 'motion', () => motionCheck(resolveProject(args.project), { page: args.page ?? null, tell: line => process.stderr.write(`${line}\n`) })); }
   if (args.command === 'palette') return palette(resolveProject(args.project), input);
-  if (args.command === 'status') { const status = readStatus(resolveProject(args.project)); return { ok: true, finished: wasFinished(status.state), ...status }; }
+  if (args.command === 'status') { const at = resolveProject(args.project), status = readStatus(at); return { ok: true, ...standing(at, status.state), ...await reach(at), ...status }; }
+  if (args.command === 'online') { if (!['yes', 'no'].includes(args.action)) fail('Say online yes or no: is this site already live?'); const at = resolveProject(args.project), state = await recordOnline(at, args.action === 'yes'); return { ok: true, ...standing(at, state) }; }
   if (args.command === 'verify' && args.check) {
     const status = readStatus(resolveProject(args.project));
     if (!status.validity.verificationCurrent) fail('No current passing verification for the selected source and build.', 'NOT_VERIFIED');
@@ -356,11 +368,15 @@ export async function execute(args) {
       const status = readStatus(project);
       const { ungraded } = status.validity.verificationCurrent ? {} : status.validity;
       if (ungraded && input.ungraded !== true) fail(`The only thing missing is the taste grade: ${ungraded} To release without it, add "ungraded":true to the input, and tell the person it wasn't graded.`, 'NOT_GRADED');
-      if (!status.validity.verificationCurrent && !ungraded) fail('Release needs a current passing verification of the selected source and build. Run verify, then deploy that build.', 'NOT_VERIFIED');
+      const reason = reasonGiven(input.anyway), unverified = !status.validity.verificationCurrent && !ungraded;
+      if (unverified && !reason) fail(`Release needs a current passing verification of the selected source and build. Run verify, then deploy that build.\n\n${wayPast('add "anyway":"<their reason>" to the release input.')}`, 'NOT_VERIFIED');
       const verification = ungraded ? state.verification.at(-1) : [...state.verification].reverse().find(record => record.result === 'passed' && record.sourceFingerprint === status.validity.sourceFingerprint && record.buildFingerprint === status.validity.buildFingerprint);
-      state.release = { ...receipt, ...(ungraded && { ungraded }), at: new Date().toISOString(), decisionId: state.selection.decisionId, verificationId: verification.id, sourceFingerprint: status.validity.sourceFingerprint, buildFingerprint: status.validity.buildFingerprint };
-      if (receipt.production && !receipt.waitingFor) state.stage = 'released'; else if (!ungraded) state.stage = 'verified';
-      details.release = state.release; if (ungraded) details.say = `Released without a taste grade. Tell the person this site wasn't graded, and why: ${ungraded}`;
+      const { tell = [], ...record } = receipt;
+      state.release = { ...record, ...(ungraded && { ungraded }), ...(reason && { anyway: reason }), at: new Date().toISOString(), decisionId: state.selection?.decisionId ?? null, verificationId: verification?.id ?? null, sourceFingerprint: status.validity.sourceFingerprint, buildFingerprint: status.validity.buildFingerprint };
+      if (receipt.production && !receipt.waitingFor) state.stage = 'released'; else if (!ungraded && !unverified) state.stage = 'verified';
+      details.release = state.release;
+      // For the person, in these words.
+      details.tell = [...tell, ...(unverified ? [`This went out without its final checks, as you asked ("${reason}").`] : []), ...(ungraded ? [`This site wasn't graded for its design: ${ungraded}`] : [])];
     } else if (args.action === 'create') details.checkpoint = createCheckpoint(project, state);
     else if (args.action === 'restore') {
       if (!args.into) fail('checkpoint restore needs --into <empty directory>.');
@@ -372,6 +388,7 @@ export async function execute(args) {
     state.revision += 1;
     const result = { ok: true, project, revision: state.revision, stage: state.stage, ...details };
     state.operations.push({ id: args.op, digest, result }); validateState(state); atomicJson(path.join(project, MARKER), state);
+    if (args.command === 'release' && receipt.production) { const known = await refresh(project); if (known?.enquiries.say) result.tell = [...(result.tell || []), known.enquiries.say]; result.next = 'Run `open`: it has what is left before they\'re open for business, one step at a time.'; }
     return result;
   } finally { release(); }
 }
@@ -382,5 +399,7 @@ export async function main(argv = process.argv.slice(2)) {
     const result = await execute(args); process.stdout.write(args.command === 'audit' ? `${result.output}\n` : `${JSON.stringify(result)}\n`);
     if (result.verification?.result === 'failed' || result.ok === false) process.exitCode = 1;
     else if (result.ok === null) process.exitCode = 2; // it couldn't tell, which isn't a pass
+    // Whatever it was waiting for is still going. Let the answer out first, then stop.
+    if (result.gaveUp) process.stdout.write('', () => process.exit());
   } catch (error) { process.stderr.write(`${JSON.stringify({ ok: false, code: error.code || 'ERROR', message: error.message })}\n`); process.exitCode = 1; }
 }

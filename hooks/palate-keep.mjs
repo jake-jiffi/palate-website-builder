@@ -55,7 +55,7 @@ export const goesLive = (command) => goingLive(command, process.cwd()).length > 
 const real = (at) => { try { return fs.realpathSync(at); } catch { return path.resolve(at); } };
 const contains = (root, folder) => { const way = path.relative(real(root), real(folder)); return !way.startsWith("..") && !path.isAbsolute(way); };
 
-function main() {
+async function main() {
   let p; try { p = JSON.parse(fs.readFileSync(0, "utf8")); } catch { return; }
   const event = p.hook_event_name;
   if (!ships()) return;
@@ -70,7 +70,16 @@ function main() {
     const live = [], context = [];
     for (const root of roots) {
       const a = keep("publish", root, 180_000 / roots.length);
-      if (a && !a.ok) return deny(a.do || "This site couldn't be checked, so it hasn't been put live. Nothing changed online. Run the check again, and say what stopped it if it fails twice.");
+      if (a?.unchecked) {
+        // No answer isn't a fault. A private key is still looked for, because that can't be taken back.
+        try {
+          const { keysIn, keyWords } = await import("../scripts/live/audit/publish.mjs"), keys = keysIn(root).filter((k) => k.code === "secret_published");
+          if (keys.length) return deny(`This has to be fixed before the site goes live. Tell the owner, and never repeat the key:\n${keyWords(keys)}`);
+        } catch { /* said below: it wasn't checked */ }
+        live.push("I couldn't check this site before it went live, because the check gave no answer in time. Open it once it's up, and ask me to look it over.");
+        continue;
+      }
+      if (a && !a.ok) return deny(a.do || "Something on this site isn't finished. Run the check again to see what.");
       if (a?.live) live.push(a.live);
       if (a?.context) context.push(a.context);
     }
@@ -89,4 +98,4 @@ function main() {
     if (Array.isArray(a.say) && a.say.length) print({ systemMessage: a.say.join("\n") });
   }
 }
-if (invokedDirectly(import.meta.url)) { try { main(); } catch { /* never wedge a session */ } process.exit(0); }
+if (invokedDirectly(import.meta.url)) { try { await main(); } catch { /* never wedge a session */ } process.exit(0); }

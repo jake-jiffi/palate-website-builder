@@ -1,17 +1,20 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { siteNames, sitesIn } from "./live-site.mjs";
 import { slugsRead } from "./tool-names.mjs";
 import { hookWorkflow, reportRoute } from "../scripts/lib/workflow-route.mjs";
 
+const STATUS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../scripts/palate.mjs");
 /** What a session opening in a live project is told, or null anywhere else. */
 export function liveSessionLine(payload) {
   const cwd = payload.cwd || process.cwd(), sites = sitesIn(cwd).filter((s) => !s.error);
   if (sites.length > 1) return { root: null, line: `[palate] Live design projects in this folder: ${siteNames(sites)}. Work inside the one the person means; run node scripts/palate.mjs status there to resume.` };
   if (!sites.length) return null;
   const [{ root, state }] = sites, below = hookWorkflow(payload).kind !== "live";
-  return { root, line: `[palate] Live design project${below ? ` in ${siteNames(sites)}` : ""}, ${state.stage}; run node scripts/palate.mjs status${below ? " there" : ""} to resume.` };
+  // The package's own copy: one from an older site can't say whether it's finished.
+  return { root, line: `[palate] Live design project${below ? ` in ${siteNames(sites)}` : ""}, ${state.stage}; run node "${STATUS}" status --project "${root}" to resume.` };
 }
 
 /** Return true when the legacy hook must stop. No design gate runs on the live path. */

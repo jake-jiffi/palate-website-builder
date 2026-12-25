@@ -72,14 +72,20 @@ what's there and what is worth doing next. The commands for facts, posts, pictur
 scheduling, taking a page down, questions and reports work on these sites too.
 
 **New checks reach old sites, and never hold them up.** Something only a newer rule would find is
-mentioned once, with an offer to fix it, and publishing goes ahead. Three things do stop it, however old
-the site is: a site or page people can't find or open, a form that sends nothing, and a private key
-anyone could copy. The form is filled in and sent in a real browser to find out, and nothing leaves your
-computer. If it can't tell, it says so and asks you to try it.
+mentioned once, with an offer to fix it, and publishing goes ahead.
+
+**It only stops you when it's sure, and it's your choice.** Three things stop a site going live, however
+old it is: people can't find or open it, a form sends nothing, or something private would be published.
+You're told what's wrong, and you can still go ahead by saying why. The one exception is a private key
+that anyone could use. When a check can't tell, it doesn't stop you. It says what it couldn't check and
+how you can, in a minute.
+
+**You hear it when nobody is getting your enquiries.** Forms are filled in and sent in a real browser, and
+nothing leaves your computer. If a form sends to an address where nothing answers, you're told so.
 
 **When a check fails, it says why.** Before, everything could pass and the whole still fail with no
-reason given. If the taste grade can't run on your computer, the site can still go live when you agree
-to it, and the record says it wasn't graded.
+reason given. If the taste grade can't run or can't judge, the site can still go live when you agree to
+it, and you're told it wasn't graded.
 
 ### Codex, Cursor, Gemini and Copilot
 

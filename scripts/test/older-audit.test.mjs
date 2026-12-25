@@ -48,7 +48,7 @@ test('a long list is kept short, and the whole of it is there for whoever fixes 
 });
 
 // Put together here so no key-shaped text sits in this file.
-const KEY = ['sk', 'live', 'a1B2'.repeat(6)].join('_'), leaky = (route, html) => route === '/about/' ? html.replace('</main>', `<script>const k='${KEY}'</script></main>`) : html;
+const KEY = ['sk', 'live', 'q7Zt4KxW9bRn2MhV6cYp8LdJ'].join('_'), leaky = (route, html) => route === '/about/' ? html.replace('</main>', `<script>const k='${KEY}'</script></main>`) : html;
 const HARM = {
   'the whole site tells Google to stay away': [undefined, 'User-agent: *\nDisallow: /\n', /telling Google to stay away/],
   'the home page asks not to be listed': [(route, html) => route === '/' ? html.replace('</head>', '<meta name="robots" content="noindex"></head>') : html, undefined, /telling Google to stay away/],

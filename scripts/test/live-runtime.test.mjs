@@ -240,7 +240,7 @@ test('compatibility policy refuses new creation without touching the target, whi
   const pinnedInit = await child([path.join(project, 'scripts/palate.mjs'), 'init', '--project', target, '--expect', '0', '--op', 'pinned']); assert.equal(pinnedInit.code, 1); assert.match(pinnedInit.stderr, /INSTALLED_PACKAGE_REQUIRED/);
   const help = await child([cli, '--help']); assert.equal(help.code, 0); assert.match(help.stdout, /"productKind":"service"/);
   // Asked about one command, it prints that command's part and nothing else. Every command has one.
-  for (const name of ['init', 'status', 'source', 'option', 'select', 'verify', 'release', 'checkpoint', 'media', 'system', 'seo', 'audit', 'facts', 'fact', 'open', 'old-site', 'undo', 'keep', 'palette', 'motion', 'look']) {
+  for (const name of ['init', 'status', 'source', 'option', 'select', 'verify', 'release', 'checkpoint', 'media', 'system', 'seo', 'audit', 'facts', 'fact', 'open', 'old-site', 'undo', 'keep', 'palette', 'motion', 'look', 'online']) {
     const part = await child([cli, name, '--help']); assert.equal(part.code, 0, name);
     assert.ok(part.stdout.includes(`palate.mjs ${name}`) || part.stdout.startsWith(`${name}:`), `${name} has no part of its own`); assert.ok(part.stdout.length < help.stdout.length / 2, name);
     assert.equal((await child([cli, 'help', name])).stdout, part.stdout, name); assert.ok(help.stdout.includes(name), `${name} isn't named in the list`);
@@ -318,7 +318,8 @@ test('seo, facts and taste bind verification, and release needs a verified build
   await assert.rejects(mutate(project, 'verify', verifyInput), /did not run/);
   const unjudged = { ...verifyInput, reviews: [verifyInput.reviews[0], { ...verifyInput.reviews[1], unjudged: 'The library was unreachable.' }] };
   const judged = (await mutate(project, 'verify', unjudged)).verification;
-  assert.equal(judged.result, 'passed'); assert.equal(judged.checks.find(c => c.scope === 'taste').unjudged, 'The library was unreachable.');
+  // It ran and nobody could judge. That's no more a grade than one that never ran.
+  assert.equal(judged.result, 'failed'); assert.deepEqual(judged.why, ["taste wasn't judged: The library was unreachable."]); assert.equal(judged.checks.find(c => c.scope === 'taste').unjudged, 'The library was unreachable.');
   // A grade that never started leaves no file. Saying why is recorded, and the site still isn't verified.
   const never = { ...verifyInput, reviews: [verifyInput.reviews[0], { scope: 'taste', unjudged: 'The model could not be downloaded.' }] };
   const unread = (await mutate(project, 'verify', never)).verification;
@@ -331,7 +332,10 @@ test('seo, facts and taste bind verification, and release needs a verified build
   write(project, 'src/ungraded.txt', 'a site that has never passed'); await ready(project); const alone = (await mutate(project, 'verify', never)).verification; assert.deepEqual(alone.why, ["taste wasn't judged: The model could not be downloaded."]);
   await assert.rejects(mutate(project, 'release', put), /only thing missing is the taste grade.*"ungraded":true.*wasn't graded/s);
   const gone = await mutate(project, 'release', { ...put, ungraded: true });
-  assert.equal(gone.release.ungraded, 'The model could not be downloaded.'); assert.match(gone.say, /wasn't graded/); assert.equal(gone.stage, 'building', 'a preview of an unverified site is still being built');
+  assert.equal(gone.release.ungraded, 'The model could not be downloaded.'); assert.match(gone.tell.join(' '), /wasn't graded/); assert.equal(gone.stage, 'building', 'a preview of an unverified site is still being built');
+  // The other way round to no grade: it ran, and couldn't judge. Nobody goes live ungraded without hearing it.
+  write(project, 'src/ungraded.txt', 'again'); await ready(project); assert.equal((await mutate(project, 'verify', unjudged)).verification.result, 'failed');
+  await assert.rejects(mutate(project, 'release', put), /only thing missing is the taste grade.*library was unreachable/s); const other = await mutate(project, 'release', { ...put, ungraded: true }); assert.equal(other.release.ungraded, 'The library was unreachable.'); assert.match(other.tell.join(' '), /wasn't graded/);
   // It excuses the grade and nothing else.
   await ready(project); await mutate(project, 'verify', { ...never, reviews: [never.reviews[1]] }); await assert.rejects(mutate(project, 'release', { ...put, ungraded: true }), /current passing verification/, 'the journeys were never walked');
   await ready(project); await mutate(project, 'verify', never); write(project, 'src/late.txt', 'late'); await assert.rejects(mutate(project, 'release', { ...put, ungraded: true }), /current passing verification/, 'changed since'); fs.rmSync(path.join(project, 'src/late.txt'));
@@ -342,9 +346,9 @@ test('seo, facts and taste bind verification, and release needs a verified build
   const origin = `http://127.0.0.1:${server.address().port}`;
   write(project, 'src/new.txt', 'new');
   await assert.rejects(mutate(project, 'release', { url: `${origin}/`, host: 'vercel', production: false }), /current passing verification/);
-  await ready(project); const fine = (await mutate(project, 'verify', unjudged)).verification; assert.equal(fine.result, 'passed');
+  await ready(project); write(project, '.palate/grade/local-grade.json', { ladder: { applicable: true, rung: 'comparable' }, flattery: { risk: false } }); const fine = (await mutate(project, 'verify', verifyInput)).verification; assert.equal(fine.result, 'passed');
   assert.equal(fine.why, undefined); fs.appendFileSync(path.join(project, 'src/site.ts'), '\n// a small edit\n');
-  const stale = (await mutate(project, 'verify', unjudged)).verification; assert.equal(stale.result, 'failed'); assert.match(stale.why.join(' '), /chosen direction has changed since it was last looked at.*`option`/); await ready(project); await mutate(project, 'verify', unjudged);
+  const stale = (await mutate(project, 'verify', verifyInput)).verification; assert.equal(stale.result, 'failed'); assert.match(stale.why.join(' '), /chosen direction has changed since it was last looked at.*`option`/); await ready(project); await mutate(project, 'verify', verifyInput);
   await assert.rejects(mutate(project, 'release', { url: `${origin}/missing`, host: 'vercel', production: false }), /answered 404/);
   await assert.rejects(mutate(project, 'release', { url: 'http://example.com/', host: 'vercel' }), /https/);
   // An address only this computer can open is never a release, whether or not production is spelt out.

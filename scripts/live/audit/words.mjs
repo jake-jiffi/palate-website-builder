@@ -131,7 +131,6 @@ export const WORDS = {
   not_found_stranded: w("The \"page not found\" page doesn't link to the home page.", 'People who land there have nowhere to go.', "I'll add the link."),
   old_address_lost: w('An address from the old website leads nowhere on the new one.', 'People with old links, and Google, would hit a dead end, and the page loses its place in search.', "I'll send it to the closest page on the new site."),
   old_site_unread: w("This replaces an older site, and nobody has listed its pages.", 'Links people saved, printed or shared would lead nowhere, and Google would drop what the old site earned.', "I'll read the old site and send each address to the right page here. I need its web address."),
-  old_address_undecided: w('Some pages from the old website have no match on this one.', 'People following those links would find nothing.', "I'll ask you where each should lead, or whether to let it go."),
   redirect_broken: w('An old address leads somewhere that is not right.', 'People following it hit a dead end or a detour.', "I'll send it straight to the right page."),
   page_forwarded: w("Nobody can open one of the pages, because its address forwards somewhere else.", 'Browsers remember a permanent forward, so people can miss the page long after it is fixed.', "I'll take the forward off, and build again.", true),
   redirect_shadowed: w('An address is listed as old, but a page still lives there.', 'One of them will never be seen.', "I'll keep whichever is right."),
@@ -143,6 +142,7 @@ export const WORDS = {
   headers_missing: w('The site is missing some of the safety instructions browsers follow.', "They stop other sites from tricking your visitors or misusing your pages.", "I'll put them back."),
   policy_blocks_content: w("The site's safety settings would block something a page needs.", 'It works on this computer and breaks once the site is live.', "I'll host it with the site, or allow that one source."),
   draft_published: w('Private working files are in the finished site.', 'Anyone could open them.', "I'll take them out and build again.", true),
+  settings_published: w('A file that only ever holds private settings is in the finished site.', 'Anyone could open it and read what it holds.', "I'll take it out and build again. Anything in it that's a password or a key needs replacing."),
   secret_published: w('A private key is in the finished site.', 'Anyone could use it.', "I'll take it out. Then replace it with the service that issued it, because it can't be trusted now.", true),
   tracking_without_consent: w('Visitor tracking starts before anyone has agreed to it.', 'That can break privacy rules, and visitors were not asked.', "I'll move it behind the yes or no question."),
   measurement_id_wrong: w("A visitor-counting ID isn't right, so nothing would be counted.", "You'd see no visits and not know why.", "I'll check the ID with you."),
@@ -168,3 +168,6 @@ export const WORDS = {
   exception_expired: w('An agreed exception has run out.', 'It was only meant to last until its date.', "I'll fix what it was excusing, or ask you whether it still stands.", true),
   exception_refused: w("A recorded exception covers something that can't be excused.", 'It would let the site go out hidden, unsafe or unchecked.', "I'll fix the cause.", true),
 };
+// A private key is the one thing the owner can't choose to publish. The others here aren't choices: there
+// was nothing to read, or the exception itself is wrong.
+for (const code of ['secret_published', 'no_build', 'no_pages', 'exception_invalid', 'exception_expired', 'exception_refused']) WORDS[code].locked = true;

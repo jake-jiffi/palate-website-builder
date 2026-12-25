@@ -18,6 +18,14 @@ export function saveLast(project, value) { fs.mkdirSync(confined(project, '.pala
 /** Once a site has been finished, something different on it may be what its owner asked for. Until then it is only unfinished. */
 /** Verified once, or released. Nothing else: not a chosen design, a build, or the folder this keeps its notes in. */
 export const wasFinished = state => ['verified', 'released'].includes(state.stage) || Boolean(state.release && state.release.production !== false && !state.release.waitingFor) || (state.verification || []).some(item => item.result === 'passed');
+/** A site from an older copy, built and chosen, that nobody ever recorded. Most of them have been online for months. */
+export const unrecorded = (project, state) => !wasFinished(state) && !state.online && Boolean(state.selection) && olderSite(project) && ['dist/index.html', 'dist/client/index.html'].some(name => fs.existsSync(path.join(project, name)));
+export const isFinished = (project, state) => wasFinished(state) || state.online?.yes === true || unrecorded(project, state);
+/** The owner's answer to "is this already online?" */
+export async function recordOnline(project, yes) {
+  const release = await acquireLock(project);
+  try { const state = readState(project); state.online = { yes, at: new Date().toISOString() }; atomicJson(path.join(project, MARKER), state); return state; } finally { release(); }
+}
 export const keyOf = item => [item.rule, item.file, item.selector || item.name || '', item.property || '', item.value || '', item.route || ''].join('|');
 
 /** Findings recorded when this check first met an older site. Its hash sits in the project record, so
@@ -46,7 +54,7 @@ export function checkSite(project, { pages = true } = {}) {
   if (pages) { const why = staleBuild(project, chosen); if (why) notRun.push(`${why} Titles, sharing pictures, links, picture sizes and motion are read from the built site: run npm run build, then check again.`); else built = scanBuilt(project, source); }
   const before = readBefore(project, state) || new Set(), all = [...source.findings, ...guideFindings(project, source), ...built.findings];
   // A question already put stays open without failing the site. It is kept in sight as `asked`.
-  const put = new Set(wasFinished(state) ? readLast(project).asked : []), open = item => item.ask && put.has(keyOf(item));
+  const put = new Set(isFinished(project, state) ? readLast(project).asked : []), open = item => item.ask && put.has(keyOf(item));
   const fresh = all.filter(item => !before.has(keyOf(item))), findings = fresh.filter(item => !open(item)), asked = fresh.filter(open), already = all.filter(item => before.has(keyOf(item)));
   pictureSizes(project, source, findings);
   return { ok: !findings.length && !notRun.length, chosen, findings, asked, already, notRun, source, pages: built.pages };
