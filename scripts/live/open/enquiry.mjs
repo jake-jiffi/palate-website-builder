@@ -45,7 +45,7 @@ export function setInbox(project, { to, from = '' }) {
   if (!EMAIL.test(String(to || '').trim())) fail(`"${to || ''}" isn't an email address. Ask the owner which inbox enquiries should go to.`);
   if (from && !EMAIL.test(from)) fail(`"${from}" isn't an email address.`);
   fs.writeFileSync(path.join(project, SETTINGS), `${JSON.stringify({ to: to.trim(), from: from.trim() }, null, 2)}\n`); freshen(project);
-  return { ok: true, say: [`Enquiries will go to ${to.trim()}${from ? `, from ${from.trim()}` : ''}. Nothing has been sent yet.`] };
+  return { ok: true, say: [`Enquiries will go to ${to.trim()}${from ? `, from ${from.trim()}` : ''}. Nothing has been sent yet.`], next: 'If the site has a privacy page, it should say that Resend carries the message to the inbox. The host needs the key before anything arrives: `open` has the steps.' };
 }
 
 /** One message through each live form, after the owner's yes. */

@@ -54,7 +54,7 @@ These give a machine-made page away: a small label above a heading, a heading in
 2. Turn the chosen design into the system before any other page: [site-system.md](site-system.md). Reuse its parts in `src/pages/`.
 3. Run the **selected-direction pass** in [briefing-the-critic.md](briefing-the-critic.md). It comes after the initial live options were shared, not as a gate on every option.
 4. Finish all promised routes and journeys, with menus, focus, loading, empty, error and success states where they apply. Fill in `src/site.ts`, including the real address in `url`: every page, the labels for search engines and `/llms.txt` read it. Leave blank what the client hasn't given. Pages say the phone, address, prices and hours through `src/launch/facts.ts` and `<Hours />`, never typed.
-5. Put a form's fields and button inside `<Enquiry>` (`src/launch/Enquiry.astro`), which emails the owner. `open inbox` sets where.
+5. Put form fields inside `<Enquiry>` (`src/launch/Enquiry.astro`), which emails the owner. `open inbox` sets where.
 
 A later change to shared source or to the profile makes the chosen option's record stale. Open it again and refresh it with `option`; the choice stands. For a different choice after the full site exists, make a `checkpoint` first.
 
@@ -72,6 +72,6 @@ Then run `node scripts/palate.mjs verify` with its input. It needs all of these 
 
 Before handing over, run `npm audit`. Reopen the preview after the native session returns, so you never hand over a dead link. Say plainly whether the critic's target was met and what you couldn't test.
 
-Finish with `node scripts/palate.mjs open`. It writes the owner's guide and gives the next step, in words to say to them.
+Finish with `node scripts/palate.mjs open`. It writes the owner's guide and gives the next step, worded for them.
 
 To put it online, read [release.md](release.md). `node scripts/palate.mjs release --input` is the only thing that marks a site released.
