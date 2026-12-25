@@ -229,6 +229,8 @@ test('the headline carries the fact that matters most', async t => {
   assert.match(say(undefined).problems.join(), /which fact matters most/);
   assert.equal(say({ ...fact, words: 'seven days a week' }).ok, true);
   assert.match(say({ ...fact, words: 'open every weekend' }).problems.join(), /headline/);
+  edit(project, 'dist/index.html', html => html.replace('<h1>Blocked drains</h1>', `<h1>${[...'Flooded'].map(letter => `<span>${letter}</span>`).join('')} drains</h1>`));
+  assert.equal(say({ ...fact, words: 'Flooded drains' }).ok, true, 'a headline set letter by letter still says it');
   edit(project, 'dist/index.html', html => html.replace('<p>Harbour Drain Co clears', `<p>${'Word '.repeat(60)}</p><p>Harbour Drain Co clears`));
   assert.match(say({ ...fact, words: 'seven days a week' }).problems.join(), /headline/, 'said further down is not said in the opening');
   fs.writeFileSync(path.join(project, 'palate.project.json'), JSON.stringify({ release: { url: 'https://www.harbourdrainco.example/' } }));

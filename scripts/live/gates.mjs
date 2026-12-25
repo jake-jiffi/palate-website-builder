@@ -88,7 +88,8 @@ export function factsCheck(project) {
   else {
     const html = builtPage(project, '/') || '', from = html.search(/<h1[\s>]/i);
     const top = from < 0 ? '' : visibleText(html.slice(from)).split(' ').slice(0, 60).join(' ');
-    if (!top.includes(visibleText(opening.words))) problems.push(`The home page's headline doesn't say "${opening.words}", and neither does the line under it. That is the fact you called the strongest: ${opening.fact}`);
+    const joined = text => text.replace(/\s/g, ''); // a headline set letter by letter still says its words
+    if (!joined(top).includes(joined(visibleText(opening.words)))) problems.push(`The home page's headline doesn't say "${opening.words}", and neither does the line under it. That is the fact you called the strongest: ${opening.fact}`);
   }
   // gate-facts prints each disagreement as "  [label] N values across ...". Each one is either
   // fixed or explained; a site saying 41 reviews here and 42 there is not left to chance.
