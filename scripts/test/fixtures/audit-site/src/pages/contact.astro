@@ -1,0 +1,7 @@
+---
+import Page from '../components/Page.astro';
+---
+<Page title="Book a visit | Harbour Drain Co" description="Tell us what's blocked and we'll call you back.">
+  <h1>Book a visit</h1><p>Tell us what's blocked and we'll call you back.</p>
+  <form method="post" action="/api/enquiry"><label for="name">Your name</label><input id="name" name="name" required /><label for="phone">Phone</label><input id="phone" name="phone" type="tel" required /><button>Send</button></form>
+</Page>

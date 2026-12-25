@@ -102,7 +102,7 @@ The rules those tools should follow are in [`skill-lite/`](skill-lite).
 
 **What the plugin adds.** The builder skill, three agents, its commands, the connection to `https://mcp.palatemcp.com/api/mcp` (an address, no token), and hooks. The hooks record which references a build really read, show the upgrade link when the free reads run out, and keep Higgsfield spending inside the budget you agreed. In sites made by the older 1.x builder they also hold back page writes until the research is done. `PALATE_GATE_OFF=1` turns those older checks off.
 
-**What a build needs.** Node 22.12 or later and git. Nothing else, and no other accounts. Going live needs a host, normally `gh` and `vercel`, both signed in. `jq` is used by the older 1.x checks.
+**What a build needs.** Node 22.23.4 or later and git. Nothing else, and no other accounts. Going live needs a host, normally `gh` and `vercel`, both signed in. `jq` is used by the older 1.x checks.
 
 **Tool names.** The same tool has a different name depending on how it was connected: `mcp__plugin_palate-website-builder_palate__*` from the plugin, `mcp__palate__*` when added by hand, `mcp__claude_ai_<Name>__*` or `mcp__<id>__*` from a claude.ai connector. Permission rules need the name you actually have. The plugin recognises all of them.
 

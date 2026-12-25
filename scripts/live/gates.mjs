@@ -5,6 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { fail, confined, json } from './project.mjs';
+import { audit } from './audit/index.mjs';
+import { readPage, isLocal } from './audit/site.mjs';
+import { allowed, readSitemap } from './audit/rules.mjs';
 
 const runtimeRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 // Installed package: scripts/gate-*.mjs. Pinned runtime: .palate/runtime/gates/gate-*.mjs.
@@ -15,10 +18,11 @@ function runGate(project, name) {
   return { status: result.status, output: `${result.stdout || ''}${result.stderr || ''}`.trim() || result.error?.message || '' };
 }
 
-/** gate-seo over the built output. Clean only: a partial pass has unknowns, and unknown is not clean. */
-export function seoCheck(project) {
+/** The site audit, plus gate-seo's check of the pages against the source. A partial pass has unknowns, and unknown is not clean. */
+export async function seoCheck(project) {
   const { status, output } = runGate(project, 'gate-seo.mjs');
-  return { ok: status === 0, scope: 'seo', output };
+  const result = await audit(project, { details: true });
+  return { ok: status === 0 && result.ok, scope: 'seo', findings: result.findings, output: `${result.output}\n\n${output}` };
 }
 
 const visibleText = html => html
@@ -38,6 +42,16 @@ function builtPage(project, page) {
   return null;
 }
 
+/** Prices, percentages, ratings, counts and founding years a page states. "No claims" can't stand beside them. */
+function statedFigures(project) {
+  const found = new Set();
+  for (const file of fs.existsSync(path.join(project, 'dist')) ? fs.readdirSync(path.join(project, 'dist'), { recursive: true }) : []) {
+    if (!String(file).endsWith('.html')) continue;
+    for (const [figure] of visibleText(fs.readFileSync(path.join(project, 'dist', file), 'utf8')).matchAll(/[$€£]\s?\d[\d,.]*|\b\d[\d,.]*\s?%|\b(?:since|est\.?|established(?: in)?|founded(?: in)?)\s+(?:19|20)\d\d|\b\d[\d,.]*\+?\s+(?:years?|reviews?|stars?|customers?|clients?|projects?|awards?)\b/g)) found.add(figure);
+  }
+  return [...found].slice(0, 5);
+}
+
 /**
  * Facts: gate-facts finds the site contradicting itself, and .palate/evidence/facts.json lists the
  * factual claims the built pages make, each quoted verbatim from its page and checked against the
@@ -54,6 +68,7 @@ export function factsCheck(project) {
   }
   const claims = Array.isArray(evidence?.claims) ? evidence.claims : null;
   if (!claims) problems.push('facts.json needs a "claims" array.');
+  else if (!claims.length && statedFigures(project).length) problems.push(`The list says there is nothing to check, but the pages state figures: ${statedFigures(project).join(', ')}. List each one with the client source it rests on.`);
   else if (!claims.length && !(typeof evidence.noClaims === 'string' && evidence.noClaims.trim())) problems.push('No claims listed. A site that states no facts says so with "noClaims":"<reason>".');
   for (const [index, claim] of (claims || []).entries()) {
     const at = `Claim ${index + 1}`;
@@ -91,15 +106,69 @@ export function tasteEvidence(project, review) {
   return { rung: ladder.rung };
 }
 
-/** A release receipt: the site answers at the URL it was deployed to. */
-export async function probeRelease(input) {
+/** Addresses a host hands out before a domain is connected. */
+const HOST_ADDRESS = /\.(?:vercel\.app|netlify\.app|pages\.dev|workers\.dev|github\.io|onrender\.com|web\.app|firebaseapp\.com|surge\.sh|azurestaticapps\.net|amplifyapp\.com|cloudfront\.net)$/i;
+
+/**
+ * A release receipt: the site answers at its address, and the live copy itself invites search
+ * engines and names that address. The host builds its own copy, so the one checked here says
+ * nothing about what went live. "production": false records a preview, which must stay hidden.
+ */
+export async function probeRelease(input, project, get = fetch) {
   let url;
   try { url = new URL(input.url); } catch { fail('Release needs the deployed "url".'); }
-  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname), production = input.production !== false;
   if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password) fail('Release url must be the public https URL, without credentials.');
   if (typeof input.host !== 'string' || !input.host.trim()) fail('Release needs the "host" it was deployed to.');
-  let response;
-  try { response = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(20000) }); } catch (error) { fail(`The deployed site did not answer at ${url.href}: ${error.message}`, 'NOT_LIVE'); }
+  if (production && isLocal(url.hostname)) fail('That address only opens on this computer, so the site is not live. Release needs its public address. To record a preview, set "production" to false.', 'NOT_LIVE');
+  const ready = production ? await audit(project) : null;
+  if (production) {
+    if (!ready.ok) fail(`The site isn't ready to go live.\n${ready.output}`, 'NOT_READY');
+  }
+  const receipt = { url: url.href, host: input.host.trim(), production };
+  const open = async address => { try { return await get(address, { redirect: 'follow', signal: AbortSignal.timeout(20000) }); } catch (error) { fail(`The deployed site did not answer at ${address}: ${error.message}`, 'NOT_LIVE'); } };
+  let response = await open(url.href);
+  // A preview behind the host's own sign-in is as hidden as it gets. Vercel does this to new projects.
+  if (!production && (response.status === 401 || /(?:^|\.)vercel\.com$/.test(new URL(response.url || url.href).hostname))) return { ...receipt, status: response.status, behindSignIn: true, note: 'This preview sits behind a sign-in on the host, so nobody else can open it and search engines cannot either. To show it to the client, share it from the host.' };
   if (!response.ok) fail(`The deployed site answered ${response.status} at ${url.href}.`, 'NOT_LIVE');
-  return { url: url.href, host: input.host.trim(), production: input.production === true, status: response.status };
+  if (local) return { ...receipt, status: response.status };
+
+  const originOf = value => { try { return new URL(value).origin; } catch { return null; } }, bare = origin => (origin || '').replace('://www.', '://');
+  let at = new URL(response.url || url.href).origin, home = readPage(await response.text(), '/'), named = originOf(home.rel('canonical')[0]?.attrs.href), waitingFor;
+  // The bare address and www can both answer. The pages say which one is the site's.
+  if (production && named && named !== at && bare(named) === bare(at)) {
+    response = await open(`${named}/`); if (!response.ok) fail(`The pages say the site is at ${named}, which answered ${response.status}. Connect that address on the host, then record it again.`, 'NOT_LIVE');
+    at = new URL(response.url || named).origin; home = readPage(await response.text(), '/'); named = originOf(home.rel('canonical')[0]?.attrs.href); receipt.url = `${at}/`;
+  }
+  const robotsAnswer = await open(`${at}/robots.txt`);
+  if (!robotsAnswer.ok) fail('The live site has no instructions for search engines, so nobody can say whether it can be found. Deploy it again and check.', 'NOT_LIVE');
+  const robots = await robotsAnswer.text(), closed = ['Googlebot', 'Bingbot'].some(agent => !allowed(robots, agent, '/'));
+  const quiet = (answer, page) => /\b(?:noindex|none)\b/i.test((answer.headers?.get('x-robots-tag') || '').replace(/max-image-preview\s*:\s*none/gi, '')) || ['robots', 'googlebot', 'bingbot'].some(name => /\b(?:noindex|none)\b/i.test(page.meta(name).join(',').replace(/max-image-preview\s*:\s*none/gi, '')));
+  if (!production) {
+    if (!closed && !quiet(response, home)) fail('This preview invites search engines in, so an unfinished copy could turn up in Google. Deploy it as a preview, then record it again.', 'PREVIEW_IS_PUBLIC');
+    return { ...receipt, status: response.status };
+  }
+  if (closed || quiet(response, home)) fail("The live site is telling Google to stay away, so it isn't released. The host built it as a preview. Set SITE_ENV to production on the host, or put the address in src/site.ts, then deploy again.", 'HIDDEN_FROM_SEARCH');
+  if (named !== at) {
+    // The right pages at the host's own address: the client's domain isn't pointing here yet.
+    if (named && named === ready.origin && HOST_ADDRESS.test(new URL(at).hostname)) waitingFor = named;
+    else fail(`The live site is at ${at}, but its pages say the site is at ${named || 'no address at all'}. Google would follow the pages. ${named && named === ready.origin ? `If ${named} is right, connect it on the host and record that address instead.` : 'Put the right address in src/site.ts and deploy again.'}`, 'WRONG_ADDRESS');
+  }
+  // The home page can be fine while a rule on the host hides the rest, so open some others too.
+  // Until the domain points here, its pages are read at the host's address.
+  const here = address => (waitingFor && address.startsWith(waitingFor) ? at + address.slice(waitingFor.length) : address), unreadable = () => fail("The live site's list of pages for search engines can't be read. Deploy it again and check.", 'NOT_LIVE');
+  const maps = [...robots.matchAll(/^sitemap:\s*(\S+)/gim)].map(match => match[1]), pages = [];
+  if (!maps.length) fail("The live site doesn't tell search engines where its list of pages is. Deploy it again and check.", 'NOT_LIVE');
+  for (let turn = 0; maps.length && turn < 4; turn++) {
+    const next = maps.shift(); if (!originOf(next)) unreadable();
+    const answer = await open(here(next)), map = answer.ok ? readSitemap(await answer.text()) : { broken: true };
+    if (map.broken || map.addresses.some(address => !originOf(address))) unreadable();
+    if (map.kind === 'index') maps.push(...map.addresses); else pages.push(...map.addresses);
+  }
+  if (pages.some(address => originOf(address) !== (waitingFor || at))) fail(`The live list of pages names another address than ${waitingFor || at}. Put the right address in src/site.ts and deploy again.`, 'WRONG_ADDRESS');
+  for (const address of pages.filter(address => new URL(address).pathname !== '/').slice(0, 3)) {
+    const answer = await open(here(address)); if (!answer.ok) fail(`A page on the live site's own list answered ${answer.status}: ${address}`, 'NOT_LIVE');
+    if (quiet(answer, readPage(await answer.text(), new URL(address).pathname))) fail(`The live page ${new URL(address).pathname} asks not to be listed in search, though the site's own list of pages includes it. Look for a rule on the host that covers that page.`, 'HIDDEN_FROM_SEARCH');
+  }
+  return { ...receipt, status: response.status, ...(waitingFor ? { waitingFor, note: `The site is up and ready at ${at}, but ${waitingFor} isn't connected to it yet, so it isn't released. Connect that address on the host, then record it with that address.` } : {}) };
 }

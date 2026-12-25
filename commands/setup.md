@@ -106,7 +106,7 @@ correct outcome, not a failure to be worked around.
 
 Three tiers. Say which tier they are in, in these words.
 
-**Ready to work on your site** needs Node 22.12 or later (`NODE_OK=yes`), git, and the browser tools
+**Ready to work on your site** needs Node 22.23.4 or later (`NODE_OK=yes`), git, and the browser tools
 from section 3. This is the tier that matters. Everything in the daily loop, including checking
 your own pages and seeing what changed, works here with no account and no library connection.
 
@@ -141,7 +141,7 @@ Once. Not again at the end, and not as a warning.
 For anything you did not install, give one line, complete, copyable, nothing to fill in. Say what
 it is for in plain words first.
 
-- **Node is missing or older than 22.12.** The program that runs Palate's tools.
+- **Node is missing or older than 22.23.4.** The program that runs Palate's tools.
   Download the LTS installer from https://nodejs.org, run it, then quit and reopen Claude.
   In a terminal with Homebrew: `brew install node`
 - **git is missing.** Keeps every version of your site so nothing is ever lost.
