@@ -20,9 +20,9 @@ export function contents(site, folder) {
     name: site.name, folder, headline, lead, isOpen: site.isOpen, alarm: site.enquiries.say, first: needed, later,
     works: site.works, proven: site.proven, asked: site.asked, waiting, needed: needed.length,
     ask: [
-      site.hours && ['Change your hours', quote('We now close at 3pm on Fridays.'), 'Claude changes it once, for your pages and for Google. You\'re shown each line that changed, and asked about any that could mean something else.'],
+      site.hours && ['Change your hours', quote('We now close at 3pm on Fridays.'), 'Claude changes it once, for your pages and for Google. You\'re shown each line that changed, and asked about any that was typed by hand.'],
       site.hours && ['Close early for one day', quote('This Friday we\'re closing at 1pm.'), 'It shows for that day and comes down by itself.'],
-      priced ? ['Change a price', quote(`${priced} has gone up. The new price is ...`), 'You\'re shown each line that changed, and asked about any that could be another price.'] : b.telephone && ['Change your phone number', quote('Our new number is ...'), 'Every page that shows it follows.'],
+      priced ? ['Change a price', quote(`${priced} has gone up. The new price is ...`), 'You\'re shown each line that changed, and asked about any that was typed by hand.'] : b.telephone && ['Change your phone number', quote('Our new number is ...'), 'You\'re shown each line that changed, and asked about any that was typed by hand.'],
       ['Add a page', quote('Add a page about ... Here\'s what to say.'), 'It\'s built from the parts your site already has, so it matches.'],
       ['Undo a mistake', quote('Undo that.'), 'Your site goes back to how it was before the last change. Ask what else you can go back to for anything older.'],
       ['Put changes online', quote('Publish my changes.'), 'Nothing you change is public until you ask for this.'],

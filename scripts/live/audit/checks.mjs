@@ -10,6 +10,7 @@ import { isPlain } from '../drift/built.mjs';
 import { weigh, size as spoken } from './weight.mjs';
 import { oldSiteGaps, readList } from '../open/old-site.mjs';
 import { otherHours } from '../open/wording.mjs';
+import { readLedger } from '../open/lines.mjs';
 import { allowed, readSitemap, everyPageHeaders, policyAllows, forwards } from './rules.mjs';
 
 const TAGS = [/googletagmanager\.com\/gt(?:ag|m)/i, /\bgtag\s*\(/, /google-analytics\.com/i, /connect\.facebook\.net|\bfbq\s*\(/i, /clarity\.ms\/tag/i, /snap\.licdn\.com/i, /bat\.bing\.com/i, /analytics\.tiktok\.com/i, /static\.hotjar\.com/i, /plausible\.io\/js/i, /cdn\.segment\.com/i];
@@ -453,7 +454,8 @@ export function check(site, { preview = false } = {}) {
   }
   heaviest.sort((a, b) => b[0] - a[0]); if (heaviest.length) notes.push(`${heaviest.length === 1 ? 'One page is' : `${heaviest.length} pages are`} heavier than they should be on a phone. ${heaviest[0][1] === home ? 'The home page' : heaviest[0][1].address} is about ${spoken(heaviest[0][0])}, and the aim is under 1.6 MB. The biggest: ${heaviest[0][2].join(', ')}. Shrink those first.`);
   // A page can give other hours for a good reason, such as the phone line, so this asks and never stops anything.
-  const differ = live.flatMap(page => otherHours(page.text, list(business.hours)).map(said => [page, said])); if (differ.length) notes.push(`${differ[0][0] === home ? 'The home page' : differ[0][0].address} says "${differ[0][1]}", and the recorded opening hours don't.${differ.length > 1 ? ` So do ${differ.length - 1} other places.` : ''} If that's a mistake, change it with \`fact\`. If it's something else, such as the phone line, leave it.`);
+  const { leave } = readLedger(site.project), differ = live.flatMap(page => otherHours(page.text, list(business.hours)).filter(said => !leave.some(line => line.says.replace(/\s+/g, ' ').includes(said))).map(said => [page, said])); // the owner has said those are somebody else's
+  if (differ.length) notes.push(`${differ[0][0] === home ? 'The home page' : differ[0][0].address} says "${differ[0][1]}", and the recorded opening hours don't.${differ.length > 1 ? ` So do ${differ.length - 1} other places.` : ''} If that's a mistake, change it with \`fact\`. If it's something else, such as the phone line, leave it.`);
   return { found, notes, tell, pages: live.length, origin };
 }
 

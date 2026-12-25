@@ -80,7 +80,7 @@ const place = page => (page.address === '/' ? 'the home page' : page.address);
 /** Did pressing it send it to where it says it goes? */
 const wentHome = ({ item, to }) => { if (!to) return false; const key = formKey(item), at = /^https?:/i.test(to) ? to : samePage(to); return key === 'netlify' || (key === 'script' ? true : /^https?:/i.test(key) ? at.startsWith(key) : at === samePage(key)); };
 /** What came of pressing the forms that have changed since they were proven, by what sends them: { [sendsBy]: '' or why not }. */
-export const pressedOn = (site, results) => Object.fromEntries(results.map(one => [sendsBy(site, one.item), wentHome(one) ? '' : one.dead ? 'nothing was sent' : one.to ? 'it went somewhere else' : one.why || 'nothing happened']));
+export const pressedOn = (site, results) => Object.fromEntries(results.map(one => [sendsBy(site, one.item), wentHome(one) ? '' : one.dead ? 'nothing was sent' : one.to ? 'it went somewhere else' : one.why?.startsWith('I pressed') ? 'nothing happened' : one.why || 'nothing happened']));
 /** Is this form's proof still about this site? { proven } or { why, say }. */
 function judge(site, item, kinds, pressed) {
   const now = stamp(site, item), tests = testsIn(site.project).filter(one => one.form === now.form), same = one => one.boxes === now.boxes && one.sender === now.sender, mine = tests.filter(same), live = liveAt(site);

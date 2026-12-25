@@ -11,7 +11,7 @@ import { DAYS, week, dialled, opens, closes } from './hours.mjs';
 import { MONEY, SPAN, passages, sentence } from './passages.mjs';
 import { RECORD, readRecord } from './record.mjs';
 import { daysSaid, inShape, replaceIn, shortDays, timesIn } from './wording.mjs';
-import { around, tell } from './shown.mjs';
+import { around, namer, tell } from './shown.mjs';
 
 export const LEDGER = '.palate/facts.json';
 const quote = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), one = (count, single, many) => (count === 1 ? single : many);
@@ -58,7 +58,7 @@ function staleTimes(passage, was, now) {
 function stalePrices(passage, was, prices) {
   const things = prices.map(thingOf).filter(Boolean), out = [];
   for (const match of passage.words.matchAll(new RegExp(MONEY, 'g'))) {
-    const [from, to] = sentence(passage.words, match.index), own = passage.words.slice(from, match.index).toLowerCase(), whole = /\p{L}{2,}/u.test(own.replace(/\b(?:from|only|just|at)\b/g, '')) ? own : `${passage.before} ${own}`.toLowerCase(), after = passage.words.slice(match.index + match[0].length, to).toLowerCase(), beside = things.find(thing => new RegExp(`^\\s*(?:for|per|each|an?|the|our|\\s)*\\s*${quote(thing.toLowerCase())}`).test(after)) || things.map(thing => [thing, whole.lastIndexOf(thing.toLowerCase())]).filter(([, at]) => at >= 0).sort((a, b) => b[1] + b[0].length - a[1] - a[0].length || b[0].length - a[0].length)[0]?.[0];
+    const [from, to] = sentence(passage.words, match.index), own = passage.words.slice(from, match.index).toLowerCase(), after = passage.words.slice(match.index + match[0].length, to).toLowerCase(), whole = /\p{L}{2,}/u.test(`${own} ${after}`.replace(/\b(?:from|only|just|at|each|per)\b/g, '')) ? own : `${passage.before} ${own}`.toLowerCase(), beside = things.find(thing => new RegExp(`^\\s*(?:for|per|each|an?|the|our|\\s)*\\s*${quote(thing.toLowerCase())}`).test(after)) || things.map(thing => [thing, whole.lastIndexOf(thing.toLowerCase())]).filter(([, at]) => at >= 0).sort((a, b) => b[1] + b[0].length - a[1] - a[0].length || b[0].length - a[0].length)[0]?.[0];
     const could = was.filter(old => old.was === match[0]).map(old => ({ thing: old.price, next: amountOf(prices.find(line => thingOf(line) === old.price)) })).filter(old => old.next && old.next !== match[0] && (!beside || beside === old.thing)); if (!could.length) continue;
     const next = new Set(could.map(old => old.next)), { thing } = could.at(-1); out.push(next.size === 1 ? { index: match.index, text: match[0], next: could[0].next, read: prices.filter(line => line.toLowerCase().startsWith(thing.toLowerCase())).length === 1 ? `facts.price('${thing.replace(/'/g, "\\'")}')` : null } : { index: match.index, text: match[0], next: null, read: null });
   }
@@ -77,7 +77,7 @@ export function filesOf(project) {
 /** In the record, only its sentences are typed. Its facts are the facts. */
 export const typedIn = (file, passage) => file !== RECORD || /^(?:summary|description)$/.test(passage.key || '');
 const show = text => text.replace(/<[^>]*>/g, ' ').replace(/^[^<]*>|<[^>]*$/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&(?:ndash|mdash);/g, '–').replace(/&(?:rsquo|lsquo|apos|#39);|\\'/g, "'").replace(/&(?:ldquo|rdquo|quot);/g, '"').replace(/^\s*(?:[-*]|#+)\s/, ' ').replace(/\s+/g, ' ').replace(/ (?=[.,!?])/g, '').trim();
-const placeName = file => (file === RECORD ? 'Your short description' : isPage(file) ? (routeOf(file) === '/' ? 'The home page' : `The ${spoken(routeOf(file).split('/').filter(Boolean).at(-1))} page`) : file.startsWith('public/') ? `The file ${path.basename(file)}` : `The "${spoken(partName(file))}" part`);
+const named = file => (file === RECORD ? 'Your short description' : isPage(file) ? (routeOf(file) === '/' ? 'The home page' : `The ${spoken(routeOf(file).split('/').filter(Boolean).at(-1))} page`) : file.startsWith('public/') ? `The file ${path.basename(file)}` : `The "${spoken(partName(file))}" part`);
 
 /** Every typed line that says something the record no longer does: { id, file, line, on, says, becomes, quote, items }. `becomes` is null when it needs new words. */
 export function staleLines(project, site) {
@@ -95,12 +95,13 @@ export function staleLines(project, site) {
       }
     }
   }
+  let called = null; const placeName = file => { if (!isPage(file)) return named(file); try { called ||= namer(project); } catch { called = () => ''; } const name = called([routeOf(file)]); return /^the /.test(name) ? `The ${name.slice(4)}` : named(file); };
   return [...out.values()].map(({ from, raw, link, ...line }) => {
     const said = text => (link ? `the link that dials ${text.trim().replace(/^tel:/, '')}` : show(text)), next = line.items.every(item => item.next !== null) ? [...line.items].sort((a, z) => z.start - a.start).reduce((text, item) => text.slice(0, item.start - from) + item.next + text.slice(item.end - from), raw) : null, says = said(raw);
     return { id: sha256(`${line.file}\n${says}`).slice(0, 6), ...line, on: placeName(line.file), says, becomes: next === null ? null : said(next) };
   });
 }
-const kept = (list, line) => list.some(item => item.file === line.file && item.says === line.says);
+const kept = (list, line) => list.some(item => item.file === line.file && item.says === line.says && Boolean(item.quote) === Boolean(line.quote));
 /** The ones nobody has answered for. Somebody else's quote needs no answer. */
 export async function unanswered(project) {
   try { if (!readLedger(project).was.length) return []; const site = await readRecord(project).catch(() => null), { leave } = readLedger(project); return staleLines(project, site).filter(line => !line.quote && !kept(leave, line)); } catch { return []; }
@@ -123,6 +124,8 @@ export async function settle(project) {
   const site = await readRecord(project).catch(() => null), ledger = readLedger(project), lines = staleLines(project, site).filter(line => !kept(ledger.leave, line)), follow = lines.filter(line => !line.quote && line.becomes && kept(ledger.yours, line)), done = change(project, follow);
   if (follow.length) saveLedger(project, { ...ledger, yours: [...ledger.yours.filter(item => !kept(follow, item)), ...done.retyped] });
   const left = follow.length ? staleLines(project, site).filter(line => !kept(ledger.leave, line)) : lines, ask = left.filter(line => !line.quote), quotes = left.filter(line => line.quote);
+  // Said once, so a quote isn't brought up at every change from then on.
+  if (quotes.length) { const now = readLedger(project); saveLedger(project, { ...now, leave: [...now.leave, ...quotes.map(({ file, says }) => ({ file, says, quote: true }))] }); }
   return { changed: done.files, ...question(ask, quotes) };
 }
 function question(ask, quotes) {
