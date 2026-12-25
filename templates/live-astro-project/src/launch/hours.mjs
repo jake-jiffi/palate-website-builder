@@ -106,5 +106,11 @@ export function rightNow(rules, days, now, zone) {
   for (let step = 1; step < 15; step++) { const next = shift(date, step), [first] = on(next); if (first) return { open: false, text: `Closed, opens ${clock(first[0])} ${step === 1 ? 'tomorrow' : NAMES[(new Date(`${next}T00:00:00Z`).getUTCDay() + 6) % 7]}` }; }
   return { open: false, text: 'Closed' };
 }
+/** The number a phone dials. An Australian one gets its country code, so it works from anywhere. Any other is dialled as it's written.
+ * @param {string} text @param {{ state?: string, country?: string }} [address] */
+export function dialled(text, address = {}) {
+  const digits = text.replace(/[^\d+]/g, ''), here = /^(?:au|aus|australia)$/i.test(address.country || '') || (!address.country && (address.state || '').toUpperCase() in ZONES);
+  return here && digits.startsWith('0') ? `+61${digits.slice(1)}` : digits;
+}
 /** @param {{ timeZone?: string, address?: { state?: string } }} business */
 export const zoneOf = business => business.timeZone || ZONES[(business.address?.state || '').toUpperCase()] || '';

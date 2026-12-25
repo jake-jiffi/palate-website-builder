@@ -130,7 +130,6 @@ export const WORDS = {
   not_found_missing: w('There is no "page not found" page.', "Someone with an old or mistyped link gets the host's blank error.", "I'll add one that leads back to the site."),
   not_found_stranded: w("The \"page not found\" page doesn't link to the home page.", 'People who land there have nowhere to go.', "I'll add the link."),
   old_address_lost: w('An address from the old website leads nowhere on the new one.', 'People with old links, and Google, would hit a dead end, and the page loses its place in search.', "I'll send it to the closest page on the new site."),
-  old_site_unread: w("This replaces an older site, and nobody has listed its pages.", 'Links people saved, printed or shared would lead nowhere, and Google would drop what the old site earned.', "I'll read the old site and send each address to the right page here. I need its web address."),
   redirect_broken: w('An old address leads somewhere that is not right.', 'People following it hit a dead end or a detour.', "I'll send it straight to the right page."),
   page_forwarded: w("Nobody can open one of the pages, because its address forwards somewhere else.", 'Browsers remember a permanent forward, so people can miss the page long after it is fixed.', "I'll take the forward off, and build again.", true),
   redirect_shadowed: w('An address is listed as old, but a page still lives there.', 'One of them will never be seen.', "I'll keep whichever is right."),

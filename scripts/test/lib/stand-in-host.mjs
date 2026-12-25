@@ -29,7 +29,7 @@ export async function standInHost(project, { env = {}, port = 0 } = {}) {
   const root = path.join(project, 'dist'), before = { ...process.env }; Object.assign(process.env, env);
   // Each time it starts is a fresh publish: its own copy of what answers the form, with today's settings.
   const file = path.join(project, 'api/enquiry.js'), copy = fs.mkdtempSync(path.join(os.tmpdir(), 'palate-stand-in-')); let api = null;
-  if (fs.existsSync(file)) { for (const name of ['api', 'src/launch', 'package.json']) fs.cpSync(path.join(project, name), path.join(copy, name), { recursive: true }); api = await import(pathToFileURL(path.join(copy, 'api/enquiry.js')).href); }
+  if (fs.existsSync(file)) { for (const name of ['api', 'src/launch', 'enquiries.json', 'package.json']) fs.cpSync(path.join(project, name), path.join(copy, name), { recursive: true }); api = await import(pathToFileURL(path.join(copy, 'api/enquiry.js')).href); }
   const server = http.createServer((request, reply) => {
     const { pathname } = new URL(request.url, 'http://x'), chunks = [];
     request.on('data', chunk => chunks.push(chunk)).on('end', async () => {

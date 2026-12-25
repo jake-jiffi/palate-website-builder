@@ -8,6 +8,7 @@ import { arrived, readOpen, reaching, saveOpen, sendTest, setInbox } from './enq
 import { markDone, openReport, writeGuide } from './guide.mjs';
 import { remember } from './undo.mjs';
 import { swapFacts } from './wording.mjs';
+import { isFinished } from '../drift/check.mjs';
 
 export const ACTIONS = ['inbox', 'test', 'arrived', 'done', 'guide'];
 export async function open(action, project, input) {
@@ -19,19 +20,19 @@ export async function open(action, project, input) {
   return { ...result, ...(action === 'arrived' && result.ok && { open: contents.isOpen, say: [...result.say, ...(contents.isOpen ? [`${contents.headline}. ${contents.lead}`] : next ? [`Next: ${next.title.toLowerCase()}.`] : [])] }) };
 }
 /** Brings the guide up to date after another command, on a site made with one. Never the reason that command fails. */
-export async function refresh(project) { if (!['GUIDE.md', 'src/launch/enquiry.json'].some(name => fs.existsSync(path.join(project, name)))) return null; try { return (await writeGuide(project)).site; } catch { return null; } }
+export async function refresh(project) { if (!['GUIDE.md', 'enquiries.json'].some(name => fs.existsSync(path.join(project, name)))) return null; try { return (await writeGuide(project)).site; } catch { return null; } }
 const keepCopy = (project, why) => { try { remember(project, why); } catch { /* undo has one step fewer */ } };
 /** Runs a change with a copy kept from before and after it, and the guide brought up to date. */
-export async function remembered(project, changes, work) {
+export async function remembered(project, changes, work, what = 'a fact changed') {
   if (!changes) return work(project);
-  keepCopy(project, 'before a fact changed'); const done = await work(project); keepCopy(project, 'after a fact changed'); await refresh(project); return done;
+  keepCopy(project, `before ${what}`); const done = await work(project); keepCopy(project, `after ${what}`); await refresh(project); return done;
 }
 /** What `status` says about enquiries, until the owner has seen one arrive. */
 export async function reach(project) { try { const { answer, say } = await reaching(project); return { enquiries: say || answer }; } catch { return {}; } }
 /** `keep`, with the parts that belong to the owner: a copy to go back to, facts read from the record, the guide, and whether enquiries reach them. */
 export async function kept(project, event, work) {
-  if (event === 'edit' && readState(project).selection) await swapFacts(project);
-  const answer = await work(project); if (!answer.active) return answer;
+  // Only a finished site: while it's being built, nobody's source changes under them.
+  const nowReads = event === 'edit' && isFinished(project, readState(project)) ? await swapFacts(project) : [], ran = await work(project), answer = nowReads.length ? { ...ran, nowReads, do: ran.do && `${ran.do}\n\nFacts typed by hand now read the record, word for word the same: ${nowReads.map(item => `${item.text} in ${item.file}`).join(', ')}.` } : ran; if (!answer.active) return answer;
   keepCopy(project, event); if (event !== 'start') { await refresh(project); return answer; }
   if (answer.finished === false) return answer;
   const { enquiries } = await reach(project); return !enquiries || ['yes', 'no form'].includes(enquiries) ? answer : { ...answer, say: [...answer.say.slice(0, 2), enquiries, ...answer.say.slice(2)], do: `${answer.do} \`${`node "${path.join(path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url)))), 'palate.mjs')}"`} open --project "${project}"\` has the steps for getting enquiries to the owner's inbox.` };

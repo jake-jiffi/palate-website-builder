@@ -70,7 +70,8 @@ export function nearest(old, fresh) {
 }
 function newPages(project) {
   let pages = []; try { pages = readBuilt(project, { heads: true }).pages.filter(page => !page.error && !page.redirect && !page.noindex).map(page => ({ route: page.route, title: page.title.split(/\s+[|–·]\s+/)[0] })); } catch { /* not built yet */ }
-  if (!pages.length) pages = listFiles(path.join(project, 'src'), 'src').filter(file => isPage(file) && !/\/(?:404|500)\./.test(file) && !/\[/.test(file)).map(file => ({ route: routeOf(file), title: '' }));
+  // A page written since the last build counts too. Its title comes once it's built.
+  for (const file of listFiles(path.join(project, 'src'), 'src')) if (isPage(file) && !/\/(?:404|500)\./.test(file) && !/\[/.test(file) && !pages.some(page => samePage(page.route) === samePage(routeOf(file)))) pages.push({ route: routeOf(file), title: '' });
   return pages.map(page => { const last = page.route.split('/').filter(Boolean).at(-1) || ''; return { ...page, own: tokens(last), tokens: tokens(`${page.route} ${page.title}`) }; });
 }
 

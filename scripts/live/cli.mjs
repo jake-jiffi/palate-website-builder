@@ -307,7 +307,7 @@ export async function execute(args) {
   if (args.command === 'keep') return kept(resolveProject(args.project), args.event, at => keep(at, args.event, { anyway: args.anyway }));
   if (args.command === 'fact') return remembered(resolveProject(args.project), Object.keys(input).some(key => key !== 'from'), at => changeFact(at, input));
   if (args.command === 'open') return open(args.action, resolveProject(args.project), input);
-  if (args.command === 'old-site') return oldSite(resolveProject(args.project), input);
+  if (args.command === 'old-site') return remembered(resolveProject(args.project), Object.keys(input).length > 0, at => oldSite(at, input), 'old addresses were matched');
   if (args.command === 'undo') return undo(resolveProject(args.project), input);
   if (args.command === 'seo') { if (args.action !== 'check') fail('Use seo check.'); return seoCheck(resolveProject(args.project)); }
   if (args.command === 'audit') { if (args.action && !['preview', 'details'].includes(args.action)) fail('Use audit, audit details or audit preview.'); const at = resolveProject(args.project), details = args.action === 'details';

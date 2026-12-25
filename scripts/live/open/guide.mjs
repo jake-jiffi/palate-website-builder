@@ -12,7 +12,7 @@ import { NOBODY } from '../audit/enquiries.mjs';
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'];
 /** Everything the page says, once, whichever shape it is written in. */
 export function contents(site, folder) {
-  const left = site.steps.filter(step => !step.done), needed = left.filter(step => ['online', 'inbox', 'domain'].includes(step.key)), later = left.filter(step => !needed.includes(step)), waiting = [...needed, ...later], b = site.business;
+  const left = site.steps.filter(step => !step.done), needed = left.filter(step => ['online', 'old', 'inbox', 'domain'].includes(step.key)), later = left.filter(step => !needed.includes(step)), waiting = [...needed, ...later], b = site.business;
   const priced = (b.prices || [])[0]?.replace(/\s*(?:from|is|at|for)?\s*[$£€].*$/i, '').trim(), quote = text => `"${text}"`;
   const headline = site.isOpen ? "You're open" : 'Not open yet';
   const lead = site.isOpen ? `${site.name} is online at ${site.address}${site.enquiries.answer === 'no form' ? '' : ', and enquiries reach you'}.` : `${needed.length === 1 ? 'One thing is' : `${NUMBERS[needed.length] || needed.length} things are`} left before ${site.name} is open for business.`;
@@ -184,7 +184,7 @@ export async function openReport(project) {
     ok: true, open: site.isOpen, enquiries: site.enquiries.answer === 'yes' ? 'yes' : site.enquiries.answer === 'no form' ? 'no form' : site.enquiries.say || NOBODY,
     say: [`${c.headline}. ${c.lead}`, ...(c.alarm ? [c.alarm] : []), ...(c.isOpen ? [...c.proven, ...c.works] : []), ...(next ? [`${c.isOpen ? 'Worth doing next' : 'Next'}: ${next.title.toLowerCase()}.`, ...next.clicks] : [])],
     steps: site.steps.map(step => `${step.done ? 'done' : 'to do'}: ${step.title}`), ...(site.questions.length && { questions: site.questions }), ...(c.asked.length && { asked: c.asked }),
-    do: `${site.questions.length ? `Ask everything in "questions" in one message, and nothing else first.${site.questions.some(line => /old site\?/.test(line)) ? ' Give the old address to `old-site`.' : ''}${site.questions.some(line => /inbox/.test(line)) ? ' Give the inbox to `open inbox`.' : ''} ` : ''}${next ? `Take the owner through this one step, in the words in "say", and wait for them at each one. Your part: ${next.claude} ` : ''}Give them the page to open: ${path.join(project, 'GUIDE.html')}. It has every step and how to run the site.`,
+    do: `${site.questions.length ? `Ask everything in "questions" in one message, and nothing else first.${site.questions.some(line => /old site\?/.test(line)) ? ' Give the old address to `old-site`.' : ''}${site.questions.some(line => /inbox|enquiries go/.test(line)) ? ' Give the inbox to `open inbox`.' : ''} ` : ''}${next ? `Take the owner through this one step, in the words in "say", and wait for them at each one. Your part: ${next.claude} ` : ''}Give them the page to open: ${path.join(project, 'GUIDE.html')}. It has every step and how to run the site.`,
   };
 }
 /** Something only the owner can tell us they did. */

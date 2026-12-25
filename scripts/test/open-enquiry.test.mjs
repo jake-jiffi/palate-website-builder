@@ -14,7 +14,7 @@ let copies = 0;
 /** The site's own handler, with an inbox set. Each copy starts with nobody counted. */
 async function handler(settings = { to: INBOX, from: '' }, file = 'src/launch/enquiry.mjs') {
   const at = path.join(root, String(copies++)); for (const folder of ['src/launch', 'api', 'functions', 'netlify']) fs.cpSync(path.join(template, folder), path.join(at, folder), { recursive: true });
-  fs.writeFileSync(path.join(at, 'package.json'), '{"type":"module"}'); fs.writeFileSync(path.join(at, 'src/launch/enquiry.json'), JSON.stringify(settings));
+  fs.writeFileSync(path.join(at, 'package.json'), '{"type":"module"}'); fs.writeFileSync(path.join(at, 'enquiries.json'), JSON.stringify(settings));
   return import(pathToFileURL(path.join(at, file)).href);
 }
 const person = { name: 'Priya Nair', email: 'priya@example.com', message: 'Can you re-string a viola?', leave_this_empty: '', _took: '9000' };

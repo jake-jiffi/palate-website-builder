@@ -9,14 +9,12 @@ import { site } from '../site';
 import * as say from './hours.mjs';
 
 const { business } = site, { hours } = business, days = business.otherDays ?? [];
-const { street, suburb, state, postcode, country } = business.address;
-/** The number a phone dials. An Australian one gets its country code, so it works from anywhere. */
-const dialled = (text: string) => { const digits = text.replace(/[^\d+]/g, ''); return digits.startsWith('0') && /^(?:au|aus|australia|)$/i.test(country) ? `+61${digits.slice(1)}` : digits; };
+const { street, suburb, state, postcode } = business.address;
 const yesterday = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
 
 export const facts = {
   name: site.name,
-  phone: { text: business.telephone, href: `tel:${dialled(business.telephone)}` },
+  phone: { text: business.telephone, href: `tel:${say.dialled(business.telephone, business.address)}` },
   email: business.email,
   address: [street, [suburb, state, postcode].filter(Boolean).join(' ')].filter(Boolean).join(', '),
   /** The price of one thing, by the words its line in src/site.ts starts with. */

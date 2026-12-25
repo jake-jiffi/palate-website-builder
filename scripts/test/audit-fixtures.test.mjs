@@ -153,7 +153,6 @@ const FAULTS = [
   ['a page nothing links to', 'no_inbound_in_export', '/rates/', () => page('rates', '<p>From $180.</p>'), {}],
   ['no page for mistyped addresses', 'not_found_missing', null, () => fs.rmSync(at('src/pages/404.astro')), {}],
   ['a not-found page with no way out', 'not_found_stranded', '/404.html', () => swap('src/pages/404.astro', '<p><a href="/">Go to the home page</a></p>', ''), {}],
-  ['a rebuild where nobody read the old site', 'old_site_unread', null, () => profile({ productKind: 'service', platform: 'wordpress' }), false],
   ['an old page that was forgotten in the rebuild', 'old_address_lost', null, () => profile({ productKind: 'service', platform: 'wordpress', routes: ['/', 'https://old-drains.example/hot-water-repairs/'] }), false],
   ['an old address that leads to a dead end', 'redirect_broken', null, () => write('src/redirects.json', '{ "/our-services": "/drain-services/" }'), {}],
   ['an old address on a live page', 'redirect_shadowed', null, () => write('src/redirects.json', '{ "/about": "/contact/" }'), {}],
@@ -269,8 +268,9 @@ test('an old address taken off the list stops forwarding, and rules somebody add
   write('src/redirects.json', '{ "/our-services": "/services/" }'); build(); assert.deepEqual(sources(), ['/old-blog/:path*', '/our-services', '/our-services/']);
   write('src/redirects.json', '{}'); build(); assert.deepEqual(sources(), ['/old-blog/:path*']);
 });
-test('an old page with no match is the owner\'s to decide, and stops nothing', () => {
-  copy(saved, project); write('.palate/old-site.json', JSON.stringify({ url: 'https://old-drains.example', pages: [{ from: '/raffle', title: 'Raffle', to: null, how: 'nowhere' }] }));
+test('a rebuild whose old site nobody read, and an old page with no match, are said and stop nothing', () => {
+  copy(saved, project); profile({ productKind: 'service', platform: 'wordpress' }); const unread = audit(); assert.equal(unread.status, 0, unread.stdout); assert.match(unread.stdout, /Tell the person: This site replaces an older one, and its old links lead nowhere yet/);
+  write('.palate/old-site.json', JSON.stringify({ url: 'https://old-drains.example', pages: [{ from: '/raffle', title: 'Raffle', to: null, how: 'nowhere' }] }));
   const result = audit(); assert.equal(result.status, 0, result.stdout); assert.match(result.stdout, /Tell the person: 1 page from your old site has no match on this one: \/raffle\. Where should it lead, or shall I let it go\?/); fs.rmSync(at('.palate/old-site.json'));
 });
 test('the not-found page names its own address', () => {

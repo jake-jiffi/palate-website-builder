@@ -12,8 +12,8 @@ import { finished, build, link, edit, write } from './lib/keep-site.mjs';
 
 const skip = !findBrowser() && 'no browser on this computer', root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'palate-parts-')), INBOX = 'nell@wattlestreet.example', wait = ms => new Promise(resolve => setTimeout(resolve, ms)); let project, browser, inbox;
 test.before(async () => {
-  if (skip) return; project = await finished(root); edit(project, 'src/pages/index.astro', 'import Enquire', "import EnquiryForm from '../launch/EnquiryForm.astro';\nimport PhoneBar from '../launch/PhoneBar.astro';\nimport Enquire");
-  edit(project, 'src/pages/index.astro', '</main>', '<section class="padding-global padding-section-large"><h2>Tell us about the chair</h2><EnquiryForm /></section></main>'); edit(project, 'src/pages/index.astro', '<SiteFooter />', '<SiteFooter /><PhoneBar />'); write(project, 'src/launch/enquiry.json', JSON.stringify({ to: INBOX, from: '' }));
+  if (skip) return; project = await finished(root); edit(project, 'src/site.ts', "state: ''", "state: 'NSW'"); edit(project, 'src/pages/index.astro', 'import Enquire', "import EnquiryForm from '../launch/EnquiryForm.astro';\nimport PhoneBar from '../launch/PhoneBar.astro';\nimport Enquire");
+  edit(project, 'src/pages/index.astro', '</main>', '<section class="padding-global padding-section-large"><h2>Tell us about the chair</h2><EnquiryForm><label>Who would you like? <select name="who"><option>Nell</option><option>Arlo</option></select></label></EnquiryForm></section></main>'); edit(project, 'src/pages/index.astro', '<SiteFooter />', '<SiteFooter /><PhoneBar />'); write(project, 'enquiries.json', JSON.stringify({ to: INBOX, from: '' }));
   link(project); build(project); browser = await openBrowser(); inbox = standInInbox(INBOX);
 });
 test.after(async () => { inbox?.restore(); await browser?.close(); fs.rmSync(root, { recursive: true, force: true }); });
@@ -22,6 +22,13 @@ const look = page => page.run(() => { const form = document.querySelector('[data
 const fill = (page, values) => page.run(given => { const form = document.querySelector('[data-enquiry]'); for (const [name, value] of Object.entries(given)) { form.elements[name].value = value; form.elements[name].dispatchEvent(new Event('input', { bubbles: true })); } }, values);
 const press = page => page.run(() => document.querySelector('[data-enquiry] button').click());
 
+test('the bar waits while the opening has its own link to the form, and says how tall it is', { skip }, async () => {
+  const file = path.join(project, 'dist/index.html'), page_ = fs.readFileSync(file, 'utf8'); fs.writeFileSync(file, page_.replace('<h1>', '<h1><a class="own" href="/#enquire">Send a photo</a> ')); const host = await standInHost(project); try {
+    const page = await open(host); assert.equal((await look(page)).bar, false); await page.run(() => scrollTo(0, 700)); await wait(700); assert.equal((await look(page)).bar, true);
+    const tall = p => p.run(() => { const probe = document.body.appendChild(document.createElement('div')); probe.style.height = 'var(--phone-bar)'; const { height } = probe.getBoundingClientRect(); probe.remove(); return height; }); assert.equal(await tall(page), 56); await page.close();
+    const wide = await open(host, { width: 1280, height: 800, touch: false }); assert.equal(await tall(wide), 0); await wide.close();
+  } finally { await host.close(); fs.writeFileSync(file, page_); }
+});
 test('on a phone the bar is there until the form is, big enough for a thumb, and never on a computer', { skip }, async () => {
   const host = await standInHost(project); try {
     const page = await open(host), first = await look(page); assert.equal(first.bar, true); assert.equal(first.wide, 390); assert.ok(first.tall.length === 2 && first.tall.every(height => height >= 44));
@@ -39,7 +46,7 @@ test('every state of the form: what is missing, not sent, too quick, and sent', 
   } finally { await page.close(); await host.close(); }
   host = await standInHost(project, { env: { RESEND_API_KEY: 're_stand_in' } }); const again = await open(host); try {
     await fill(again, { name: 'Priya Nair', 'phone or email': 'priya@example.com', message: 'A wing chair.' }); await press(again); await wait(400); let now = await look(again); assert.match(now.said, /Press send once more\.$/); assert.equal(now.message, 'A wing chair.');
-    await wait(1800); await press(again); await wait(600); now = await look(again); assert.equal(now.result, 'sent'); assert.match(now.said, /has been sent/); assert.equal(now.message, ''); assert.equal(inbox.length, 1); assert.equal(inbox[0].reply_to, 'priya@example.com');
+    await wait(1800); await press(again); await wait(600); now = await look(again); assert.equal(now.result, 'sent'); assert.match(now.said, /has been sent/); assert.equal(now.message, ''); assert.equal(inbox.length, 1); assert.match(inbox[0].text, /Who: Nell/); assert.equal(inbox[0].reply_to, 'priya@example.com');
   } finally { await again.close(); await host.close(); }
 });
 // The fixture's own reveal is written in a way the check always minds, bar or no bar, so that one is set aside.

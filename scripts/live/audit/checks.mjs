@@ -400,7 +400,7 @@ export function check(site, { preview = false } = {}) {
   }
   // The old site's addresses have a list of their own. Without one, the routes in the profile are all there is.
   const gaps = oldSiteGaps(site.project, site.state), listed = Boolean(readList(site.project));
-  if (gaps.unread) add('old_site_unread');
+  if (gaps.unread) tell.push("This site replaces an older one, and its old links lead nowhere yet. What was the old site's address?");
   const lost_ = gaps.nowhere.filter(from => !keys.has(from) && !moved.has(from)); if (lost_.length) tell.push(`${lost_.length} ${lost_.length === 1 ? 'page' : 'pages'} from your old site ${lost_.length === 1 ? 'has' : 'have'} no match on this one: ${lost_.slice(0, 6).join(', ')}${lost_.length > 6 ? ' and more' : ''}. Where should ${lost_.length === 1 ? 'it' : 'each'} lead, or shall I let ${lost_.length === 1 ? 'it' : 'them'} go?`);
   const platform = String(site.state?.profile?.platform || '');
   if (!listed && platform && !/^(?:unknown|none|new|n\/?a|no website|nothing|greenfield)\b/i.test(platform)) for (const route of site.state.profile.routes || []) {

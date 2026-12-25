@@ -21,9 +21,14 @@ test.before(async () => {
 test.after(async () => { await host?.close(); inbox?.restore(); delete process.env.PALATE_STAND_IN; fs.rmSync(root, { recursive: true, force: true }); });
 
 test('a new site says enquiries reach nobody, and what to do first', async () => {
-  const told = await run('open'); assert.equal(told.open, false); assert.match(told.say.join(' '), /Not open yet\. Three things are left.*Enquiries aren't reaching anyone yet\..*Next: put it online\./);
+  const told = await run('open'); assert.equal(told.open, false); assert.match(told.say.join(' '), /Not open yet\. Four things are left.*Enquiries aren't reaching anyone yet\..*Next: put it online\./);
   assert.match(read(project, 'GUIDE.md'), /Enquiries aren't reaching anyone yet/); assert.match(read(project, 'GUIDE.html'), /Not open yet/); assert.equal(read(project, 'CLAUDE.md'), '@GUIDE.md\n');
   assert.equal(JSON.stringify(told).includes('undefined'), false);
+});
+test('everything only the owner knows is asked once, together, and what they already said is not asked again', async () => {
+  const told = await run('open'); assert.deepEqual(told.questions, ['What was the address of your old site? Its old links can be kept working.', 'Which inbox should enquiries go to?']); assert.match(told.do, /^Ask everything in "questions" in one message/); assert.equal('asked' in told, false);
+  const file = path.join(project, 'palate.project.json'), before = read(project, 'palate.project.json'), known = JSON.parse(before); known.profile.integrations = [{ enquiries: 'emailed to nell@wattlestreet.example' }]; fs.writeFileSync(file, JSON.stringify(known)); assert.equal((await run('open')).questions[1], 'Should enquiries go to nell@wattlestreet.example?'); fs.writeFileSync(file, before);
+  const old = await run('old-site', undefined, { none: 'a single page on Facebook' }); assert.equal(old.ok, true); assert.deepEqual((await run('open')).questions, ['Which inbox should enquiries go to?']); assert.match((await run('open')).say[0], /Three things are left/);
 });
 test('no test leaves before the owner says yes, or before there is a live site', async () => {
   await assert.rejects(run('open', 'test', {}), /Ask the owner first/); assert.match((await run('open', 'test', { agreed: 'yes' })).say[0], /isn't online yet/); assert.equal(inbox.length, 0);

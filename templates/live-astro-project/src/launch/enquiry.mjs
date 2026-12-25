@@ -4,9 +4,9 @@
 // One rule above the rest: nobody is told their message was sent unless the email service took it.
 // Whoever is turned away is told so, and given another way to get in touch by the page.
 //
-// It needs two things. The inbox, in enquiry.json beside this. And a Resend key, called
+// It needs two things. The inbox, in enquiries.json at the top of the project. And a Resend key, called
 // RESEND_API_KEY, in the host's own settings and never in this project.
-import settings from './enquiry.json' with { type: 'json' };
+import settings from '../../enquiries.json' with { type: 'json' };
 
 export const TRAP = 'leave_this_empty'; // a box people never see, and robots fill in
 const SEND = 'https://api.resend.com/emails', SHARED = 'onboarding@resend.dev';

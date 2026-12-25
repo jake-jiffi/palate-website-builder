@@ -10,7 +10,7 @@ import { around, tell } from './shown.mjs';
 const FOLDER = '.palate/undo', KEEP = 40;
 const secret = name => /(?:^|\/)\.env|\.(?:pem|key)$|(?:^|\/)\.npmrc$/i.test(name);
 const readList = project => { try { return JSON.parse(fs.readFileSync(path.join(project, FOLDER, 'list.json'), 'utf8')); } catch { return []; } };
-/** What makes the site: its source, its settings, and what answers its form. */
+/** What makes the site: its source, its settings, and what answers its form. Not the inbox: undoing a page must never stop enquiries. */
 function site(project) {
   const names = [...sourceFiles(project), ...['api', 'functions', 'netlify'].flatMap(name => listFiles(path.join(project, name), name)), ...['vercel.json', '.palate/old-site.json'].filter(name => fs.existsSync(path.join(project, name)))];
   return Object.fromEntries([...new Set(names)].filter(name => !secret(name)).sort().map(name => [name, sha256(fs.readFileSync(confined(project, name)))]));

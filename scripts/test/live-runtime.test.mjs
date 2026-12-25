@@ -34,7 +34,6 @@ async function verifiable(t) {
   const fixture = await initial(t); const { project } = fixture;
   for (const [from, to] of [['site.ts', 'src/site.ts'], ['index.astro', 'src/pages/index.astro']]) fs.copyFileSync(fileURLToPath(new URL(`./fixtures/live-site/${from}`, import.meta.url)), path.join(project, to));
   await source(project); await ready(project); await mutate(project, 'select', { optionId: 'a' });
-  write(project, '.palate/old-site.json', { none: 'the old one had a single page' });
   // A stub astro keeps the real "astro check" / "astro build" scripts without installing Astro.
   const astro = write(project, 'node_modules/.bin/astro', '#!/bin/sh\ncase "$1" in check) exit 0;; build) rm -rf dist && cp -R .stub-dist dist;; *) exit 1;; esac\n');
   fs.chmodSync(astro, 0o755); fs.cpSync(liveDist, path.join(project, '.stub-dist'), { recursive: true });

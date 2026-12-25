@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readState } from '../project.mjs';
 import { readBuilt, menuWords, isPlain } from '../drift/built.mjs';
-import { oldSiteGaps, readList } from './old-site.mjs';
+import { oldSiteGaps, readList, replaces } from './old-site.mjs';
 import { readOpen, reaching, settings } from './enquiry.mjs';
 import { readRecord } from './record.mjs';
 import { sentence, special } from './hours.mjs';
@@ -35,6 +35,8 @@ export async function standing(project) {
   step('online', 'Put it online', online, 'Until then only this computer can show it.', [
     `Make an account at ${on.signup.replace('https://', '')}, with your business email. ${on.cost}`, 'Say when you have it. A page opens in your browser asking you to allow the connection. Press the button to allow it.'],
   `${on.name === 'Vercel' ? 'Run `npx vercel login` and let the owner finish it in their browser. Then `npm run deploy`' : `Sign in with ${on.name}'s own tool, the owner finishing it in their browser, and publish \`dist/\` with the functions beside it`}, and record it with \`release\`. Follow references/release.md. Never sign up or accept terms for them.`);
+  if (replaces(state) && !(old?.none && !old.pages)) step('old', 'Keep your old links working', !gaps.unread && !gaps.nowhere.length, 'People have your old pages saved, printed and linked, and so does Google.', [gaps.unread ? 'Say what the address of your old site was.' : '', gaps.nowhere.length ? `Say where ${gaps.nowhere.length === 1 ? 'this one' : 'each of these'} should lead, or let ${gaps.nowhere.length === 1 ? 'it' : 'them'} go: ${gaps.nowhere.slice(0, 6).join(', ')}.` : ''],
+    gaps.unread ? 'Run `old-site` with {"url":"..."}, look over where each page now leads, then build.' : 'Record it with `old-site`, then build.');
   if (form) step('inbox', 'See an enquiry arrive', enquiries.answer === 'yes', enquiries.answer === 'yes' ? '' : enquiries.failed ? 'The last test left your site and didn\'t arrive.' : enquiries.waiting ? 'A test is in your inbox. Read out the word in it.' : enquiries.own && !enquiries.to ? 'The form is ready. It needs somewhere to send to.' : 'Nobody has seen one come through the form.', enquiries.own ? [
     enquiries.to ? '' : 'Choose the inbox enquiries should go to, and say which.', `Make an account at resend.com/signup with that same email address${enquiries.to ? ` (${enquiries.to})` : ''}. It's the service that carries the email. Its free plan covers 100 emails a day.`,
     'In Resend, open API keys and press Create API key. Copy the key straight away, because it\'s only shown once. Treat it like a password: don\'t paste it into this chat.', on.key, 'Say when it\'s saved. The site is published again and, with your yes, one test goes through the form. Read out the word in it.'] : ['Say yes to one test through your live form. Then read out the word in it.', 'If you\'d rather, fill in the form yourself and see the message arrive.'],
@@ -52,14 +54,14 @@ export async function standing(project) {
   step('phone', 'Check it on your phone', Boolean(told.phone), 'It\'s how most people will see it.', [
     'Turn wifi off and open your address.', b.telephone ? 'Press your phone number. It should ring you.' : '', (b.hours || []).length ? 'Read the opening hours.' : '', 'Send your address to a friend. A picture and your name should come up with it.', 'Say if anything looks wrong.'],
   'Record it: `open done` with {"step":"phone","said":"..."}.');
-  const isOpen = online && domain && (!form || enquiries.answer === 'yes');
+  const isOpen = online && domain && (!form || enquiries.answer === 'yes') && !gaps.unread;
   const works = [online && !isOpen && `Your site is online at ${host(address)}.`, `${pages.length} ${pages.length === 1 ? 'page' : 'pages'}, each with its own title and picture for when somebody shares it.`,
     'Your hours, phone number and prices are kept in one place, so one change shows everywhere.', kept && !gaps.nowhere.length && `${kept} ${kept === 1 ? 'address' : 'addresses'} from your old site ${kept === 1 ? 'leads' : 'lead'} to the right page here.${dropped ? ` ${dropped} ${dropped === 1 ? 'was' : 'were'} let go.` : ''}`].filter(Boolean);
   const checked = (state.verification || []).filter(item => item.result === 'passed').at(-1), proven = [enquiries.answer === 'yes' && `An enquiry reached ${enquiries.to}. You saw it arrive on ${day(enquiries.seenAt)}.`, checked && `Every page was checked on ${day(checked.at)}: its links, facts, titles and how it works on a phone.`, told.google && `You told Google on ${day(told.google.at)}.`, told.phone && `You looked at it on your phone on ${day(told.phone.at)}.`].filter(Boolean);
-  const asked = [gaps.unread && 'What was the address of your old site? Its old links can be kept working.', gaps.nowhere.length && `${gaps.nowhere.length} old ${gaps.nowhere.length === 1 ? 'page has' : 'pages have'} no match on the new site: ${gaps.nowhere.slice(0, 3).join(', ')}${gaps.nowhere.length > 3 ? ' and more' : ''}. Where should ${gaps.nowhere.length === 1 ? 'it' : 'they'} lead?`,
-    ...(state.profile?.unresolved || []).map(item => (typeof item === 'string' ? item : item?.question || item?.label || '')).filter(item => item && item.length < 160 && !/[`{}<>]|--|\.\w+\//.test(item))].filter(Boolean);
+  const asked = [...(state.profile?.unresolved || []).map(item => (typeof item === 'string' ? item : item?.question || item?.label || '')).filter(item => item && item.length < 160 && !/[`{}<>]|--|\.\w+\//.test(item))].filter(Boolean);
   // Everything only the owner knows, for one message once the design is done.
-  const questions = [gaps.unread && 'What was the address of your old site? Its old links can be kept working.', !site.url && 'What web address will the site use?', form && enquiries.own && !enquiries.to && 'Which inbox should enquiries go to?', gaps.nowhere.length && asked.find(line => /no match on the new site/.test(line))].filter(Boolean);
+  const said = /[^\s"'<>,;:()]+@[^\s"'<>,;:()]+\.[a-z]{2,}/i.exec(JSON.stringify(state.profile?.integrations || []))?.[0];
+  const questions = [gaps.unread && 'What was the address of your old site? Its old links can be kept working.', !site.url && 'What web address will the site use?', form && enquiries.own && !enquiries.to && (said ? `Should enquiries go to ${said}?` : 'Which inbox should enquiries go to?'), gaps.nowhere.length && `${gaps.nowhere.length} old ${gaps.nowhere.length === 1 ? 'page has' : 'pages have'} no match here: ${gaps.nowhere.slice(0, 6).join(', ')}. Where should ${gaps.nowhere.length === 1 ? 'it' : 'each'} lead, or can ${gaps.nowhere.length === 1 ? 'it' : 'they'} go?`].filter(Boolean);
   let days = []; try { days = special(b.otherDays || []).filter(one => one.date >= new Date().toISOString().slice(0, 10)); } catch { /* the build says so */ }
   return { name: site.name, url: site.url, host: on, online, address: host(address), domain, isOpen, enquiries, pages, steps, works, proven, asked, questions, hours: sentence(b.hours || []), days, business: b, old: old?.pages?.length ? { host: host(old.url), count: kept } : null, sender };
 }

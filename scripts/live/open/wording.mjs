@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { listFiles, readState } from '../project.mjs';
 import { readSource, lineAt } from '../drift/parse.mjs';
-import { DAYS, week, daysIn, clock, opens, closes } from './hours.mjs';
+import { DAYS, week, daysIn, clock, dialled, opens, closes } from './hours.mjs';
 
-const RECORD = 'src/site.ts', WORDING = 'src/launch/facts.ts';
+const RECORD = 'src/site.ts', WORDING = 'src/launch/facts.ts', OURS = /import\s*\{\s*(?:[^}]*,\s*)?facts\s*(?:,[^}]*)?\}\s*from\s*['"][^'"]*launch\/facts/;
 const quote = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const DAY = '(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?', SPAN = `(?:${DAY}(?:\\s*(?:to|through|-|–|&|and|,)\\s*${DAY})*|weekdays?|week\\s?days?|every day|daily|7 days|weekends?)`;
 /** A time as people write it: 5pm, 5.00 pm, 17:00, midday. */
@@ -114,7 +114,7 @@ function rewrite(file, text, doc, found) {
     if (place.kind === 'string') edits.push({ start: key.start, end: key.end, text: only || `\`${body}\`` }); else edits.push({ start: key.valueStart - 1, end: key.end, text: `{${only || `\`${body}\``}}` });
   }
   let next = text; for (const edit of edits.sort((a, b) => b.start - a.start)) next = next.slice(0, edit.start) + edit.text + next.slice(edit.end);
-  if (edits.length && !/import\s*\{[^}]*\bfacts\b[^}]*\}\s*from/.test(text)) {
+  if (edits.length && !OURS.test(text)) {
     const from = path.posix.relative(path.posix.dirname(file), WORDING).replace(/\.ts$/, ''), line = `import { facts } from '${from.startsWith('.') ? from : `./${from}`}';\n`;
     next = !file.endsWith('.astro') ? line + next : /^\s*(?:<!--[\s\S]*?-->\s*)*---[^\S\n]*\r?\n/.test(next) ? next.replace(/^(\s*(?:<!--[\s\S]*?-->\s*)*---[^\S\n]*\r?\n)/, `$1${line}`) : `---\n${line}---\n${next}`;
   }
@@ -131,7 +131,7 @@ export function typed(project, site) {
   for (const file of pageFiles(project)) {
     const text = fs.readFileSync(path.join(project, file), 'utf8'), found = [], add = (start, item) => { if (!found.some(one => one.start < start + item.text.length && one.end > start)) found.push({ file, line: lineAt(text, start), start, end: start + item.text.length, ...item }); };
     for (const [value, read] of facts) for (const match of text.matchAll(new RegExp(`(?<![\\w@.+-])${quote(value)}(?![\\w@])`, 'g'))) add(match.index, { text: value, read });
-    if (business.telephone) { const digits = business.telephone.replace(/\D/g, ''); for (const match of text.matchAll(/tel:\+?[\d\s().-]{6,}\d/g)) if (match[0].replace(/\D/g, '').slice(-8) === digits.slice(-8)) add(match.index, { text: match[0], read: 'facts.phone.href' }); }
+    if (business.telephone) { const href = `tel:${dialled(business.telephone, business.address)}`; for (const match of text.matchAll(/tel:\+?[\d\s().-]{6,}\d/g)) if (match[0] === href) add(match.index, { text: href, read: 'facts.phone.href' }); }
     for (const item of pricesIn(text, business.prices || [])) add(item.index, { text: item.text, read: item.read });
     if (hours.length) for (const item of timesIn(text, hours)) {
       if (!item.sure) { add(item.index, { text: item.text, read: null, time: true }); continue; }
@@ -147,6 +147,8 @@ export function swapTyped(project, site) {
   const all = typed(project, site), swapped = [];
   for (const file of new Set(all.filter(item => item.read).map(item => item.file))) {
     const text = fs.readFileSync(path.join(project, file), 'utf8'); let doc; try { doc = readSource(file, text); } catch { continue; }
+    // `facts` may already mean something else on this page. Then it's left for whoever wrote it.
+    if (doc.code.some(token => token.type === 'name' && token.value === 'facts') && !OURS.test(text)) continue;
     const result = rewrite(file, text, doc, all.filter(item => item.file === file && item.read));
     try { readSource(file, result.text); } catch { continue; } // never leave a page that can't be read
     if (result.done.length) { fs.writeFileSync(path.join(project, file), result.text); swapped.push(...result.done); }

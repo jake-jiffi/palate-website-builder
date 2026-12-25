@@ -11,7 +11,7 @@ import { enquiries, NOBODY, RECORD } from '../audit/enquiries.mjs';
 import { fillAndSend } from './fill.mjs';
 import { openBrowser } from '../motion/browser.mjs';
 
-const SETTINGS = 'src/launch/enquiry.json', ADDRESS = '/api/enquiry';
+const SETTINGS = 'enquiries.json', ADDRESS = '/api/enquiry';
 const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>".]{2,}$/;
 const WORDS = 'ANCHOR BANJO BASKET BEACON BISCUIT BUTTON CANDLE CANOE CARAVAN CASTLE CEDAR CHERRY COMPASS COPPER CORAL CRICKET CURTAIN DAISY DOLPHIN FEATHER FERRY GARDEN GINGER GUITAR HAMMOCK HARBOUR HONEY JACKET KETTLE LADDER LANTERN LEMON MAGNET MARBLE MEADOW MITTEN ORCHARD PADDLE PEBBLE PELICAN PEPPER PICNIC PILLOW PLANET POCKET RIBBON ROCKET SADDLE SANDAL TEAPOT THIMBLE TIMBER TRUMPET TULIP TURTLE UMBRELLA VELVET VIOLIN WAGON WALNUT WHISTLE WILLOW WINDOW ZEBRA'.split(' ');
 const json = file => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
