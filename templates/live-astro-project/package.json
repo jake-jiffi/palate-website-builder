@@ -15,7 +15,7 @@
     "check": "astro check",
     "palate": "node scripts/palate.mjs",
     "deploy:preview": "vercel deploy",
-    "deploy": "npm run build && node scripts/palate.mjs audit && vercel deploy --prod"
+    "deploy": "node scripts/palate.mjs keep --event publish && npm run build && node scripts/palate.mjs audit && vercel deploy --prod"
   },
   "dependencies": {
     "@astrojs/sitemap": "3.7.8",
