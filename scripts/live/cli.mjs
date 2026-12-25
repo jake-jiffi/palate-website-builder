@@ -374,7 +374,7 @@ node scripts/palate.mjs seo check       gate-seo over dist: sitemap, robots, can
 node scripts/palate.mjs audit           the whole finished site, in plain words; "audit details" lists every page and the name an exception needs. seo check runs it too
 node scripts/palate.mjs facts check     gate-facts over dist, plus the claims in .palate/evidence/facts.json
 node scripts/palate.mjs palette --input FILE   colours to choose from, as pages: {"brand":["#00B2A9"]} or "photo":"src/shop.jpg" or "word":"waratah" or "subject":[{"name":"hammer felt","hex":"#C81E3A"}] or nothing; plus "name", "line", "action", "items", "object" (a cut-out), "count", "seed"
-node scripts/palate.mjs motion check           measures the built site in a real browser: the signature moment, touch, less movement, hidden words, half-finished stops, slow phones, jumps
+node scripts/palate.mjs motion check           measures the built site in a real browser: the signature moment, touch, less movement, hidden words, half-finished stops, slow phones, jumps. Where it can't tell, it says so (exit 2) and gives pictures to look at
 node scripts/palate.mjs verify --check is read-only and refuses stale source/build evidence.
 release input, after deploying the verified build: {"url":"https://example.com/","host":"vercel","production":true}
 node scripts/palate.mjs release --input FILE --expect REV --op ID   needs current verification; opens the live site and refuses one that hides from search or names another address. "production":false records a preview
@@ -398,5 +398,6 @@ node scripts/palate.mjs media status
 `); return; }
     const result = await execute(args); process.stdout.write(args.command === 'audit' ? `${result.output}\n` : `${JSON.stringify(result)}\n`);
     if (result.verification?.result === 'failed' || result.ok === false) process.exitCode = 1;
+    else if (result.ok === null) process.exitCode = 2; // it couldn't tell, which isn't a pass
   } catch (error) { process.stderr.write(`${JSON.stringify({ ok: false, code: error.code || 'ERROR', message: error.message })}\n`); process.exitCode = 1; }
 }

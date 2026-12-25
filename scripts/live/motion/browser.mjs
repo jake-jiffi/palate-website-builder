@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { fail } from '../project.mjs';
+import { PREFIX, remove, sweep } from './leftovers.mjs';
 
 export function findBrowser() {
   const home = os.homedir(), candidates = process.env.PALATE_BROWSER ? [process.env.PALATE_BROWSER] : [];
@@ -21,15 +23,21 @@ export function findBrowser() {
 export async function openBrowser() {
   const binary = findBrowser();
   if (!binary) fail('This check needs Chrome, Edge or Brave on this computer, and none was found. Nothing was measured.', 'NO_BROWSER');
+  sweep();
   // Its own throwaway profile and no keychain: it never touches the person's tabs, sign-ins, passwords or history.
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'palate-browser-'));
-  const child = spawn(binary, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--use-mock-keychain', '--password-store=basic', '--mute-audio', '--hide-scrollbars', '--disable-background-networking', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-  const gone = new Promise(resolve => child.once('exit', resolve));
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX)); fs.writeFileSync(path.join(folder, 'owner'), String(process.pid));
+  // Before the browser, so there's no moment when it could be left behind.
+  const watcher = spawn(process.execPath, [fileURLToPath(new URL('./watcher.mjs', import.meta.url)), folder], { detached: true, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] });
+  watcher.on('error', () => {}); watcher.stdin.on('error', () => {}); watcher.unref(); watcher.stdin.unref?.();
+  const child = spawn(binary, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${path.join(folder, 'profile')}`, '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--use-mock-keychain', '--password-store=basic', '--mute-audio', '--hide-scrollbars', '--disable-background-networking', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+  if (child.pid) watcher.stdin.write(`browser ${child.pid}\n`);
+  const gone = new Promise(resolve => { child.once('exit', resolve); child.once('error', resolve); });
   const close = async () => {
     try { child.kill(); } catch {}
     await Promise.race([gone, new Promise(resolve => setTimeout(resolve, 3000))]);
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-    try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+    // If it won't go, the watcher isn't told it's done, and keeps trying after this has finished.
+    watcher.stdin.end((await remove(folder)) ? 'done\n' : '');
   };
   let socket;
   try {
@@ -43,7 +51,7 @@ export async function openBrowser() {
     await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('it refused the connection')); });
   } catch (error) { await close(); fail(`The browser could not be used: ${error.message}. Nothing was measured.`, 'NO_BROWSER'); }
 
-  const waiting = new Map(), listeners = new Set(); let counter = 0;
+  const waiting = new Map(), listeners = new Set(); let counter = 0, camera = Promise.resolve();
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
     if (message.id) { const item = waiting.get(message.id); waiting.delete(message.id); if (item) { clearTimeout(item.timer); message.error ? item.reject(new Error(`${item.method}: ${message.error.message}`)) : item.resolve(message.result); } }
@@ -51,7 +59,8 @@ export async function openBrowser() {
   };
   socket.onclose = () => { for (const item of waiting.values()) { clearTimeout(item.timer); item.reject(new Error('the browser closed')); } waiting.clear(); };
   const send = (method, params = {}, sessionId, limit = 60000) => new Promise((resolve, reject) => {
-    const id = ++counter, timer = setTimeout(() => { waiting.delete(id); reject(new Error(`${method} did not answer`)); }, limit);
+    const id = ++counter;
+    const timer = setTimeout(() => { waiting.delete(id); reject(new Error(`${method} did not answer`)); }, limit);
     waiting.set(id, { resolve, reject, timer, method }); socket.send(JSON.stringify({ id, method, params, sessionId }));
   });
 
@@ -82,10 +91,11 @@ export async function openBrowser() {
         if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
         return result.value;
       },
-      async shot(clip) { const { data } = await call('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { ...clip, scale: clip.scale || 1 } } : {}) }); return Buffer.from(data, 'base64'); },
+      // One picture at a time: two pages asked at once can each wait for the other to be drawn.
+      async shot(clip) { const mine = camera.then(() => call('Page.captureScreenshot', { format: 'png', ...(clip ? { clip: { ...clip, scale: clip.scale || 1 } } : {}) })); camera = mine.catch(() => {}); return Buffer.from((await mine).data, 'base64'); },
       slow: rate => call('Emulation.setCPUThrottlingRate', { rate }),
       close: () => send('Target.disposeBrowserContext', { browserContextId }).catch(() => {}),
     };
   }
-  return { newPage, close: async () => { try { socket.close(); } catch {} await close(); } };
+  return { newPage, folder, close: async () => { try { socket.close(); } catch {} await close(); } };
 }

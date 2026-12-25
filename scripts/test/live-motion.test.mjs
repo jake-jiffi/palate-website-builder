@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
@@ -10,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { motionCheck } from '../live/motion/check.mjs';
 import { decode, difference } from '../live/motion/pixels.mjs';
 import { findBrowser, openBrowser } from '../live/motion/browser.mjs';
+import { alive, PREFIX, sweep } from '../live/motion/leftovers.mjs';
+import { spawn } from 'node:child_process';
 
 const source = fileURLToPath(new URL('../../templates/live-astro-project/src/motion/', import.meta.url));
 const css = fs.readFileSync(path.join(source, 'motion.css'), 'utf8'), js = stripTypeScriptTypes(fs.readFileSync(path.join(source, 'motion.ts'), 'utf8'));
@@ -34,6 +37,13 @@ const SITES = {
     'index.html': page('Okoro Land Survey', `<section><h1>Okoro Land Survey</h1><p>We find the old pegs first and argue about them second.</p></section><section class="plan" data-signature="walking the boundary" data-motion="draw"><svg viewBox="0 0 400 700" width="100%" height="700"><path pathLength="1" d="M40 40L360 90L330 380L210 420L240 660L60 620Z" fill="none" stroke="#c8102e" stroke-width="34"/><path d="M40 40L360 90L330 380L210 420L240 660L60 620Z" fill="none" stroke="#c8102e" stroke-width="4"/></svg><p>Every boundary is walked, not drawn from the office.</p></section>${plain('What it costs', 'A house block is about nineteen hundred dollars.')}${plain('How long it takes', 'A morning on the ground and a fortnight for the plan.')}${more}`),
     'pegs/index.html': page('Old pegs', plain('Finding old pegs', 'Most are under a fence, a tree or a neighbour.') + plain('When there are none', 'We work from the nearest ones that survived.') + more),
   },
+  // A cloth rolls down over the headline. At one stop the headline is there, at the next it is all covered,
+  // and the first words on the cloth wait behind the roll. The second page's scene comes after its main part.
+  sweep: {
+    'index.html': page('Dunmore Sweeps', `<section class="cloth" data-motion="pin" data-signature="laying the drop sheet"><div data-stage><h1>Your carpet stays clean.</h1><p class="under">Boots off at the door, every single time.</p><div class="sheet"><h2>First, the canvas.</h2><p>It goes wall to wall before a brush comes out of the van.</p></div><div class="roll"></div></div></section>${plain('What it costs', 'One flue is ninety dollars and the second is sixty.')}${more}`, { script: '/cloth.js', head: '<style>.cloth [data-stage]{overflow:hidden;background:#b8324a;color:#fff;display:grid;align-content:space-evenly;padding:2rem;box-sizing:border-box}.sheet{position:absolute;inset:0;box-sizing:border-box;display:grid;align-content:space-between;padding-bottom:9rem !important;background:#d9c7a0;color:#221a10;padding:1rem 2rem;clip-path:inset(0 0 calc((1 - var(--p,1)) * (100% - 40px)) 0)}.roll{position:absolute;inset:0 0 auto;height:110px;background:repeating-linear-gradient(#8d7a52 0 9px,#a8935f 9px 18px);transform:translateY(calc(var(--p,1) * (100svh - 110px)))}</style>' }),
+    'visit/index.html': page('Visit', '<section><h2>Where to find us</h2><p>The yard behind the hardware shop, any weekday before eight in the morning.</p></section><section><h2>What to bring</h2><p>The keys to the roof hatch, and a photo of the fireplace if you have one.</p></section>').replace('</main>', '</main><section class="cloth" data-motion="pin"><div data-stage style="background:#d9c7a0;display:grid;align-content:space-evenly;padding:2rem;box-sizing:border-box"><h2>And we roll it up again.</h2><p>Nothing left behind but a clean hearth and a bill you were told about.</p><div style="height:90px;background:#8d7a52;transform:translateX(calc((1 - var(--p,1)) * -60%))"></div></div></section><script type="module" src="/cloth.js"></script>'),
+    'cloth.js': "import { pin } from '/motion.js'; document.querySelectorAll('.cloth').forEach(el => pin(el, undefined, { phone: { length: 0.6 } }));",
+  },
 };
 const change = (site, file, from, to) => { assert.ok(site[file].includes(from), `the fault has something to change: ${from}`); return { ...site, [file]: site[file].replace(from, to) }; };
 const inHead = (site, file, html) => change(site, file, '</head>', `${html}</head>`);
@@ -45,10 +55,14 @@ const FAULTS = [
   ['reduced-motion-loses-content', 'less movement means less page', ['words'], () => inHead(SITES.survey, 'index.html', '<style>@media(prefers-reduced-motion:reduce){.plan p,.plan svg{display:none}}</style>')],
   ['hidden-without-script', 'the words wait for a script that never comes', ['words'], () => ({ ...inHead(SITES.ferry, 'index.html', '<script>document.documentElement.className="js"</script><style>.js section:not(.tide) > *{opacity:0}.js section.in > *{opacity:1}</style>'), 'tide.js': `${SITES.ferry['tide.js']}document.querySelectorAll('section').forEach(s=>new IntersectionObserver(([e])=>{if(e.isIntersecting)s.classList.add('in')}).observe(s));` })],
   ['stuck-hidden', 'a reveal that never fires', ['words'], () => change(SITES.survey, 'index.html', '<p>A morning on the ground', '<p style="opacity:0">A morning on the ground')],
+  ['stuck-hidden', 'a three-word headline that is there and cannot be seen', ['words'], () => inHead(SITES.blinds, 'index.html', '<style>h1{opacity:0}</style>')],
+  ['stuck-hidden', 'a headline the same colour as what is behind it', ['words'], () => inHead(SITES.blinds, 'index.html', '<style>h1{color:#1d3a2f}</style>')],
+  ['stuck-hidden', 'a headline cut into pieces that never come back', ['words'], () => ({ ...inHead(SITES.blinds, 'index.html', '<style>.motion-piece{opacity:0}</style>'), 'blind.js': `import { pieces } from '/motion.js'; pieces(document.querySelector('h1'), 'letters'); ${SITES.blinds['blind.js']}` })],
+  ['no-keyboard', 'the moment can only be dragged', ['moment'], () => ({ ...SITES.blinds, 'blind.js': "const el=document.querySelector('.blind');let on=false;el.style.setProperty('--v','.1');el.style.touchAction='pan-y';el.onpointerdown=e=>{on=true;el.setPointerCapture(e.pointerId)};el.onpointerup=()=>{on=false};el.onpointermove=e=>{if(on)el.style.setProperty('--v',String(Math.min(1,e.offsetX/el.clientWidth)))};" })],
+  ['lost-in-build', 'the build folded a named timeline into the shorthand', [], () => inHead(SITES.survey, 'index.html', '<style>.plan{view-timeline-name:--drawing}.plan path{animation:linear both k --drawing}</style>')],
   ['stutters', 'every scroll does a lot of work', ['speed'], () => ({ ...SITES.ferry, 'tide.js': `${SITES.ferry['tide.js']}addEventListener('scroll',()=>{const end=performance.now()+90;while(performance.now()<end);});` })],
   ['jumps', 'something arrives late and pushes the page down', ['speed'], () => ({ ...SITES.blinds, 'fitting/index.html': SITES.blinds['fitting/index.html'].replace('</main>', '</main><script>setTimeout(()=>{const d=document.createElement("div");d.style.height="420px";document.querySelector("main").prepend(d)},500)</script>') })],
-  ['no-system', 'every element has its own speed', [], () => inHead(SITES.survey, 'index.html', `<style>${[1, 2, 3, 4].map(n => `section:nth-of-type(${n}) h2{transition:color .${n}1s cubic-bezier(.${n},0,1,1)}section:nth-of-type(${n}) p{transition:opacity .${n}7s cubic-bezier(0,.${n},.5,1)}`).join('')}h1{transition:color 1.3s ease-in}svg{transition:opacity 2.2s ease-out}main{transition:opacity .9s ease}</style>`)],
-  ['still-page', 'one page never moves', [], () => ({ ...SITES.ferry, 'fares/index.html': SITES.ferry['fares/index.html'].replaceAll(' data-motion="arrive"', '') })],
+  ['no-system', 'every button has its own speed', [], () => change(SITES.survey, 'index.html', '<p>A house block is', `<style>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `.b${n}{transition:color .${n}s cubic-bezier(.${n},0,1,1)}`).join('')}</style>${[1, 2, 3, 4, 5, 6, 7, 8].map(n => `<button class="b${n}">Ask ${n}</button>`).join('')}<p>A house block is`)],
   ['lost-in-build', 'the build folded a scroll animation into a shorthand', [], () => inHead(SITES.survey, 'index.html', '<style>h2{animation:linear both auto view()}</style>')],
   ['cut-words', 'a headline too wide for a phone', ['rest'], () => inHead(SITES.survey, 'index.html', '<style>h2{white-space:nowrap;font-size:5rem;overflow:hidden}</style>')],
   ['covered-words', 'a picture sits on the words on a phone', ['rest'], () => change(SITES.blinds, 'index.html', '<p>Pull it across.', '<div class="patch"></div><style>.room{position:relative}.patch{position:absolute;right:0;bottom:2rem;width:60%;height:8rem;background:#e9b44c;pointer-events:none}@media(min-width:48rem){.patch{display:none}}</style><p>Pull it across.')],
@@ -68,15 +82,30 @@ function build(t, site) {
 for (const [name, site] of Object.entries(SITES)) test(`good: ${name}`, async t => {
   const result = await motionCheck(build(t, site));
   t.diagnostic(JSON.stringify(result.measured));
-  assert.deepEqual(result.problems, []);
-  assert.equal(result.ok, true);
+  assert.deepEqual([result.problems, result.unsure], [[], []]);
+  assert.deepEqual([result.ok, result.verdict], [true, 'pass']);
   assert.match(result.judge, /could a different business use it/i, 'it says what it cannot judge');
 });
 for (const [code, what, parts, make] of FAULTS) test(`fault, ${code}: ${what}`, async t => {
-  const result = await motionCheck(build(t, make()), { parts });
-  assert.equal(result.ok, false);
-  assert.ok(result.problems.some(item => item.code === code), `found ${result.problems.map(item => item.code).join(', ') || 'nothing'} instead`);
-  for (const item of result.problems) assert.ok(item.says && item.fix);
+  const project = build(t, make()), result = await motionCheck(project, { parts });
+  // A picture that opens as you scroll can be the design, so the answer there is "couldn't tell", with a picture of it.
+  const list = code === 'half-picture' ? result.unsure : result.problems;
+  assert.ok(list.some(item => item.code === code), `found ${[...result.problems, ...result.unsure].map(item => item.code).join(', ') || 'nothing'} instead`);
+  assert.equal(result.ok, result.problems.length ? false : null);
+  for (const item of [...result.problems, ...result.unsure]) { assert.ok(item.says && item.fix); if (parts[0] === 'rest' && code !== 'blank-first-frame') { assert.ok(item.look.length, 'there is a picture to look at'); for (const name of item.look) assert.ok(fs.statSync(path.join(project, name)).size > 1000); } }
+});
+test('words that are whole at one stop and sliced at another are a question, not a pass or a fail', async t => {
+  const long = 'We measure it once, write the price down in front of you, and come back the same week with everything cut to size and ready to hang. ';
+  const site = change(SITES.survey, 'pegs/index.html', '<main>', `<main><style>.show{height:46vh;position:sticky;top:0;z-index:1;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Ccircle cx='20' cy='20' r='14' fill='%23c8102e'/%3E%3C/svg%3E")}</style><div class="show"></div><section><p>${long.repeat(3)}</p></section>`);
+  const project = build(t, site), result = await motionCheck(project, { parts: ['rest'] });
+  assert.deepEqual([result.problems, result.ok, result.verdict], [[], null, 'could not tell']);
+  assert.ok(result.unsure.some(item => item.code === 'covered-words')); assert.match(result.next, /until you've looked/);
+  assert.ok(fs.existsSync(path.join(project, result.unsure[0].look[0])));
+});
+test('one page that sits still among others that move is mentioned, not failed', async t => {
+  const make = () => ({ ...SITES.ferry, 'jetty/index.html': SITES.ferry['fares/index.html'], 'winter/index.html': SITES.ferry['fares/index.html'], 'fares/index.html': SITES.ferry['fares/index.html'].replaceAll(' data-motion="arrive"', '') });
+  const result = await motionCheck(build(t, make()), { parts: [] });
+  assert.deepEqual([result.problems, result.notes.map(note => [note.code, note.page])], [[], [['still-page', '/fares/']]]);
 });
 test('no browser, or no built site, is never a pass', async t => {
   const project = build(t, SITES.survey), saved = process.env.PALATE_BROWSER;
@@ -84,6 +113,32 @@ test('no browser, or no built site, is never a pass', async t => {
   process.env.PALATE_BROWSER = '/usr/bin/false'; t.after(() => { if (saved === undefined) delete process.env.PALATE_BROWSER; else process.env.PALATE_BROWSER = saved; });
   assert.equal(findBrowser(), '/usr/bin/false');
   await assert.rejects(motionCheck(project), { code: 'NO_BROWSER' });
+});
+// Whatever stops the check, no browser and no folder is left behind.
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+for (const signal of ['SIGKILL', 'SIGTERM', 'SIGINT', 'SIGHUP']) test(`a check stopped with ${signal} takes its browser and its files with it`, { skip: process.platform === 'win32' }, async t => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'palate-motion-'))); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const script = `import(${JSON.stringify(new URL('../live/motion/check.mjs', import.meta.url).href)}).then(m => m.motionCheck(${JSON.stringify(build(t, SITES.blinds))}, { parts: ['rest'] }))`;
+  const check = spawn(process.execPath, ['-e', script], { stdio: 'ignore', env: { ...process.env, TMPDIR: root } }), ended = new Promise(resolve => check.once('exit', resolve));
+  const folder = () => fs.readdirSync(root).filter(name => name.startsWith(PREFIX))[0]; let browser = 0;
+  for (let i = 0; i < 200 && !browser; i++) { await pause(100); try { browser = Number(/-(\d+)$/.exec(fs.readlinkSync(path.join(root, folder(), 'profile/SingletonLock')))[1]); } catch {} }
+  assert.ok(browser && alive(browser), 'the browser was running'); await pause(1500);
+  check.kill(signal); await ended;
+  for (let i = 0; i < 100 && (alive(browser) || folder()); i++) await pause(100);
+  assert.equal(alive(browser), false, 'the browser has gone'); assert.deepEqual(fs.readdirSync(root).filter(name => name.startsWith('palate-')), [], 'and so have its files');
+});
+test('an ordinary finish leaves nothing', async () => {
+  const browser = await openBrowser(); assert.ok(fs.existsSync(browser.folder)); await browser.close(); assert.equal(fs.existsSync(browser.folder), false);
+});
+test('folders left by an earlier version are cleared after an hour, unless something is using them', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'palate-motion-')); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const make = (name, minutes, fill) => { const folder = path.join(root, name); fs.mkdirSync(folder); fill?.(folder); const when = new Date(Date.now() - minutes * 60000); fs.utimesSync(folder, when, when); };
+  make(`${PREFIX}old`, 61, folder => fs.writeFileSync(path.join(folder, 'Preferences'), '{}')); make(`${PREFIX}new`, 59);
+  make(`${PREFIX}held`, 600, folder => fs.symlinkSync(`this-computer-${process.pid}`, path.join(folder, 'SingletonLock')));
+  make(`${PREFIX}owned`, 600, folder => fs.writeFileSync(path.join(folder, 'owner'), String(process.pid)));
+  make('someone-elses', 600); fs.writeFileSync(path.join(root, `${PREFIX}a-file`), 'x');
+  sweep(root);
+  assert.deepEqual(fs.readdirSync(root).sort(), [`${PREFIX}a-file`, `${PREFIX}held`, `${PREFIX}new`, `${PREFIX}owned`, 'someone-elses']);
 });
 test('screenshots are read exactly', async () => {
   const browser = await openBrowser();
@@ -94,4 +149,35 @@ test('screenshots are read exactly', async () => {
     assert.deepEqual([shot.width, shot.height, at(3, 3), at(55, 35)], [60, 40, [255, 0, 0], [0, 0, 255]]);
     assert.equal(difference(shot, shot), 0);
   } finally { await browser.close(); }
+});
+
+// The parts themselves, in a real browser.
+async function live(t, html, act, options = { width: 1280, height: 800 }) {
+  const root = path.dirname(build(t, { 'index.html': html }) + '/dist/x'), server = http.createServer((request, response) => { const file = path.join(root, request.url === '/' ? 'index.html' : request.url); if (!fs.existsSync(file)) { response.writeHead(404); return response.end(); } response.writeHead(200, { 'content-type': file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html' }); response.end(fs.readFileSync(file)); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const browser = await openBrowser(); t.after(async () => { await browser.close(); server.closeAllConnections(); server.close(); });
+  const view = await browser.newPage(options); await view.goto(`http://127.0.0.1:${server.address().port}/`);
+  return act(view);
+}
+const scene = extra => page('Scene', `<section class="s" data-motion="pin"><div data-stage><h1>Scene</h1></div></section>${more}`).replace('</body>', `<script type="module">import { pin } from '/motion.js'; pin(document.querySelector('.s'), undefined, { steps: 1, length: 1, phone: 'stack'${extra} });</script></body>`);
+const roll = async (view, from, to) => { for (let i = 1; i <= 14; i++) { await view.run(y => scrollTo({ top: y, behavior: 'instant' }), from + ((to - from) * i) / 14); await new Promise(resolve => setTimeout(resolve, 16)); } };
+const progress = view => view.run(() => Number(getComputedStyle(document.querySelector('.s')).getPropertyValue('--p')));
+const settle = () => new Promise(resolve => setTimeout(resolve, 1600));
+test('a pinned scene stopped early finishes the way the visitor was going, and never jumps back', async t => {
+  await live(t, scene(''), async view => {
+    await roll(view, 0, 0.42 * 800); await settle(); assert.equal(await progress(view), 1, 'stopped 42% in, going down');
+    await roll(view, 0.42 * 800, 0.5 * 800); assert.ok(await progress(view) > 0.98, 'carrying on down does not rewind it');
+    await settle(); await roll(view, 0.5 * 800, 0.45 * 800); await settle(); assert.equal(await progress(view), 0, 'turning back up plays it back');
+  });
+});
+test('a pinned scene can follow the scroll exactly when every value is a finished picture', async t => {
+  await live(t, scene(', rests: null'), async view => { await roll(view, 0, 0.42 * 800); await settle(); assert.ok(Math.abs(await progress(view) - 0.42) < 0.02); });
+});
+test('six quick arrow presses move a handle six steps', async t => {
+  await live(t, page('Handle', '<div class="h" style="height:80px"></div>').replace('</body>', `<script type="module">import { handle } from '/motion.js'; handle(document.querySelector('.h'), { label: 'Level', value: 0.5 });</script></body>`), async view => {
+    await view.run(() => { const el = document.querySelector('.h'); el.focus(); for (let i = 0; i < 6; i++) el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    await settle(); assert.equal(await view.run(() => document.querySelector('.h').getAttribute('aria-valuenow')), '80');
+    await view.run(() => { const el = document.querySelector('.h'); for (const key of ['End', 'ArrowLeft', 'ArrowLeft']) el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
+    await settle(); assert.equal(await view.run(() => document.querySelector('.h').getAttribute('aria-valuenow')), '90', 'End, then two back');
+  });
 });

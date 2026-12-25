@@ -43,16 +43,22 @@ function follow(el: HTMLElement, measure: (top: number, height: number) => [star
 
 const phone = () => typeof matchMedia === 'function' && matchMedia('(max-width: 48rem)').matches;
 
-// While the visitor scrolls, the value follows. When they stop, it carries on to the nearest finished
-// state, so nobody is ever left looking at something half done.
+// While the visitor scrolls, the value follows. When they stop partway, it carries on the way they were
+// going to the next finished state, and never runs back against them: a scene that rewinds looks broken.
 function settling(rests: number[] | null, set: (p: number) => void) {
-  let timer: ReturnType<typeof setTimeout> | undefined, first = true;
-  const ease = spring(set, { stiffness: 210, damping: 29 });
+  let timer: ReturnType<typeof setTimeout> | undefined, first = true, before = 0, goal = 0;
+  const ease = spring(set, { stiffness: 210, damping: 29 }), nearest = (p: number) => (rests ?? [p]).reduce((best, at) => (Math.abs(at - p) < Math.abs(best - p) ? at : best));
   return (p: number) => {
-    const rest = () => { if (rests) ease(rests.reduce((best, at) => (Math.abs(at - p) < Math.abs(best - p) ? at : best))); };
     clearTimeout(timer);
-    if (first) { first = false; ease.jump(rests ? rests.reduce((best, at) => (Math.abs(at - p) < Math.abs(best - p) ? at : best)) : p); return; }
-    ease(p); timer = setTimeout(rest, 140);
+    if (first) { first = false; before = p; goal = nearest(p); ease.jump(goal); return; }
+    if (!rests) { ease(p); return; }
+    const on = p >= before; before = p;
+    goal = on ? Math.max(goal, p) : Math.min(goal, p); // already finished ahead of the scroll: wait there
+    ease(goal);
+    timer = setTimeout(() => {
+      const close = nearest(goal), next = on ? rests.filter(at => at >= goal) : rests.filter(at => at <= goal);
+      ease((goal = Math.abs(close - goal) < 0.04 || !next.length ? close : on ? Math.min(...next) : Math.max(...next)));
+    }, 140);
   };
 }
 
@@ -67,7 +73,7 @@ export function track(el: HTMLElement, onChange?: (p: number) => void, { from = 
   return follow(el, (top, height) => { const begin = Math.max(0, top - innerHeight), span = top + height - begin; return [begin + span * from, begin + span * to]; }, settling(rests, set));
 }
 
-type Scene = { steps?: number; /** screens of scrolling for each step */ length?: number; /** where it may come to rest, 0 to 1; the end of each step unless you say */ rests?: number[] };
+type Scene = { steps?: number; /** screens of scrolling for each step */ length?: number; /** where it may come to rest, 0 to 1; the end of each step unless you say, or null if it looks finished at every value */ rests?: number[] | null };
 /**
  * <section data-motion="pin"><div data-stage>...</div></section>. The stage stays while the section goes
  * past, and comes to rest at the end of a step. Every rest has to read as a finished picture, the first
@@ -82,7 +88,7 @@ export function pin(section: HTMLElement, onChange: ((state: { p: number; step: 
   const start = () => {
     stop();
     const small = phone(), scene: Scene = small && options.phone !== 'stack' ? { ...options, ...options.phone } : options;
-    const steps = scene.steps ?? 1, length = Math.min(scene.length ?? 0.8, small ? 0.7 : 1.5), rests = scene.rests ?? Array.from({ length: steps + 1 }, (_, i) => i / steps);
+    const steps = scene.steps ?? 1, length = Math.min(scene.length ?? 0.8, small ? 0.7 : 1.5), rests = scene.rests === undefined ? Array.from({ length: steps + 1 }, (_, i) => i / steps) : scene.rests;
     const set = (value: number) => {
       const p = clamp(value), step = Math.min(steps - 1, Math.floor(p * steps + 0.0001));
       section.style.setProperty('--p', p.toFixed(4)); section.dataset.step = String(step);
@@ -114,9 +120,10 @@ export function spring(onChange: (value: number) => void, { value = 0, stiffness
 type HandleOptions = { label: string; value?: number; axis?: 'x' | 'y'; /** pixels of drag for the whole range; the element's own size if left out */ range?: number; /** says the value aloud, such as "440 hertz" */ say?: (v: number) => string; /** where it comes to rest after a flick */ rest?: (v: number) => number; step?: number; onChange?: (v: number, held: boolean) => void };
 /** Something to take hold of. A finger, a mouse or the arrow keys all move the same 0 to 1 value. */
 export function handle(el: HTMLElement, { label, value = 0, axis = 'x', range, say = v => `${Math.round(v * 100)}%`, rest = v => v, step = 0.05, onChange }: HandleOptions) {
-  let held = false, from = 0, begun = 0, speed = 0, lastAt = 0, lastTime = 0, now = value;
+  let held = false, from = 0, begun = 0, speed = 0, lastAt = 0, lastTime = 0, now = value, goal = value;
   const show = (v: number) => { now = clamp(v); el.style.setProperty('--v', now.toFixed(4)); el.setAttribute('aria-valuenow', String(Math.round(now * 100))); el.setAttribute('aria-valuetext', say(now)); onChange?.(now, held); };
   const move = spring(show, { value, stiffness: 120, damping: 18 });
+  const go = (v: number, push?: number) => { goal = clamp(v); move(goal, push); }; // steps add to where it's heading, not to where it has got to
   const place = (event: PointerEvent) => (axis === 'x' ? event.clientX : -event.clientY);
   const size = () => range ?? (axis === 'x' ? el.clientWidth : el.clientHeight) ?? 1;
   el.dataset.motion = 'handle'; el.dataset.axis = axis; el.tabIndex = 0; el.setAttribute('role', 'slider'); el.setAttribute('aria-label', label);
@@ -126,18 +133,18 @@ export function handle(el: HTMLElement, { label, value = 0, axis = 'x', range, s
     if (!held) return;
     const at = place(event), gap = Math.max(1, event.timeStamp - lastTime);
     speed = speed * 0.6 + ((at - lastAt) / size() / gap) * 1000 * 0.4; lastAt = at; lastTime = event.timeStamp;
-    move(clamp(from + (at - begun) / size()));
+    go(from + (at - begun) / size());
   });
-  const release = () => { if (!held) return; held = false; delete el.dataset.held; move(clamp(rest(clamp(now + (reduced() ? 0 : speed * 0.18)))), reduced() ? undefined : speed); };
+  const release = () => { if (!held) return; held = false; delete el.dataset.held; go(rest(clamp(now + (reduced() ? 0 : speed * 0.18))), reduced() ? undefined : speed); };
   el.addEventListener('pointerup', release); el.addEventListener('pointercancel', release); el.addEventListener('lostpointercapture', release);
   el.addEventListener('keydown', event => {
     const by = ({ ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step, PageUp: step * 4, PageDown: -step * 4 } as Record<string, number>)[event.key];
-    const to = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : by === undefined ? null : clamp(now + by);
+    const to = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : by === undefined ? null : goal + by;
     if (to === null) return;
-    event.preventDefault(); move(to);
+    event.preventDefault(); go(to);
   });
   show(value);
-  return { set: (v: number) => move(clamp(v)), get value() { return now; } };
+  return { set: (v: number) => go(v), get value() { return now; } };
 }
 
 /**

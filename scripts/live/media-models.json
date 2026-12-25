@@ -38,7 +38,7 @@
     "cutout-photo": {
       "kind": "image",
       "use": "The client's own photograph with its background taken away, and nothing else changed.",
-      "why": "It only removes. An image model asked to do this redraws the product.",
+      "why": "It is a tool for removing backgrounds, where an image model asked to do this may redraw the product. Priced, not rendered: look at the edges.",
       "requires": ["image_references"],
       "candidates": [{ "model": "image_background_remover", "args": [] }]
     },

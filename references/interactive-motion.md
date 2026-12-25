@@ -15,17 +15,17 @@ Write three as: *when the visitor [does this], [the thing from the subject] [cha
 - **Swap.** Put a business from another trade in the sentence. If it still works ("when they scroll, the photo grows"), throw it out.
 - **Tell.** Say what happens without naming an effect. "You tune the name", not "it has a nice parallax".
 
-Give it the name, the headline or the main photograph. In a small box it's a widget.
+Give it the name, the headline or the main photograph.
 
 ## Build it
 
 `src/motion/motion.ts` has the parts: `track`, `pin`, `handle`, `spring`, `frames`, `pieces`, `morph`. Each hands you a number, and the subject decides what it looks like. Touch, the keyboard, less movement and slow phones are handled. Add an npm library only when they can't do it.
 
-Mark it `data-signature="what it is"`. Then hold it to these:
+Mark it `data-signature="what it is"`. Then:
 
 - **The first frame is a finished picture**, before any script runs.
 - **The phone gets its own version**: shorter, stacked or a different idea. `pin()` won't build without one.
-- **Stop anywhere and it still reads.** Scrolling decides when something appears, never how much of it. No line crosses words.
+- **Stop anywhere and it still reads**, finished the way they were going. Scrolling decides when something appears, never how much of it. No line crosses words.
 - **The space goes back** when the scene ends.
 - With less movement or no script, every word is there.
 
@@ -35,4 +35,4 @@ Import `src/motion/motion.css` in the shared layout and set its times and curve 
 
 Leave out everything fading up, headings arriving letter by letter, cursors with a tail, tilting cards and logos going round.
 
-After a build, `node scripts/palate.mjs motion check` measures up to six pages and says what to fix. It can't tell you whether the moment is any good.
+`node scripts/palate.mjs motion check` measures up to six pages and says what to fix. Where it couldn't tell, open its pictures. The moment itself is yours to judge.

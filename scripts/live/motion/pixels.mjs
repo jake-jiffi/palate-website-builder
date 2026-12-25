@@ -23,13 +23,13 @@ export function decode(png) {
   return { width, height, channels, data };
 }
 
-/** The share of pixels that differ enough to see, with b's rows shifted by `shift`. Every third pixel is plenty. */
-export function difference(a, b, { shift = 0, from = 0, to = a.height } = {}) {
-  let changed = 0, seen = 0;
-  for (let y = Math.max(from, 0); y < Math.min(to, a.height); y += 3) {
+/** The share of pixels that differ enough to see, with b's rows shifted by `shift`. Every third pixel is plenty, except for thin letters. */
+export function difference(a, b, { shift = 0, from = 0, to = a.height, left = 0, right = a.width, fine = false } = {}) {
+  const step = fine ? 1 : 3; let changed = 0, seen = 0;
+  for (let y = Math.max(from, 0); y < Math.min(to, a.height); y += step) {
     const other = y - shift;
     if (other < Math.max(from, 0) || other >= Math.min(to, b.height)) continue;
-    for (let x = 0; x < a.width; x += 3) {
+    for (let x = Math.max(left, 0); x < Math.min(right, a.width); x += step) {
       const i = (y * a.width + x) * a.channels, j = (other * b.width + x) * b.channels;
       seen += 1;
       if (Math.abs(a.data[i] - b.data[j]) + Math.abs(a.data[i + 1] - b.data[j + 1]) + Math.abs(a.data[i + 2] - b.data[j + 2]) > 48) changed += 1;
