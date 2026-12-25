@@ -81,6 +81,14 @@ test('a site that hides itself on this computer and not on its host is judged as
   const answer = await keep(project, 'publish', { look: async () => ({ faults: [] }), build: async (at, env = {}) => { seen.push(env); return build(at, undefined, env.SITE_ENV === 'production' ? undefined : 'User-agent: *\nDisallow: /\n'); } });
   assert.equal(answer.ok, true, answer.do); assert.deepEqual(seen.at(-1), { SITE_ENV: 'production', SITE_URL: AT });
 });
+test('the finished copy that was verified is the one left behind, even when the look-over is cut off', async t => {
+  const project = await site(t, 'first'); await settle(project); build(project); write(project, 'dist/mark.txt', 'verified'); const age = fs.statSync(path.join(project, 'dist/index.html')).mtimeMs;
+  const look = async () => ({ faults: [] }), again = async at => { fs.rmSync(path.join(at, 'dist'), { recursive: true, force: true }); return build(at); };
+  assert.equal((await keep(project, 'publish', { build: again, look })).ok, true); assert.equal(read(project, 'dist/mark.txt'), 'verified'); assert.equal(fs.statSync(path.join(project, 'dist/index.html')).mtimeMs, age);
+  // Cut off: the process is gone before it can put anything back.
+  fs.renameSync(path.join(project, 'dist'), path.join(project, '.palate/keep/dist')); write(project, 'dist/half.txt', 'x');
+  assert.equal((await keep(project, 'publish', { build: again, look })).ok, true); assert.equal(read(project, 'dist/mark.txt'), 'verified'); assert.equal(fs.existsSync(path.join(project, 'dist/half.txt')), false);
+});
 test('an older site whose address nobody recorded is not stopped over it, and is not called checked', async t => {
   const project = await site(t, 'first', { release: undefined, stage: 'verified' }), local = (route, html) => html.replaceAll(AT, 'http://localhost:4321');
   let answer; for (let i = 0; i < 3; i++) answer = await publish(project, local);

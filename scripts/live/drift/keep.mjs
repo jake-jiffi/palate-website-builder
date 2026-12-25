@@ -66,19 +66,26 @@ async function meet(project, chosen, { all }) {
 }
 
 const LIMIT = 150000; // the publish hook gives up at 180 seconds
-/** The audit, on the site as its host would build it. A site from an older copy is built once more for that. */
+/** Puts back the finished copy that was set aside, if a look-over was cut off before it could. */
+function putBack(project) { const [aside, dist] = [confined(project, '.palate/keep/dist'), confined(project, 'dist')]; if (!fs.existsSync(aside)) return; fs.rmSync(dist, { recursive: true, force: true }); fs.renameSync(aside, dist); }
+/** The audit, on the site as its host would build it. A site from an older copy is built once more for
+ * that, with its finished copy set aside: that is the one its verification is about. */
 async function outgoing(project, { build, spent, took }) {
   if (heldToIt(project)) return judge(project, { asLive: true, address: true });
   const release = readState(project).release, address = process.env.SITE_URL || (release && release.production !== false ? new URL(release.url).origin : null);
   if (spent + took * 1.3 > LIMIT) return { stops: [], newer: [], skipped: "The site takes too long to build for it to be looked over as its host would build it, so it couldn't be checked for being hidden from search or for forms that go nowhere." };
-  const problem = await build(project, { SITE_ENV: 'production', ...(address && { SITE_URL: address }) });
-  if (problem) { await build(project); throw new Error(problem); }
-  return judge(project, { asLive: true, address });
+  fs.mkdirSync(confined(project, '.palate/keep'), { recursive: true }); fs.renameSync(confined(project, 'dist'), confined(project, '.palate/keep/dist'));
+  try {
+    const problem = await build(project, { SITE_ENV: 'production', ...(address && { SITE_URL: address }) });
+    if (problem) throw new Error(problem);
+    return await judge(project, { asLive: true, address });
+  } finally { putBack(project); }
 }
 
 export async function keep(project, event, { build: make = runBuild, look = checkFinish, inspect = outgoing } = {}) {
   const began = Date.now(); let took = 0; const build = async (...given) => { const from = Date.now(); try { return await make(...given); } finally { took = Math.max(took, Date.now() - from); } };
   if (!['start', 'edit', 'publish'].includes(event)) fail('Use keep --event start, edit or publish.');
+  putBack(project);
   const state = readState(project), chosen = state.selection?.optionId;
   const idle = { ok: true, active: false, repeat: false, say: [], do: '', fixed: [], left: [], asked: [], notRun: [] };
   // Still being designed, or not built for the first time yet. A failed build later empties the built
