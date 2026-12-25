@@ -7,12 +7,14 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execute } from '../live/cli.mjs';
 import { keep } from '../live/drift/keep.mjs';
-import { scanSource, applyEdits } from '../live/drift/source.mjs';
+import { scanSource } from '../live/drift/source.mjs';
 import { comparePage } from '../live/drift/compare.mjs';
 import { judgeFinish } from '../live/drift/finish.mjs';
 import { readSystem } from '../live/drift/tokens.mjs';
 import { finished, room, edit, read, write } from './lib/keep-site.mjs';
 
+/** The questions handed to whoever is editing. */
+const questions = answer => answer.left.filter(item => item.ask).map(item => item.say);
 const run = (project, command, extra = {}) => execute({ command, project, ...extra }), editDone = project => run(project, 'keep', { event: 'edit' });
 const give = (project, value) => { const file = path.join(path.dirname(project), `v-${crypto.randomUUID()}.json`); fs.writeFileSync(file, JSON.stringify(value)); return file; };
 const NAV = '<header><a href="/">Home</a><a href="/about/">About us</a><a href="/privacy/">Privacy</a><a href="/thanks/">t</a><a href="/offer/">Offer</a></header>';
@@ -25,8 +27,8 @@ for (const [name, change] of [
   ['with one of the site\'s own sizes', p => style(p, 'h1 { font-size: var(--text-size-large); }')], ['on the heading itself', p => edit(p, about, '<h1>', '<h1 style="font-size: 12rem">')],
 ]) test(`a heading made bigger on purpose is left as it is, ${name}, and the owner is asked`, async t => {
   const project = await site(t); change(project); const before = read(project, about), answer = await editDone(project);
-  assert.equal(read(project, about), before); assert.equal(answer.ok, false); assert.match(answer.say[0], /heading.*than your others\. Keep it (?:big|small|that way) here\?$/); assert.doesNotMatch(answer.say.join(' '), /now matches/);
-  assert.match(answer.do, /"once"/); assert.match(answer.do, /If the owner asked for it/);
+  assert.equal(read(project, about), before); assert.equal(answer.ok, false); assert.match(questions(answer)[0], /heading.*than your others\. Keep it (?:big|small|that way) here\?$/); assert.doesNotMatch(answer.say.join(' '), /now matches/);
+  assert.match(answer.do, /"once"/); assert.match(answer.do, /the owner asked for it: keep it/);
 });
 test('both ways of keeping a big heading work', async t => {
   const project = await site(t); edit(project, 'src/styles/system.css', 'h1, .heading-style-h1', '.heading-style-display { font-size: var(--size-display); }\nh1, .heading-style-h1'); edit(project, 'src/styles/system.css', '--text-size-large', '--size-display: 9rem;\n  --text-size-large');
@@ -40,14 +42,14 @@ test('a colour, size or font of its own is kept until the owner has answered; on
   const project = await site(t); style(project, '.a { color: #e02020; } .b { font-size: 2.4rem; } .c { font-family: "Caveat", cursive; } .near { color: #b7472e; font-size: 1.08rem; }'); const answer = await editDone(project), text = read(project, about);
   for (const kept of ['#e02020', '2.4rem', '"Caveat"']) assert.ok(text.includes(kept), `${kept} was asked for`);
   assert.match(text, /\.near \{ color: var\(--color-brick\); font-size: var\(--text-size-regular\); \}/);
-  assert.equal(answer.say.filter(line => /\?$/.test(line)).length, 3, answer.say.join('\n'));
+  assert.equal(questions(answer).filter(line => /\?$/.test(line)).length, 3, answer.do);
 });
 for (const [ask, css, kept] of [
   ['make the background white', '.x { background: #fff; }', '#fff'], ['make the words a bit bigger', '.x { font-size: 1.12rem; }', '1.12rem'], ['more room between the lines', '.x { line-height: 2.1; }', '2.1'],
   ['spread the letters out', '.x { letter-spacing: 3px; }', '3px'], ['make it thinner', '.x { font-weight: 300; }', '300'], ['a slightly darker red', '.x { color: #9c3a25; }', '#9c3a25'],
 ]) test(`"${ask}" is not quietly put back`, async t => {
   const project = await site(t); style(project, css); const answer = await editDone(project);
-  assert.ok(read(project, about).includes(kept), read(project, about).split('<style>')[1]); assert.match(answer.say.join(' '), /[Kk]eep .*\?/);
+  assert.ok(read(project, about).includes(kept), read(project, about).split('<style>')[1]); assert.match(questions(answer).join(' '), /[Kk]eep .*\?/);
 });
 test('bold stays bold, and a soft black shadow is a shadow', async t => {
   const project = await site(t); style(project, 'strong { font-weight: 900; } .card { box-shadow: 0 2px 8px rgba(0,0,0,.2); }'); const answer = await editDone(project);
@@ -61,14 +63,7 @@ test('print, high contrast and system colours are left to the people who need th
 test('a fix never changes a word people read', async t => {
   const project = await site(t); edit(project, about, 'import Enquire', "const product = { name: 'Letterbox', color: 'Red', width: 220 };\nconst swatch = { color: '#b5452c' };\nconst only = { color: '#b5452c' };\nimport Enquire");
   edit(project, about, '<p class="rise">', '<p style={{ order: product.width }}>{product.name}, colour: {product.color}</p><p style={swatch}>We call this {swatch.color}</p><p style={only}>Plain</p><p class="rise" title="#b5452c">'); await run(project, 'system', { action: 'fix' });
-  const text = read(project, about); assert.match(text, /color: 'Red'/); assert.match(text, /const swatch = \{ color: '#b5452c' \}/, 'printed as well as painted, so it is reported and not rewritten'); assert.match(text, /const only = \{ color: 'var\(--color-brick\)' \}/); assert.match(text, /title="#b5452c"/);
-});
-
-test('whatever asks for it, a fix that would change readable words is put back', async t => {
-  const project = await site(t); edit(project, about, 'import Enquire', "const paint = '#b5452c';\nimport Enquire"); edit(project, about, '<p class="rise">', '<img src="/img/a.png" alt="Red #b5452c" /><p class="rise" style="color: #b5452c">Colour #b5452c. '); const before = read(project, about);
-  const where = (find, more = {}) => { const start = before.indexOf(find) + find.indexOf('#b5452c'); return { file: about, start, end: start + 7, text: 'var(--color-brick)', ...more }; };
-  for (const [name, bad] of [['words', where('Colour #b5452c')], ['a picture\'s description', where('alt="Red #b5452c')], ['a value nobody said was a style', where("paint = '#b5452c")]]) { assert.deepEqual(applyEdits(project, [bad, where('style="color: #b5452c')]), [about], name); assert.equal(read(project, about), before, name); }
-  assert.deepEqual(applyEdits(project, [where('style="color: #b5452c')]), []); assert.match(read(project, about), /style="color: var\(--color-brick\)">Colour #b5452c\./);
+  const text = read(project, about); assert.match(text, /color: 'Red'/); assert.match(text, /const swatch = \{ color: '#b5452c' \}/, 'printed as well as painted, so it is reported and not rewritten'); assert.match(text, /const only = \{ color: '#b5452c' \}/); assert.match(text, /title="#b5452c"/);
 });
 
 test('colours and sizes that reach the page through code are seen on the built page', async t => {
@@ -105,7 +100,7 @@ test('a colour that does not exist is reported, even where the fonts come from a
 
 test('things are named the way they look, not the way the code names them', async t => {
   const project = await site(t); edit(project, 'src/styles/system.css', '--color-moss: #5d7050;', '--color-moss: #5d7050;\n  --color-line-soft: #9fb0a0;\n  --color-line-inverse: #c98b86;\n  --color-nil-deep: #2c5f8a;'); edit(project, 'src/styles/system.css', 'h4, .heading-style-h4 { font-size: 1.375rem; }', 'h4, .heading-style-h4 { font-size: var(--heading-size-h4); }'); edit(project, 'src/styles/system.css', '--text-size-large', '--heading-size-h4: 2.2rem;\n  --text-size-large');
-  style(project, '.a { border-color: #8fa895; } .b { font-size: 2.5rem; } .c { color: #e02020; } .e { background: #00aaff; } .d { font: italic 700 20px/1 Impact; }'); const say = (await editDone(project)).say.join('\n');
+  style(project, '.a { border-color: #8fa895; } .b { font-size: 2.5rem; } .c { color: #e02020; } .e { background: #00aaff; } .d { font: italic 700 20px/1 Impact; }'); const answer = await editDone(project), say = [...answer.say, ...questions(answer)].join('\n');
   assert.doesNotMatch(say, /Line soft|Line inverse|Nil|\bH4\b|text style isn't one of your site's\.$/m, say); assert.match(say, /you use for lines/); assert.match(say, /closest is Brick/); assert.match(say, /heading size/);
   for (const line of say.split('\n')) assert.match(line, /\?$|I used that\.$|now follows/, `"${line}" says what happens next`);
 });

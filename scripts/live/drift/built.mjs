@@ -130,14 +130,15 @@ export function scanBuilt(project, source) {
   // Styles worked out by code (a colour from a list, a size from a setting) only show once the page is
   // built, so the same rules read every style attribute there. What the source already showed is not said twice.
   const known = new Set(source.findings.filter(item => /literal$/.test(item.rule)).flatMap(item => [item.value, ...literalColours(String(item.value)).map(found => found.text)]));
+  const near = value => { const found = nearestColour(source.system, value); return found && found.kin && found.distance <= 0.02; };
   for (const page of real) for (const element of page.elements) {
     const style = attribute(element, 'style'); if (typeof style !== 'string' || !style || inside(element, 'iframe')) continue;
     // A swatch shows a colour that is for sale. It is the goods, not the site.
     let swatch = false; for (let at = element; at && !swatch; at = at.parent) swatch = /swatch|colou?r-(?:chip|dot|option|picker)/i.test(String(attribute(at, 'class') || '')); if (swatch) continue;
     for (const item of declarations(`x{${style.replace(/&quot;/g, '"').replace(/&#39;/g, "'")}}`)) {
-      const colour = (COLOUR.test(item.property) || item.property.startsWith('--')) && literalColours(item.value).map(found => parseColour(found.text)).find(value => value && value.alpha > 0 && (nearestColour(source.system, value)?.distance ?? 1) > 0.02), type = !colour && TYPE.has(item.property) && !typeValueOk(item.value); if ((!colour && !type) || known.has(item.value)) continue;
-      const near = colour && nearestColour(source.system, colour, item.property), word = colour && hueWord(colour);
-      find(colour ? 'colour-literal' : 'type-literal', page, { ask: true, selector: element.name, property: item.property, value: item.value, say: colour ? `The ${label(page)} has a ${word} that isn't one of your colours.${near ? ` The closest is ${near.name}.` : ''} Keep the new ${word}, or use the one you have?` : `The ${label(page)} has a text style of its own. Keep it, or match it to the rest?`, todo: `Something in the code sets ${item.property}: ${item.value} on a <${element.name}>. Leave it until it is settled. To keep it: \`system add\`, then pass var(--token) in its place.${near ? ` To match: var(${near.token.name}).` : ''}` });
+      const colour = (COLOUR.test(item.property) || item.property.startsWith('--')) && literalColours(item.value).map(found => parseColour(found.text)).find(value => value && value.alpha > 0 && !near(value)), type = !colour && TYPE.has(item.property) && !typeValueOk(item.value); if ((!colour && !type) || known.has(item.value)) continue;
+      const closest = colour && nearestColour(source.system, colour, item.property), word = colour && hueWord(colour);
+      find(colour ? 'colour-literal' : 'type-literal', page, { ask: true, selector: element.name, property: item.property, value: item.value, say: colour ? `The ${label(page)} has a ${word} that isn't one of your colours.${closest ? ` The closest is ${closest.name}.` : ''} Keep the new ${word}, or use the one you have?` : `The ${label(page)} has a text style of its own. Keep it, or match it to the rest?`, todo: `Something in the code sets ${item.property}: ${item.value} on a <${element.name}>. To keep it: \`system add\`, then pass var(--token) in its place.${closest ? ` To match: var(${closest.token.name}).` : ''}` });
     }
   }
 
@@ -152,6 +153,15 @@ export function scanBuilt(project, source) {
   const grouped = new Map();
   for (const item of findings) { const key = item.rule === 'unlinked-page' ? `${item.rule}|${item.route}` : `${item.rule}|${item.file}|${item.value || ''}`; if (grouped.has(key)) grouped.get(key).also.push(item.route); else grouped.set(key, { ...item, also: [] }); }
   return { findings: [...grouped.values()], pages: site.map(({ route, title, noindex, error, image }) => ({ route, title, noindex, error, image: Boolean(image) })) };
+}
+/** Every word a visitor can read or hear on the built pages, page by page, with the ones CSS writes. */
+export function wordsOn(project) {
+  const plain = text => text.replace(/\s+/g, ' ').trim();
+  return new Map(readBuilt(project).pages.map(page => [page.route, [
+    ...page.html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style|template)\b[\s\S]*?<\/\1\s*>/gi, ' ').split(/<[^>]*>/).map(plain),
+    ...page.elements.flatMap(element => ['alt', 'title', 'aria-label', 'aria-description', 'placeholder', 'value', 'label', 'content'].map(name => attribute(element, name)).filter(value => typeof value === 'string').map(plain)),
+    ...page.styles.flatMap(css => declarations(css).filter(item => item.property === 'content').map(item => plain(item.value))),
+  ].filter(Boolean)]));
 }
 function holdsSpace(element) {
   const has = name => { const value = attribute(element, name); return value !== undefined && /^\d/.test(String(value)); };

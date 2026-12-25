@@ -2,7 +2,7 @@
 //   check  type and colour come from the system however they are written, every part is in the guide
 //          and in use, and every built page has a title, a sharing picture, a way in, sized pictures
 //          and the site's motion. Read-only; exits 1 on a finding, or when something could not be read.
-//   fix    applies every fix that has one right answer, then checks.
+//   fix    applies every fix that has one right answer, in CSS and the style guide only, then checks.
 //   guide  what the site is made of, for whoever adds to it next.
 //   compare  the finished pages written down, before a new one; with --page, that page held against them.
 //   add    a new colour or size, by name.
@@ -24,9 +24,11 @@ const shape = result => {
     summary: { typeLiterals: count('type-literal'), headingSizesOutsideSystem: count('heading-size-outside-system'), colourLiterals: count('colour-literal'), systemProblems: count('system-missing') + count('system-incomplete'), spacingLiterals: spacing.reduce((sum, [, value]) => sum + value, 0), fromBefore: result.already.length },
     say: [...new Set(result.findings.map(item => item.say))],
     failures: result.findings.map(({ edits, quiet, inline, ...item }) => ({ ...item, fixable: Boolean(edits?.some(Boolean)) || item.rule === 'part-not-in-guide' })),
+    // Put to whoever is editing, and left as they are for now. They don't fail the site.
+    asked: (result.asked || []).map(({ edits, quiet, ...item }) => item),
     notRun: result.notRun,
     spacingWarnings: spacing.map(([file, literals]) => ({ file, literals })),
-    fix: result.findings.length ? 'Run system fix: it corrects everything with one right answer and lists what is left. Something the site really needs is added with system add, so the style guide shows it.' : undefined,
+    fix: result.findings.length ? 'Run system fix: it corrects what has one right answer in the site\'s CSS and lists what is left. Something the site really needs is added with system add, so the style guide shows it.' : undefined,
   };
 };
 export const checkSystem = project => shape(checkSite(project));

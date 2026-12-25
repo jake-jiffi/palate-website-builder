@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { listFiles } from '../project.mjs';
 import { declarations } from './css.mjs';
-import { parseColour, distance, pixels, spoken, hueWord } from './values.mjs';
+import { parseColour, distance, pixels, spoken, hueWord, over, isGrey } from './values.mjs';
 
 export const SYSTEM = 'src/styles/system.css';
 export const isSystem = file => file === SYSTEM || file.startsWith('src/styles/system/') || file.startsWith('src/motion/');
@@ -36,7 +36,10 @@ export function readSystem(project) {
   for (const token of tokens.values()) if (token.alias && token.kind && tokens.has(token.alias) && !tokens.get(token.alias).kind) Object.assign(tokens.get(token.alias), { kind: token.kind, px: token.px });
   const headings = new Map(); for (const item of declarations(text)) if (item.property === 'font-size' && !item.media) for (const part of item.selector.split(',')) headings.set(part.trim().toLowerCase(), pixels(resolve(item.value)));
   const headingStyle = px => px && [...headings].filter(([name, size]) => /^\.heading-style-[\w-]+$/.test(name) && size && Math.abs(Math.log(size / px)) < 0.25).sort((a, b) => Math.abs(a[1] - px) - Math.abs(b[1] - px))[0]?.[0].slice(1) || null;
-  return { files, text, tokens, classes, headings, headingStyle, resolve, of: kind => [...tokens.values()].filter(token => token.kind === kind) };
+  // What a see-through colour is laid over, on most of the site.
+  const painted = declarations(text).filter(item => !item.media && /^background(?:-color)?$/.test(item.property) && item.selector.split(',').some(part => /^(?:body|html|:root)$/.test(part.trim()))).map(item => parseColour(resolve(item.value))).filter(colour => colour?.alpha === 1).at(-1);
+  const ground = painted || [...tokens.values()].find(token => token.colour?.alpha === 1 && /background.*(?:page|primary|body)|^--(?:page|ground|paper)/.test(token.name))?.colour || parseColour('#fff');
+  return { files, text, tokens, classes, ground, headings, headingStyle, resolve, of: kind => [...tokens.values()].filter(token => token.kind === kind) };
 }
 
 const ROLE = { text: /text|ink|foreground|\bfg\b|on-/, background: /background|\bbg\b|surface|ground|canvas|paper/, border: /border|line|rule|divider|stroke/ };
@@ -61,13 +64,15 @@ export function nearestColour(system, colour, property = '') {
   const all = system.of('colour').filter(token => token.colour.alpha === 1 && !token.name.startsWith('--once-'));
   if (!all.length) return null;
   const job = /^(?:color|fill|caret)/.test(property) ? 'text' : /^background/.test(property) ? 'background' : /^(?:border|outline)/.test(property) ? 'border' : null;
-  // A see-through colour differs only as much as it covers. Bright cyan and cream can sit close by the
-  // numbers alone, so a solid colour is only near one of its own kind. And a colour with a name of its
-  // own is a better answer than one kept for lines or small print.
-  const cover = colour.alpha, ranked = all.map(token => { const gap = distance(token.colour, colour) * cover; return { token, distance: gap, kin: cover <= 0.5 || kin(token.colour, colour), rank: gap + (isJob(token.name) && gap > 0.02 && !(job && ROLE[job].test(token.name)) ? 0.06 : 0) }; }).sort((a, b) => (b.kin && b.distance < 0.25) - (a.kin && a.distance < 0.25) || a.rank - b.rank);
+  // Compared the way they look: a see-through colour laid over the page. Bright cyan and cream can sit
+  // close by the numbers alone, and so can any two pale tints, so a colour is only near one of its own
+  // kind. Only a see-through grey may take a dark or light shade of something else: that is a shadow.
+  // And a colour with a name of its own is a better answer than one kept for lines or small print.
+  const seen = over(colour, system.ground), soft = colour.alpha <= 0.5 && isGrey(colour);
+  const ranked = all.map(token => { const gap = distance(over({ ...token.colour, alpha: colour.alpha }, system.ground), seen); return { token, distance: gap, kin: soft || kin(token.colour, colour), rank: gap + (isJob(token.name) && gap > 0.02 && !(job && ROLE[job].test(token.name)) ? 0.06 : 0) }; }).sort((a, b) => (b.kin && b.distance < 0.25) - (a.kin && a.distance < 0.25) || a.rank - b.rank);
   const same = ranked.filter(item => Math.abs(item.distance - ranked[0].distance) < 0.002).map(item => item.token), root = same.find(token => !token.alias && !isJob(token.name)) || same.find(token => !token.alias) || same[0];
   const token = (job && same.find(item => item.alias && ROLE[job].test(item.name))) || root;
-  return { token, name: sayColour(root), distance: ranked[0].distance, kin: ranked[0].kin || ranked[0].distance < 0.03 };
+  return { token, name: sayColour(root), distance: ranked[0].distance, kin: ranked[0].kin || (colour.alpha === 1 && ranked[0].distance < 0.03) };
 }
 const chroma = ({ a, b }) => Math.hypot(a, b);
 function kin(x, y) {

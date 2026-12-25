@@ -33,19 +33,19 @@ test('a stray colour is matched, said once in plain words, and not mentioned aga
   const first = await run(project, 'keep', { event: 'edit' });
   assert.equal(read(project, 'src/components/JobCard.astro').includes('color: var(--color-brick);'), true);
   assert.deepEqual(first.say, ["That red isn't one of your colours. The closest is Brick, so I used that. Want a new red added everywhere?"]);
-  assert.equal(first.ok, false, 'the owner has to hear about it'); assert.equal(first.repeat, false); assert.match(first.do, /say it to the owner/);
+  assert.equal(first.ok, false, 'the owner has to hear about it'); assert.equal(first.repeat, false); assert.match(first.do, /If the owner chose the old one, say this/);
   const second = await run(project, 'keep', { event: 'edit' });
   assert.deepEqual([second.ok, second.say, second.do], [true, [], '']);
 });
 
-test('what cannot be settled is reported once, then stops blocking', async t => {
+test('what cannot be settled is put once, then stops blocking', async t => {
   const project = await finished(room(t)); fakeBuild(project);
   edit(project, 'src/components/JobCard.astro', 'color: var(--color-brick)', 'color: #ff00ff');
   const first = await run(project, 'keep', { event: 'edit' });
-  assert.deepEqual([first.ok, first.repeat, first.left.length], [false, false, 1]); assert.match(first.say[0], /^That \w+ isn't one of your colours\. The closest is .*Keep the new/); assert.doesNotMatch(first.say.join(' '), JARGON);
+  assert.deepEqual([first.ok, first.repeat, first.left.length], [false, false, 1]); assert.match(first.left[0].say, /^That \w+ isn't one of your colours\. The closest is .*Keep the new/); assert.doesNotMatch(first.left[0].say, JARGON); assert.deepEqual(first.say, []);
   edit(project, 'src/pages/about/index.astro', 'Nell cuts', 'Nell also cuts');
   const second = await run(project, 'keep', { event: 'edit' });
-  assert.deepEqual([second.ok, second.repeat], [false, true]);
+  assert.deepEqual([second.ok, second.repeat, second.do], [false, true, '']);
 });
 
 test('a near miss in size, spacing or weight is matched, and a heading keeps its size until somebody says', async t => {
@@ -56,13 +56,13 @@ test('a near miss in size, spacing or weight is matched, and a heading keeps its
   assert.deepEqual(result.failures.map(item => [item.rule, item.ask]), [['type-literal', true], ['heading-size-outside-system', true]]);
 });
 
-test('styles written from script are fixed in place', async t => {
+test('styles written from script are found, and left for Claude to change', async t => {
   const project = await finished(room(t));
   edit(project, 'src/pages/about/index.astro', '<p class="rise">', "<p class=\"rise\" style={{ color: '#b5452c', fontSize: 17 }}>");
   edit(project, 'src/pages/about/index.astro', '</BaseLayout>', "</BaseLayout>\n<script>const p = document.querySelector('p')!; p.style.color = '#1d2a26'; p.style.setProperty('background', 'rgb(245 241 230)'); p.style.cssText = 'color: hotpink';</script>");
-  const result = await run(project, 'system', { action: 'fix' }), text = read(project, 'src/pages/about/index.astro');
-  assert.match(text, /style=\{\{ color: 'var\(--color-brick\)', fontSize: 'var\(--text-size-regular\)' \}\}/); assert.match(text, /p\.style\.color = 'var\(--text-color-primary\)'/); assert.match(text, /'background', 'var\(--background-color-page\)'/);
-  assert.deepEqual(result.failures.map(item => [item.rule, item.value]), [['colour-literal', 'hotpink']]);
+  const before = read(project, 'src/pages/about/index.astro'), result = await run(project, 'system', { action: 'fix' }); assert.equal(read(project, 'src/pages/about/index.astro'), before);
+  assert.deepEqual(result.failures.map(item => [item.rule, item.value, Boolean(item.ask)]), [['colour-literal', '#b5452c', false], ['type-literal', '17px', false], ['colour-literal', '#1d2a26', false], ['colour-literal', 'rgb(245 241 230)', false], ['colour-literal', 'hotpink', true]]);
+  assert.match(result.failures[0].todo, /^Use var\(--color-brick\) in place of #b5452c\./);
 });
 
 test('ways round the system are closed: local custom properties, imported style objects, unknown names, joined classes', async t => {
@@ -187,7 +187,7 @@ test('a system split into files takes a new colour beside its others, and import
 
 test('a bright colour is never swapped for a pale one that only matches it in lightness', async t => {
   const project = await finished(room(t)); fakeBuild(project); edit(project, 'src/components/JobCard.astro', 'color: var(--color-brick)', 'color: #00ffff');
-  const result = await run(project, 'keep', { event: 'edit' }); assert.match(read(project, 'src/components/JobCard.astro'), /#00ffff/); assert.match(result.say[0], /^That teal isn't one of your colours\..*Keep the new teal/);
+  const result = await run(project, 'keep', { event: 'edit' }); assert.match(read(project, 'src/components/JobCard.astro'), /#00ffff/); assert.match(result.left[0].say, /^That teal isn't one of your colours\..*Keep the new teal/);
 });
 
 test('the guide finds parts made of other parts and parts on patterned pages, and never says it added what it could not', async t => {
@@ -195,7 +195,7 @@ test('the guide finds parts made of other parts and parts on patterned pages, an
   write(project, 'src/components/Pair.astro', "---\nimport JobCard from './JobCard.astro';\n---\n<JobCard name=\"a\" price=\"b\" /><JobCard name=\"c\" price=\"d\" />"); edit(project, 'src/pages/about/index.astro', 'import Enquire', "import Pair from '../../components/Pair.astro';\nimport Enquire"); edit(project, 'src/pages/about/index.astro', '</section>', '<Pair /></section>');
   write(project, 'src/components/Story.astro', '<article class="story"><p>x</p></article>'); write(project, 'src/pages/news/[slug].astro', "---\nimport Story from '../../components/Story.astro';\n---\n<Story />");
   let result = await run(project, 'keep', { event: 'edit' }); assert.match(read(project, 'src/style-guide/index.astro'), /part="Pair" on="\/about\/" find="article\.job-card"/);
-  assert.deepEqual(result.say, ['The "story" part isn\'t in your style guide yet.']);
+  assert.deepEqual(result.say, []); assert.match(result.do, /Story\.astro is on/);
   write(project, 'dist/news/open-day/index.html', HTML('Open day', '<h1>x</h1>')); await run(project, 'system', { action: 'fix' }); assert.match(read(project, 'src/style-guide/index.astro'), /part="Story" on="\/news\/open-day\/" find="article\.story"/);
 });
 

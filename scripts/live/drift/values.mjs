@@ -39,6 +39,9 @@ export function parseColour(text) {
   else { const c = number(parts[1], 0.4), h = parseFloat(parts[2]) * Math.PI / 180; out = { L: number(parts[0], 1), a: c * Math.cos(h), b: c * Math.sin(h), alpha }; }
   return Object.values(out).every(Number.isFinite) ? out : null;
 }
+/** A see-through colour as it looks laid over another. */
+export function over(colour, ground) { if (!(colour.alpha < 1)) return colour; const [x, y] = [toRgb(colour), toRgb(ground)]; return fromRgb(...x.map((v, i) => v * colour.alpha + y[i] * (1 - colour.alpha))); }
+export const isGrey = ({ a, b }) => Math.hypot(a, b) < 0.03;
 export const distance = (x, y) => Math.hypot(x.L - y.L, x.a - y.a, x.b - y.b);
 export function contrast(x, y) { const light = colour => { const [r, g, b] = toRgb(colour).map(linear); return 0.2126 * r + 0.7152 * g + 0.0722 * b; }; const [low, high] = [light(x), light(y)].sort((a, b) => a - b); return (high + 0.05) / (low + 0.05); }
 /** The everyday word for a colour, for a sentence that starts "That red". */

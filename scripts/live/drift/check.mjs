@@ -11,7 +11,12 @@ import { attribute, inside } from './parse.mjs';
 import { imageSize } from './images.mjs';
 
 export const BEFORE = '.palate/keep/before.json';
-const PAGES = new Set(['missing-title', 'missing-social-image', 'unlinked-page', 'image-no-size', 'still-page']);
+const LAST = '.palate/keep/last.json';
+/** What the last look at this site found and said. On this computer only: it is never part of the site. */
+export const readLast = project => { try { return json(confined(project, LAST)); } catch { return { keys: [], at: 0 }; } };
+export function saveLast(project, value) { fs.mkdirSync(confined(project, '.palate/keep'), { recursive: true }); atomicJson(confined(project, LAST), { ...readLast(project), ...value }); }
+/** Once a site has been finished, something different on it may be what its owner asked for. Until then it is only unfinished. */
+export const wasFinished = state => ['verified', 'released'].includes(state.stage) || Boolean(state.release || state.keep) || (state.verification || []).some(item => item.result === 'passed');
 export const keyOf = item => [item.rule, item.file, item.selector || item.name || '', item.property || '', item.value || '', item.route || ''].join('|');
 
 /** Findings recorded when this check first met an older site. Its hash sits in the project record, so
@@ -34,46 +39,56 @@ export async function recordBefore(project, keys, at = Date.now()) {
 
 export function checkSite(project, { pages = true } = {}) {
   const state = readState(project), chosen = state.selection?.optionId;
-  if (!chosen) return { ok: false, chosen: null, findings: [], already: [], notRun: ['No direction is chosen yet, so there is no style guide to check against.'], pages: [] };
+  if (!chosen) return { ok: false, chosen: null, findings: [], asked: [], already: [], notRun: ['No direction is chosen yet, so there is no style guide to check against.'], pages: [] };
   const source = scanSource(project, { chosen }), notRun = source.unreadable.map(item => `Couldn't read ${item.file}: ${item.why}.`);
   let built = { findings: [], pages: [] };
   if (pages) { const why = staleBuild(project, chosen); if (why) notRun.push(`${why} Titles, sharing pictures, links, picture sizes and motion are read from the built site: run npm run build, then check again.`); else built = scanBuilt(project, source); }
   const before = readBefore(project, state) || new Set(), all = [...source.findings, ...guideFindings(project, source), ...built.findings];
-  const findings = all.filter(item => !before.has(keyOf(item))), already = all.filter(item => before.has(keyOf(item)));
-  return { ok: !findings.length && !notRun.length, chosen, findings, already, notRun, source, pages: built.pages };
+  // A question already put stays open without failing the site. It is kept in sight as `asked`.
+  const put = new Set(wasFinished(state) ? readLast(project).asked : []), open = item => item.ask && put.has(keyOf(item));
+  const fresh = all.filter(item => !before.has(keyOf(item))), findings = fresh.filter(item => !open(item)), asked = fresh.filter(open), already = all.filter(item => before.has(keyOf(item)));
+  pictureSizes(project, source, findings);
+  return { ok: !findings.length && !notRun.length, chosen, findings, asked, already, notRun, source, pages: built.pages };
 }
 
-/** Pictures in public/ with no size: read it from the file, where doing so cannot stretch them. */
-function sizeImages(project, source, findings) {
-  const wanted = new Set(findings.filter(item => item.rule === 'image-no-size').map(item => item.value)); if (!wanted.size) return { edits: [], done: [] };
+/** Pictures in public/ with no size: read it from the file, and hand over the numbers where they can't stretch it. */
+function pictureSizes(project, source, findings) {
+  const wanted = findings.filter(item => item.rule === 'image-no-size'); if (!wanted.length) return;
   const css = [...source.texts].filter(([file]) => /\.(?:css|astro)$/.test(file)).map(([, text]) => text).join('\n');
-  const flexible = /(?:^|[\s,}>])img\b[^{}]*\{[^}]*height\s*:\s*auto/.test(css), edits = [], done = new Set();
+  const flexible = /(?:^|[\s,}>])img\b[^{}]*\{[^}]*height\s*:\s*auto/.test(css);
   for (const [file, doc] of source.docs) for (const element of doc.elements) {
-    if (element.name !== 'img' || inside(element, 'noscript')) continue;
-    const src = attribute(element, 'src'); if (typeof src !== 'string' || !wanted.has(src) || !src.startsWith('/')) continue;
-    if (element.attributes.some(attr => ['width', 'height', '...'].includes(attr.name))) continue;
-    const names = String(attribute(element, 'class') || '').split(/\s+/).filter(Boolean);
-    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selector]) => selector.split(',').some(part => /(?:^|[\s>+~])img(?:[.:[][^\s]*)?$/.test(part.trim()) || names.some(name => new RegExp(`\\.${name}(?![\\w-])[^\\s]*$`).test(part.trim()))));
-    if (!flexible || rules.some(([, , body]) => /(?:^|;)\s*height\s*:\s*(?!auto|100%)/.test(body) && !/(?:^|;)\s*width\s*:/.test(body))) continue;
-    const size = imageSize(path.join(project, 'public', decodeURIComponent(src.split(/[?#]/)[0]))); if (!size) continue;
-    const at = element.start + 1 + element.name.length; edits.push({ file, start: at, end: at, text: ` width="${size.width}" height="${size.height}"` }); done.add(src);
+    const src = element.name === 'img' && !inside(element, 'noscript') && attribute(element, 'src'); if (typeof src !== 'string' || !src.startsWith('/')) continue;
+    const mine = wanted.filter(item => item.value === src); if (!mine.length) continue;
+    const size = imageSize(path.join(project, 'public', decodeURIComponent(src.split(/[?#]/)[0]))); if (size) for (const item of mine) item.todo = `Give the picture ${src.slice(0, 120)} in ${file} its size: width="${size.width}" height="${size.height}".${flexible ? '' : ' Its CSS needs height: auto as well, so it isn\'t stretched.'}`;
   }
-  return { edits, done: findings.filter(item => item.rule === 'image-no-size' && done.has(item.value)) };
 }
 
-/** Fixes what has one right answer. Returns what was fixed and the check as it stands afterwards. */
+/** Fixes what has one right answer, in CSS and in the hidden style guide and nowhere else. Returns
+ * what was fixed and the check as it stands afterwards. Each change is written down until the words
+ * on the built pages have been compared with and without it. */
 export function fixSite(project, options = {}) {
-  let result = checkSite(project, options); const fixed = [], left = new Set();
+  let result = checkSite(project, options); const fixed = [];
   for (let round = 0; round < 3 && result.chosen; round++) {
-    const direct = result.findings.filter(item => item.edits?.some(Boolean) && !left.has(keyOf(item))), images = sizeImages(project, result.source, result.findings);
+    const byHand = new Set(readLast(project).byHand), direct = result.findings.filter(item => item.edits?.length && !byHand.has(keyOf(item)));
     const guide = addToGuide(project, result.findings.filter(item => item.rule === 'part-not-in-guide'), result.source);
-    if (!direct.length && !images.edits.length && !guide.length) break;
-    const undone = new Set(applyEdits(project, [...direct.flatMap(item => item.edits), ...images.edits])); for (const item of direct) if (undone.has(item.file)) left.add(keyOf(item));
-    fixed.push(...direct.filter(item => !undone.has(item.file)), ...images.done.filter(item => !undone.has(item.file)), ...guide);
+    if (!direct.length && !guide.length) break;
+    if (direct.length) saveLast(project, { pending: [...(readLast(project).pending || []), ...applyEdits(project, direct.flatMap(item => item.edits.map(edit => ({ ...edit, key: keyOf(item) }))))] });
+    fixed.push(...direct, ...guide);
     // The pages were read from the build before these edits, so only the source is checked again here.
-    const pageFindings = result.findings.filter(item => item.route && !images.done.includes(item)), { pages, notRun } = result;
+    const pageFindings = result.findings.filter(item => item.route), { pages, notRun } = result;
     result = checkSite(project, { pages: false }); result.findings.push(...pageFindings); result.pages = pages; result.notRun = [...new Set([...notRun, ...result.notRun])]; result.ok = !result.findings.length && !result.notRun.length;
   }
+  const byHand = new Set(readLast(project).byHand); for (const item of result.findings) if (item.edits?.length && byHand.has(keyOf(item))) item.todo = `A fix here changed words on a page, so it was put back. Do it by hand, and leave the words as they are. ${item.todo}`;
   return { fixed, result };
+}
+/** Swaps the written-down fixes out (`was`) or back in (`now`). Returns the ones it found; an edit since then may have moved on. */
+export function swapFixes(project, list, to) {
+  const from = to === 'was' ? 'now' : 'was', done = [];
+  for (const fix of to === 'was' ? [...list].reverse() : list) {
+    const file = path.join(project, fix.file); if (!fs.existsSync(file)) continue; const text = fs.readFileSync(file, 'utf8');
+    let at = -1; for (let i = text.indexOf(fix[from]); i >= 0; i = text.indexOf(fix[from], i + 1)) if (at < 0 || Math.abs(i - fix.at) < Math.abs(at - fix.at)) at = i;
+    if (at < 0) continue; fs.writeFileSync(file, text.slice(0, at) + fix[to] + text.slice(at + fix[from].length)); done.push(fix);
+  }
+  return to === 'was' ? done.reverse() : done;
 }
 export { hasTailwind };

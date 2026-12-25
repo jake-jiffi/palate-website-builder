@@ -133,8 +133,8 @@ test("an edit that could not be checked says so and never blocks", () => {
   assert.equal(json.decision, undefined);
   assert.match(json.systemMessage, /couldn't check/);
 });
-const LIVE = ['bash -c "vercel --prod"', "time vercel --prod", "npm --prefix . run deploy", "vercel --prod", "vercel deploy --prod", "npx vercel@latest --prod", "cd site && vercel --prod --yes", "vercel promote https://x.vercel.app", "vercel deploy --target=production", "npm run deploy", "pnpm deploy", "pnpm run deploy", "yarn deploy", "bun run deploy", "pnpm dlx vercel --prod", "vercel --yes \\\n --prod"];
-const NOT_LIVE = ['echo "vercel --prod"', "vercel ls --prod", "vercel logs my-site --prod", "vercel env pull --prod", "vercel", "vercel deploy", "vercel env ls", "npm run build", "echo done", "vercel logs --prod-ish", "npm run deploy:preview", "git commit -m 'vercel --prod later'"];
+const LIVE = ["vercel alias set my-site-abc.vercel.app example.com", 'bash -c "vercel --prod"', "time vercel --prod", "npm --prefix . run deploy", "vercel --prod", "vercel deploy --prod", "npx vercel@latest --prod", "cd site && vercel --prod --yes", "vercel promote https://x.vercel.app", "vercel deploy --target=production", "npm run deploy", "pnpm deploy", "pnpm run deploy", "yarn deploy", "bun run deploy", "pnpm dlx vercel --prod", "vercel --yes \\\n --prod"];
+const NOT_LIVE = ["vercel alias ls", 'echo "vercel --prod"', "vercel ls --prod", "vercel logs my-site --prod", "vercel env pull --prod", "vercel", "vercel deploy", "vercel env ls", "npm run build", "echo done", "vercel logs --prod-ish", "npm run deploy:preview", "git commit -m 'vercel --prod later'"];
 for (const command of LIVE) test(`going live is checked first: ${command.replace(/\s+/g, " ")}`, () => {
   const out = publish(pack(bad), site(), command);
   assert.equal(out.json?.hookSpecificOutput.permissionDecision, "deny");

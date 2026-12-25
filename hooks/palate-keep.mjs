@@ -41,11 +41,11 @@ function goingLive(command, cwd) {
   const folders = [...text.matchAll(SCRIPT)].map((m) => { const at = folderAfter(text.slice(0, m.index), cwd); return m[1] ? pathIn(at, m[1]) : at; });
   for (const { index, 1: tail } of text.matchAll(VERCEL)) {
     const rest = (tail.match(/["']/g) || []).length % 2 ? tail.replace(/["']\s*$/, "") : tail; // the quote that closes `sh -c "..."`
-    if (/^\s+(?:-\S+\s+)*(?:ls|list|logs?|inspect|env|pull|domains|alias|whoami|link|project|teams|certs|dns)(?=\s|$)/.test(rest)) continue;
-    if (!/\s--prod(?:uction)?(?=\s|$)|\s--target[= ]production(?=\s|$)|^\s+(?:-\S+\s+)*promote(?=\s|$)/.test(rest)) continue;
+    if (/^\s+(?:-\S+\s+)*(?:ls|list|logs?|inspect|env|pull|domains|alias(?=\s+(?:ls|list|rm|remove)\b|\s*$)|whoami|link|project|teams|certs|dns)(?=\s|$)/.test(rest)) continue;
+    if (!/\s--prod(?:uction)?(?=\s|$)|\s--target[= ]production(?=\s|$)|^\s+(?:-\S+\s+)*(?:promote|alias)(?=\s|$)/.test(rest)) continue;
     const at = folderAfter(text.slice(0, index), cwd);
     const flag = /\s--cwd[= ]\s*("[^"]*"|'[^']*'|\S+)/.exec(rest)?.[1];
-    const named = (flag ? [flag] : (rest.match(/"[^"]*"|'[^']*'|\S+/g) || []).filter((w) => !/^(?:-.*|deploy|promote)$/.test(w))).map((w) => pathIn(at, w));
+    const named = (flag ? [flag] : (rest.match(/"[^"]*"|'[^']*'|\S+/g) || []).filter((w) => !/^(?:-.*|deploy|promote|alias|set)$/.test(w))).map((w) => pathIn(at, w));
     folders.push(named.find((f) => { try { return fs.statSync(f).isDirectory(); } catch { return false; } }) || at);
   }
   return folders;
