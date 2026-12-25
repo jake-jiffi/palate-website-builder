@@ -6,6 +6,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { atomicJson, confined, fail, readState, sha256, stable } from '../project.mjs';
 import { readSite, isLocal } from '../audit/site.mjs';
+import { walk } from '../audit/html.mjs';
 import { enquiries, NOBODY, RECORD } from '../audit/enquiries.mjs';
 import { fillAndSend } from './fill.mjs';
 import { openBrowser } from '../motion/browser.mjs';
@@ -27,11 +28,14 @@ export function freshen(project) { const open = readOpen(project); if (open.enqu
 export function formsOf(site) {
   return site.pages.filter(page => !page.lost).flatMap(page => page.of('form').filter(form => form.attrs.role !== 'search' && !/^get$/i.test(form.attrs.method || 'get') && form.attrs.action).map(form => ({ page, form, to: /^(?:https?:|mailto:)/i.test(form.attrs.action) ? form.attrs.action : new URL(form.attrs.action, `https://x.invalid${page.address}`).pathname })));
 }
+/** Forms that ask who somebody is and send by script alone, so reading the page can't say where to. */
+const unread = site => site.pages.some(page => !page.lost && page.of('form').some(form => !form.attrs.action && form.attrs.role !== 'search' && [...walk(form)].some(item => item.tag === 'textarea' || (item.tag === 'input' && /^(?:email|tel)$/i.test(item.attrs.type || '')))));
 /** Do enquiries reach the owner? { answer, say, to, seenAt, forms, own }. `say` is there until they've seen one. */
 export async function reaching(project) {
   freshen(project); const site = await readSite(project), open = readOpen(project).enquiry, to = settings(project)?.to || '';
   if (site.missing) return { answer: 'not proven', say: NOBODY, to, forms: 0, own: true };
-  const sent = formsOf(site), own = sent.some(form => form.to === ADDRESS), found = enquiries(site, { sent });
+  const sent = formsOf(site), own = sent.some(form => form.to === ADDRESS) && Boolean(settings(project)), found = enquiries(site, { sent });
+  if (!sent.length && unread(site)) return { answer: 'not proven', say: 'Nobody has checked that enquiries reach you.', to, forms: 1, own: false };
   if (!sent.length) return { answer: 'no form', say: '', to, forms: 0, own };
   if (found.answer === 'yes') return { answer: 'yes', say: '', to: open.to || to, seenAt: open.at, forms: sent.length, own };
   // A form an older site sends somewhere else may have worked for years. All that's known is that nobody has checked.
@@ -56,8 +60,8 @@ export async function sendTest(project, input, { browse = openBrowser } = {}) {
   let live; try { live = new URL(address); } catch { fail(`"${address}" isn't a web address.`); }
   if (isLocal(live.hostname) && process.env.PALATE_STAND_IN !== '1') fail('That address only opens on this computer. The test has to go through the live site, or it proves nothing about it.');
   if (site.missing) fail('Build the site first, so its forms can be found.');
-  const wanted = new Map(); for (const form of formsOf(site)) if (!wanted.has(form.to)) wanted.set(form.to, form);
-  if (!wanted.size) return { ok: false, say: ['There\'s no form on this site to test.'] };
+  const wanted = new Map(); for (const form of formsOf(site)) if (!wanted.has(form.to) && !/^mailto:/i.test(form.to)) wanted.set(form.to, form);
+  if (!wanted.size) return { ok: false, say: ['There\'s no form here I can test. Send yourself a message the way a customer would, and tell me if it arrives.'] };
   const word = WORDS[crypto.randomInt(WORDS.length)], came = [], failed = []; let browser;
   try {
     browser = await browse();

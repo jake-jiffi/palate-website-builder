@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { remember, undo, points } from '../live/open/undo.mjs';
+import { execute } from '../live/cli.mjs';
 import { finished, room, edit, read, write } from './lib/keep-site.mjs';
 const about = 'src/pages/about/index.astro';
 
@@ -23,4 +24,9 @@ test('a damaged copy changes nothing, and old copies are cleared away', async t 
   const project = await finished(room(t)); remember(project); edit(project, about, 'Nell cuts', 'x1 cuts'); const before = read(project, about);
   const list = JSON.parse(read(project, '.palate/undo/list.json')), hash = list[0].files[about]; write(project, `.palate/undo/files/${hash}`, 'broken'); assert.throws(() => undo(project), /damaged/); assert.equal(read(project, about), before);
   for (let n = 0; n < 45; n++) { write(project, 'public/note.txt', `n${n}`); remember(project); } assert.equal(JSON.parse(read(project, '.palate/undo/list.json')).length, 40); assert.equal(fs.existsSync(path.join(project, '.palate/undo/files', hash)), false);
+});
+test('each finished edit is kept, a typed fact reads the record, and the owner\'s guide follows', async t => {
+  const project = await finished(room(t)); write(project, 'dist/index.html', '<!doctype html><html lang="en"><head><title>Wattle</title></head><body><main><h1>x</h1></main></body></html>'); const keep = () => execute({ command: 'keep', event: 'edit', project });
+  await keep(); edit(project, about, 'Nell cuts', 'Ring 02 5550 0120. Nell cuts'); await keep(); assert.match(read(project, about), /Ring \{facts\.phone\.text\}/); assert.match(read(project, 'GUIDE.md'), /Wattle Street Upholstery/); assert.equal(read(project, '.palate/undo/.gitignore'), '*\n');
+  edit(project, about, 'Nell cuts', 'Nobody cuts'); await keep(); const back = await execute({ command: 'undo', project }); assert.equal(back.ok, true); assert.match(read(project, about), /\. Nell cuts/); assert.match(read(project, about), /facts\.phone\.text/, 'only the last edit went');
 });

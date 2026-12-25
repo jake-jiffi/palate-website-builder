@@ -51,6 +51,11 @@ test('with the address connected, it says you\'re open, and what is proven and w
   // A new inbox has proven nothing.
   await run('open', 'inbox', { to: 'arlo@wattlestreet.example' }); assert.equal((await run('open')).open, false); assert.match(read(project, 'GUIDE.md'), /Enquiries aren't reaching anyone yet/);
 });
+test('a form that sends by script alone is never read as no form at all, and coming back says nobody has checked', async () => {
+  const { reaching } = await import('../live/open/enquiry.mjs'), page = read(project, 'dist/index.html'); write(project, 'dist/index.html', page.replace(/<form action="[^"]*" method="post"/, '<form')); const found = await reaching(project); write(project, 'dist/index.html', page);
+  assert.deepEqual([found.answer, found.say, found.own], ['not proven', 'Nobody has checked that enquiries reach you.', false]);
+  const status = await run('status'); assert.equal(status.enquiries, "Enquiries aren't reaching anyone yet."); const back = await execute({ command: 'keep', event: 'start', project }); assert.match(back.say.join(' '), /It's live at.*Enquiries aren't reaching anyone yet\./);
+});
 test('a CLAUDE.md somebody wrote is left alone', async () => { write(project, 'CLAUDE.md', 'mine'); await run('open', 'guide'); assert.equal(read(project, 'CLAUDE.md'), 'mine'); });
 test('the owner\'s page can be read in any site\'s colours', async () => {
   const { colours } = await import('../live/open/guide.mjs'), { contrast, parseColour } = await import('../live/drift/values.mjs'), ratio = (a, b) => contrast(parseColour(a), parseColour(b));

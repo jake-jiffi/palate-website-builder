@@ -57,6 +57,29 @@ were, so more of its attention goes on your site.
 
 **No borrowed claims.** A design option can't say it learned from a reference nobody read.
 
+### Open for business
+
+**Enquiries that arrive.** Every new site comes with something to receive its form, on Vercel, Netlify or
+Cloudflare. It keeps robots out without a puzzle, and nobody is told their message was sent unless it was.
+Claude takes you through connecting your inbox, sends one test with your yes, and asks for the word in it.
+Until you've read it out, Palate says "Enquiries aren't reaching anyone yet."
+
+**Change a fact once.** Hours, a price, a phone number: one change reaches every page, the form's choices,
+what Google is told and the summary for answer engines, and you're shown each line that changed. Close
+early for one day and it comes down by itself. A page that typed the fact by hand is made to read it from
+the record.
+
+**Your old links keep working.** For a rebuild, Palate reads the old site, sends each address to the nearest
+new page and asks you about the ones with no match.
+
+**A page that says how to run it.** `GUIDE.html`, in your site's own design: what's proven, what's waiting on
+you and the clicks for each, how to change something by asking, and who to tell when something moves. Your
+own Claude reads the same guide.
+
+**Undo.** "Undo that" puts the site back in the same folder, one change at a time.
+
+**A limit for the whole page.** The check adds up what a page weighs on a phone and names the biggest things.
+
 ### Keeping a site you have
 
 **It stays one site.** When an edit is finished, and again before anything goes live, Palate checks it

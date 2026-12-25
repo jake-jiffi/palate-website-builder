@@ -19,7 +19,7 @@ function site(project) {
 export function remember(project, why = '') {
   const files = site(project), list = readList(project), last = list.at(-1); if (last && stable(last.files) === stable(files)) return last.id;
   const store = path.join(project, FOLDER, 'files'); fs.mkdirSync(store, { recursive: true }); fs.writeFileSync(path.join(project, FOLDER, '.gitignore'), '*\n'); confined(project, `${FOLDER}/files`);
-  for (const [name, hash] of Object.entries(files)) { const at = path.join(store, hash); if (!fs.existsSync(at)) { const part = `${at}.${crypto.randomUUID()}`; fs.copyFileSync(path.join(project, name), part); fs.renameSync(part, at); } }
+  for (const [name, hash] of Object.entries(files)) { const at = path.join(store, hash); if (!fs.existsSync(at)) { const part = `${at}.${crypto.randomUUID()}`; fs.copyFileSync(path.join(project, name), part, fs.constants.COPYFILE_FICLONE); fs.renameSync(part, at); } }
   const entry = { id: crypto.randomUUID().slice(0, 8), at: new Date().toISOString(), why, files }, next = [...list, entry].slice(-KEEP), used = new Set(next.flatMap(one => Object.values(one.files)));
   atomicJson(path.join(project, FOLDER, 'list.json'), next); for (const name of fs.readdirSync(store)) if (!used.has(name)) fs.rmSync(path.join(store, name), { force: true });
   return entry.id;
