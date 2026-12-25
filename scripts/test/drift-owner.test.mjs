@@ -7,7 +7,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execute } from '../live/cli.mjs';
 import { keep } from '../live/drift/keep.mjs';
-import { scanSource } from '../live/drift/source.mjs';
+import { scanSource, applyEdits } from '../live/drift/source.mjs';
 import { comparePage } from '../live/drift/compare.mjs';
 import { judgeFinish } from '../live/drift/finish.mjs';
 import { readSystem } from '../live/drift/tokens.mjs';
@@ -37,10 +37,17 @@ test('both ways of keeping a big heading work', async t => {
   style(project, `h1 { font-size: ${once.use}; }`); assert.deepEqual(rules(project), []);
 });
 test('a colour, size or font of its own is kept until the owner has answered; only a near miss is matched', async t => {
-  const project = await site(t); style(project, '.a { color: #e02020; } .b { font-size: 2.4rem; } .c { font-family: "Caveat", cursive; } .near { color: #b7472e; font-size: 1.05rem; }'); const answer = await editDone(project), text = read(project, about);
+  const project = await site(t); style(project, '.a { color: #e02020; } .b { font-size: 2.4rem; } .c { font-family: "Caveat", cursive; } .near { color: #b7472e; font-size: 1.08rem; }'); const answer = await editDone(project), text = read(project, about);
   for (const kept of ['#e02020', '2.4rem', '"Caveat"']) assert.ok(text.includes(kept), `${kept} was asked for`);
   assert.match(text, /\.near \{ color: var\(--color-brick\); font-size: var\(--text-size-regular\); \}/);
   assert.equal(answer.say.filter(line => /\?$/.test(line)).length, 3, answer.say.join('\n'));
+});
+for (const [ask, css, kept] of [
+  ['make the background white', '.x { background: #fff; }', '#fff'], ['make the words a bit bigger', '.x { font-size: 1.12rem; }', '1.12rem'], ['more room between the lines', '.x { line-height: 2.1; }', '2.1'],
+  ['spread the letters out', '.x { letter-spacing: 3px; }', '3px'], ['make it thinner', '.x { font-weight: 300; }', '300'], ['a slightly darker red', '.x { color: #9c3a25; }', '#9c3a25'],
+]) test(`"${ask}" is not quietly put back`, async t => {
+  const project = await site(t); style(project, css); const answer = await editDone(project);
+  assert.ok(read(project, about).includes(kept), read(project, about).split('<style>')[1]); assert.match(answer.say.join(' '), /[Kk]eep .*\?/);
 });
 test('bold stays bold, and a soft black shadow is a shadow', async t => {
   const project = await site(t); style(project, 'strong { font-weight: 900; } .card { box-shadow: 0 2px 8px rgba(0,0,0,.2); }'); const answer = await editDone(project);
@@ -55,6 +62,13 @@ test('a fix never changes a word people read', async t => {
   const project = await site(t); edit(project, about, 'import Enquire', "const product = { name: 'Letterbox', color: 'Red', width: 220 };\nconst swatch = { color: '#b5452c' };\nconst only = { color: '#b5452c' };\nimport Enquire");
   edit(project, about, '<p class="rise">', '<p style={{ order: product.width }}>{product.name}, colour: {product.color}</p><p style={swatch}>We call this {swatch.color}</p><p style={only}>Plain</p><p class="rise" title="#b5452c">'); await run(project, 'system', { action: 'fix' });
   const text = read(project, about); assert.match(text, /color: 'Red'/); assert.match(text, /const swatch = \{ color: '#b5452c' \}/, 'printed as well as painted, so it is reported and not rewritten'); assert.match(text, /const only = \{ color: 'var\(--color-brick\)' \}/); assert.match(text, /title="#b5452c"/);
+});
+
+test('whatever asks for it, a fix that would change readable words is put back', async t => {
+  const project = await site(t); edit(project, about, 'import Enquire', "const paint = '#b5452c';\nimport Enquire"); edit(project, about, '<p class="rise">', '<img src="/img/a.png" alt="Red #b5452c" /><p class="rise" style="color: #b5452c">Colour #b5452c. '); const before = read(project, about);
+  const where = (find, more = {}) => { const start = before.indexOf(find) + find.indexOf('#b5452c'); return { file: about, start, end: start + 7, text: 'var(--color-brick)', ...more }; };
+  for (const [name, bad] of [['words', where('Colour #b5452c')], ['a picture\'s description', where('alt="Red #b5452c')], ['a value nobody said was a style', where("paint = '#b5452c")]]) { assert.deepEqual(applyEdits(project, [bad, where('style="color: #b5452c')]), [about], name); assert.equal(read(project, about), before, name); }
+  assert.deepEqual(applyEdits(project, [where('style="color: #b5452c')]), []); assert.match(read(project, about), /style="color: var\(--color-brick\)">Colour #b5452c\./);
 });
 
 test('colours and sizes that reach the page through code are seen on the built page', async t => {

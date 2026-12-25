@@ -208,11 +208,14 @@ const hasLook = doc => doc.elements.some(element => !HIDDEN.has(element.name.toL
 
 const NOUN = { 'font-size': 'text size', 'line-height': 'line spacing', 'letter-spacing': 'letter spacing', 'font-weight': 'text weight', 'font-family': 'font', font: 'text style' };
 
+// How close is a slip and not a wish: nobody could see the difference side by side. White on a cream
+// site, or words a little bigger, may be exactly what was asked for, so those are left and asked about.
+const CLOSE = { size: Math.log(1.04), colour: 0.035 };
 function typeFix(system, property, value) {
   if (property === 'font-size') {
     const px = pixels(value), near = px && nearestSize(system, px);
     // Only a near miss is matched. Anything further off may be just what the owner asked for.
-    return near && near.ratio <= Math.log(1.08) ? { text: `var(${near.token.name})`, name: near.name, exact: near.ratio < 0.03 } : near ? { near: near.name } : null;
+    return near && near.ratio <= CLOSE.size ? { text: `var(${near.token.name})`, name: near.name, exact: near.ratio < 0.03 } : near ? { near: near.name } : null;
   }
   if (property === 'font') return null;
   if (property === 'font-family') {
@@ -222,12 +225,12 @@ function typeFix(system, property, value) {
   }
   const kind = { 'line-height': 'line', 'letter-spacing': 'tracking', 'font-weight': 'weight' }[property];
   const number = text => { const plain = text.replace(/!important/i, '').trim(); return plain === 'bold' ? 700 : /^-?\d*\.?\d+(?:em)?$/.test(plain) ? parseFloat(plain) : null; };
-  const wanted = number(value), room = { line: 0.12, tracking: 0.012, weight: 60 }[kind];
+  const wanted = number(value), room = { line: 0.06, tracking: 0.006, weight: 60 }[kind];
   const near = wanted === null ? null : system.of(kind).map(token => ({ token, gap: Math.abs(number(token.value) - wanted) })).filter(item => number(item.token.value) !== null && item.gap <= room).sort((a, b) => a.gap - b.gap)[0];
   if (near) return { text: `var(${near.token.name})`, exact: near.gap < 1e-6 };
   // Bold words stay bold: the heaviest weight the site has, or simply bolder than what is around them.
   if (property === 'font-weight' && wanted >= 600) { const heaviest = system.of('weight').filter(token => number(token.value) >= 600).sort((a, b) => number(b.value) - number(a.value))[0]; return { text: heaviest ? `var(${heaviest.name})` : 'bolder', exact: true }; }
-  return { text: 'inherit', exact: true };
+  return null;
 }
 /** Rewrites each literal colour to the nearest system one; null when any of them has no near match. */
 function colourFix(system, property, value) {
@@ -238,7 +241,7 @@ function colourFix(system, property, value) {
     const near = colour && nearestColour(system, colour, property);
     if (!near) return { fix: null, word: colour ? hueWord(colour) : 'colour', near: null };
     // Shades of grey and tints forgive less distance than a strong colour does.
-    if (near.distance > 0.08 || !near.kin) return { fix: null, word: hueWord(colour), near };
+    if (near.distance > (colour.alpha <= 0.5 ? 0.08 : CLOSE.colour) || !near.kin) return { fix: null, word: hueWord(colour), near };
     text += value.slice(from, literal.start) + (colour.alpha < 1 ? `color-mix(in srgb, var(${near.token.name}) ${Math.round(colour.alpha * 100)}%, transparent)` : `var(${near.token.name})`); from = literal.end;
     words.push({ word: hueWord(colour), name: near.name, exact: near.distance < (colour.alpha < 1 ? 0.06 : 0.02) });
   }
@@ -362,7 +365,7 @@ export function scanSource(project, { chosen }) {
         if (utility && !/^(?:text|font|leading|tracking|bg|border|fill|stroke|shadow|ring|from|via|to|w|h|size|p\w?|m\w?|gap.*)$/.test(utility) && !ABSOLUTE.test(plain) && !literalColours(plain).length) continue;
         const colour = literalColours(plain.replace(/_/g, ' '))[0], px = !colour && utility === 'text' ? pixels(plain) : null;
         const near = colour ? nearestColour(system, parseColour(colour.text) || { L: 0, a: 0, b: 0 }) : px ? nearestSize(system, px) : null;
-        const close = near && (colour ? near.kin && near.distance <= 0.08 : near.ratio <= Math.log(1.08));
+        const close = near && (colour ? near.kin && near.distance <= CLOSE.colour : near.ratio <= CLOSE.size);
         const sizeClass = !colour && near && [...system.classes].find(name => name.startsWith('text-size-') && new RegExp(`\\.${name}[^{]*\\{[^}]*var\\(\\s*${near.token.name}\\s*\\)`).test(system.text));
         const swap = !close || !item.plain ? null : tailwind && item.name.endsWith(']') ? item.name.replace(/\[.*\]/, colour ? `[${utility === 'text' ? 'color:' : ''}var(${near.token.name})]` : `[length:var(${near.token.name})]`) : sizeClass && !item.name.includes(':') && !/^h[1-6]$/.test(item.element?.name || '') ? sizeClass : null;
         find('arbitrary-class', file, line, { selector: item.name, property: utility || '', value: item.name, say: swap ? (colour ? `That ${hueWord(parseColour(colour.text))} isn't one of your colours. The closest is ${near.name}, so I used that.` : `That text size isn't one of yours. The closest is ${near.name}, so I used that.`) : colour ? `That ${hueWord(parseColour(colour.text) || { L: 0, a: 0, b: 0 })} isn't one of your colours. Keep it, or use the closest you have?` : 'One piece of the page has a measurement of its own. Keep it that way, or match it to the rest?', ask: !swap, todo: `${item.name} is a value of its own${tailwind ? '' : ' (and this site has no Tailwind, so it does nothing)'}. Use a system class or a var(--token) in the part's own <style>.`, edits: swap ? [{ file, start: item.start, end: item.end, text: swap }] : undefined });

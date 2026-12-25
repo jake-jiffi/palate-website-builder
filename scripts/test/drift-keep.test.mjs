@@ -29,7 +29,7 @@ test('a site still being designed is left alone', async t => {
 
 test('a stray colour is matched, said once in plain words, and not mentioned again', async t => {
   const project = await finished(room(t)); fakeBuild(project);
-  edit(project, 'src/components/JobCard.astro', 'color: var(--color-brick)', 'color: #c62f1c');
+  edit(project, 'src/components/JobCard.astro', 'color: var(--color-brick)', 'color: #c04a2e');
   const first = await run(project, 'keep', { event: 'edit' });
   assert.equal(read(project, 'src/components/JobCard.astro').includes('color: var(--color-brick);'), true);
   assert.deepEqual(first.say, ["That red isn't one of your colours. The closest is Brick, so I used that. Want a new red added everywhere?"]);
@@ -50,10 +50,10 @@ test('what cannot be settled is reported once, then stops blocking', async t => 
 
 test('a near miss in size, spacing or weight is matched, and a heading keeps its size until somebody says', async t => {
   const project = await finished(room(t));
-  edit(project, 'src/components/JobCard.astro', '</style>', '  .job-card p { font-size: 18px; line-height: 1.55; font-weight: bold; letter-spacing: 1px; }\n  .job-card h3 { font-size: 30px; color: rgba(29, 42, 38, .5); }\n</style>');
+  edit(project, 'src/components/JobCard.astro', '</style>', '  .job-card p { font-size: 17.5px; line-height: 1.55; font-weight: bold; letter-spacing: 1px; }\n  .job-card h3 { font-size: 30px; color: rgba(29, 42, 38, .5); }\n</style>');
   const result = await run(project, 'system', { action: 'fix' });
-  assert.match(read(project, 'src/components/JobCard.astro'), /\.job-card p \{ font-size: var\(--text-size-regular\); line-height: var\(--line-copy\); font-weight: var\(--weight-strong\); letter-spacing: inherit; \}\n  \.job-card h3 \{ font-size: 30px; color: color-mix\(in srgb, var\(--text-color-primary\) 50%, transparent\); \}/);
-  assert.deepEqual(result.failures.map(item => [item.rule, item.ask]), [['heading-size-outside-system', true]]);
+  assert.match(read(project, 'src/components/JobCard.astro'), /\.job-card p \{ font-size: var\(--text-size-regular\); line-height: var\(--line-copy\); font-weight: var\(--weight-strong\); letter-spacing: 1px; \}\n  \.job-card h3 \{ font-size: 30px; color: color-mix\(in srgb, var\(--text-color-primary\) 50%, transparent\); \}/);
+  assert.deepEqual(result.failures.map(item => [item.rule, item.ask]), [['type-literal', true], ['heading-size-outside-system', true]]);
 });
 
 test('styles written from script are fixed in place', async t => {
@@ -174,7 +174,7 @@ test('a new colour is added by name, checked for legibility, and a near twin is 
 test('names and sizes are the ones a person would pick', async t => {
   assert.deepEqual(['--c-tomato', '--color-brick-dark', '--ink', '--cl-navy', '--color-c'].map(spoken), ['Tomato', 'Brick dark', 'Ink', 'Navy', 'C']);
   const project = await finished(room(t)); edit(project, 'src/styles/system.css', '--text-size-large', '--heading-h6: 1.15rem;\n  --text-size-large');
-  edit(project, 'src/pages/about/index.astro', '<p class="rise">', '<p class="rise" style="font-size: 17.9px">'); await run(project, 'system', { action: 'fix' });
+  edit(project, 'src/pages/about/index.astro', '<p class="rise">', '<p class="rise" style="font-size: 17.5px">'); await run(project, 'system', { action: 'fix' });
   assert.match(read(project, 'src/pages/about/index.astro'), /font-size: var\(--text-size-regular\)/);
 });
 
