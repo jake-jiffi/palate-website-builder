@@ -112,8 +112,8 @@ test('a page is called what the menu calls it, once', async t => {
 test('a one-off size that was not changed does not claim it was', async t => {
   const project = await site(t); edit(project, about, '<h1>', "<h1 class:list={['text-[17px]', 'lead']}>"); const answer = await run(project, 'system', { action: 'fix' }); assert.match(read(project, about), /text-\[17px\]/); assert.doesNotMatch(answer.say.join(' '), /I used that/);
 });
-test('a fact is changed in what people read, and a common word is not hunted through the code', async t => {
-  const project = await site(t); edit(project, about, 'Nell cuts', 'Re-webbing from $45. Nell cuts'); const done = await run(project, 'fact', { input: give(project, { from: '$45', to: '$50' }) }); assert.match(read(project, about), /from \$50\./); assert.equal(done.ok, true);
+test('a fact is changed in what people read once they say so, and a common word is not hunted through the code', async t => {
+  const project = await site(t); edit(project, about, 'Nell cuts', 'Re-webbing from $45. Nell cuts'); const done = await run(project, 'fact', { input: give(project, { from: '$45', to: '$50' }) }); assert.equal(done.ask[0].becomes, 'Re-webbing from $50.'); assert.match(read(project, about), /from \$45\./); assert.equal((await run(project, 'fact', { input: give(project, { lines: 'all', said: 'yes' }) })).ok, true); assert.match(read(project, about), /from \$50\./);
   await assert.rejects(run(project, 'fact', { input: give(project, { from: 'bench', to: 'table' }) }), /words around it/);
   assert.doesNotMatch(done.say.join(' '), /Nothing on the site says/);
 });

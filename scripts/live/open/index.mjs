@@ -3,12 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fail, readState } from '../project.mjs';
+import { fail } from '../project.mjs';
 import { arrived, readOpen, reaching, saveOpen, sendTest, setInbox } from './enquiry.mjs';
 import { markDone, openReport, writeGuide } from './guide.mjs';
 import { remember } from './undo.mjs';
-import { swapFacts } from './wording.mjs';
-import { isFinished } from '../drift/check.mjs';
+import { openQuestion } from './lines.mjs';
 
 export const ACTIONS = ['inbox', 'test', 'arrived', 'done', 'guide'];
 export async function open(action, project, input) {
@@ -28,11 +27,12 @@ export async function remembered(project, changes, work, what = 'a fact changed'
   keepCopy(project, `before ${what}`); const done = await work(project); keepCopy(project, `after ${what}`); await refresh(project); return done;
 }
 /** What `status` says about enquiries, until the owner has seen one arrive. */
-export async function reach(project) { try { const { answer, say } = await reaching(project); return { enquiries: say || answer }; } catch { return {}; } }
-/** `keep`, with the parts that belong to the owner: a copy to go back to, facts read from the record, the guide, and whether enquiries reach them. */
+export async function reach(project) { try { const { answer, say } = await reaching(project); return { enquiries: say || answer, ...(await openQuestion(project).then(asks => asks && { unanswered: asks })) }; } catch { return {}; } }
+/** `keep`, with the parts that belong to the owner: a copy to go back to, questions still open, the guide, and whether enquiries reach them. */
 export async function kept(project, event, work) {
-  // Only a finished site: while it's being built, nobody's source changes under them.
-  const nowReads = event === 'edit' && isFinished(project, readState(project)) ? await swapFacts(project) : [], ran = await work(project), answer = nowReads.length ? { ...ran, nowReads, do: ran.do && `${ran.do}\n\nFacts typed by hand now read the record, word for word the same: ${nowReads.map(item => `${item.text} in ${item.file}`).join(', ')}.` } : ran; if (!answer.active) return answer;
+  const ran = await work(project), asks = event === 'edit' ? '' : await openQuestion(project), publish = event === 'publish' && ran.ok && asks; if (!ran.active) return ran;
+  // It goes live all the same. The owner hears what it still says, every time.
+  const answer = asks && (event === 'start' || publish) ? { ...ran, say: [...ran.say.filter(line => line !== asks), asks], ...(publish && { live: [ran.live?.includes(asks) ? '' : asks, ran.live].filter(Boolean).join(' ') }) } : ran;
   keepCopy(project, event); if (event !== 'start') { await refresh(project); return answer; }
   if (answer.finished === false) return answer;
   const { enquiries } = await reach(project); return !enquiries || ['yes', 'no form'].includes(enquiries) ? answer : { ...answer, say: [...answer.say.slice(0, 2), enquiries, ...answer.say.slice(2)], do: `${answer.do} \`${`node "${path.join(path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url)))), 'palate.mjs')}"`} open --project "${project}"\` has the steps for getting enquiries to the owner's inbox.` };

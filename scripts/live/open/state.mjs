@@ -5,6 +5,7 @@ import path from 'node:path';
 import { readState } from '../project.mjs';
 import { readBuilt, menuWords, isPlain } from '../drift/built.mjs';
 import { oldSiteGaps, readList, replaces } from './old-site.mjs';
+import { openQuestion } from './lines.mjs';
 import { isShared, readOpen, reaching, settings } from './enquiry.mjs';
 import { readRecord } from './record.mjs';
 import { sentence, special, today } from './hours.mjs';
@@ -66,7 +67,7 @@ export async function standing(project) {
   const works = [online && !isOpen && `Your site is online at ${host(address)}.`, pages.length && `${pages.length} ${pages.length === 1 ? 'page' : 'pages'}${each ? `, ${pages.length === 1 ? 'with' : 'each with'} ${each}` : ''}.`,
     once.length && `Your ${once.length < 2 ? once[0] : `${once.slice(0, -1).join(', ')} and ${once.at(-1)}`} ${once.length < 2 && once[0] !== 'hours' && once[0] !== 'prices' ? 'is' : 'are'} kept in one place, so you only have to say a change once.`, kept && `${kept} ${kept === 1 ? 'address' : 'addresses'} from your old site ${kept === 1 ? 'leads' : 'lead'} to the right page here.${dropped ? ` ${dropped} ${dropped === 1 ? 'was' : 'were'} let go.` : ''}${numbered ? ` ${numbered} more ${numbered === 1 ? 'isn\'t' : 'aren\'t'} kept, because ${numbered === 1 ? 'it ends' : 'they end'} in a number, like ?page_id=12.` : ''}${gaps.nowhere.length ? ` ${gaps.nowhere.length} still ${gaps.nowhere.length === 1 ? 'needs' : 'need'} a page.` : ''}`].filter(Boolean);
   const checked = (state.verification || []).filter(item => item.result === 'passed').at(-1), proven = [enquiries.answer === 'yes' && `An enquiry reached ${enquiries.to || 'you'}. You saw it arrive on ${day(enquiries.seenAt)}.`, checked && `Every page was checked on ${day(checked.at)}: its links, facts, titles and how it works on a phone.`, told.google && `You told Google on ${day(told.google.at)}.`, told.phone && `You looked at it on your phone on ${day(told.phone.at)}.`].filter(Boolean);
-  const asked = [...(state.profile?.unresolved || []).map(item => (typeof item === 'string' ? item : item?.question || item?.label || '')).filter(item => item && item.length < 160 && !/[`{}<>]|--|\.\w+\//.test(item))].filter(Boolean);
+  const typed = await openQuestion(project), asked = [typed, ...(state.profile?.unresolved || []).map(item => (typeof item === 'string' ? item : item?.question || item?.label || '')).filter(item => item && item.length < 160 && !/[`{}<>]|--|\.\w+\//.test(item))].filter(Boolean);
   // Everything only the owner knows, for one message once the design is done.
   const said = /[^\s"'<>,;:()]+@[^\s"'<>,;:()]+\.[a-z]{2,}/i.exec(JSON.stringify(state.profile?.integrations || []))?.[0];
   const questions = [gaps.unread && 'What was the address of your old site? Its old links can be kept working.', !site.url && 'What web address will the site use?', form && enquiries.own && !enquiries.to && (said ? `Should enquiries go to ${said}?` : 'Which inbox should enquiries go to?'), gaps.nowhere.length && `${gaps.nowhere.length} old ${gaps.nowhere.length === 1 ? 'page has' : 'pages have'} no match here: ${gaps.nowhere.slice(0, 6).join(', ')}. Where should ${gaps.nowhere.length === 1 ? 'it' : 'each'} lead, or can ${gaps.nowhere.length === 1 ? 'it' : 'they'} go?`].filter(Boolean);

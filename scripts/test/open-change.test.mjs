@@ -27,18 +27,18 @@ let turn = 0; const fresh = async () => { const { root, project } = await siteBe
 const fact = async (project, input) => { const file = path.join(path.dirname(project), `in-${turn++}.json`); fs.writeFileSync(file, JSON.stringify(input)); process.env.SITE_URL = 'https://wattlestreet.example'; try { return await execute({ command: 'fact', project, input: file }); } finally { delete process.env.SITE_URL; } };
 const html = (project, page = 'contact/index.html') => read(project, `dist/${page}`);
 
-test('closing an hour earlier changes every page, the form, the search labels and the summary, in one go', async () => {
+test('closing an hour earlier changes what reads the record at once, and what was typed once the owner says so', async () => {
   const project = await fresh(), done = await fact(project, { from: '5pm', to: '4pm' });
   assert.equal(done.ok, true); assert.match(done.say[0], /now Monday to Friday 8am to 4pm, Saturday 8am to 12pm/); assert.match(read(project, 'src/site.ts'), /hours: \['Mo-Fr 08:00-16:00', 'Sa 08:00-12:00'\] as string\[\]/);
-  const page = html(project); assert.match(page, /Monday to Friday, 8am to 4pm, and Saturday 8am to 12pm\. Drop off by 5:00 pm\. We close at 4:00 pm on weekdays\./); assert.match(page, /<option[^>]*>Before 5pm/); assert.match(page, /content="Open Monday to Friday, 8am to 4pm\."/);
-  assert.match(html(project, 'index.html'), /Mo-Fr 08:00-16:00/); assert.match(html(project, 'index.html'), /rebuild chairs in Newtown, open until 5pm on weekdays/); assert.match(read(project, 'dist/llms.txt'), /08:00-16:00/); 
-  const shows = done.shows.join('\n');  assert.match(shows, /What Google is told \(opening hours\)/); assert.match(shows, /answer engines/); const asked = done.ask.map(item => item.words).join('\n'); for (const line of [/Drop off by 5:00 pm/, /Before 5pm/, /Saturday until 5pm/, /rebuild chairs in Newtown/]) assert.match(asked, line, 'a line that could be about anything is asked about'); assert.match(done.say.join(' '), /Should any of them change\?/);
+  assert.match(html(project), /Monday to Friday<\/dt>[^]*?8am to 4pm/); assert.match(html(project, 'index.html'), /Mo-Fr 08:00-16:00/); assert.match(read(project, 'dist/llms.txt'), /08:00-16:00/); assert.match(html(project), /<option[^>]*>Before 5pm/); assert.match(html(project), /We're here Monday to Friday, 8am to 5pm/);
+  const shows = done.shows.join('\n'); assert.match(shows, /What Google is told \(opening hours\)/); assert.match(shows, /answer engines/); assert.doesNotMatch(shows, /Before/);
+  const asked = done.ask.map(line => line.says).join('\n'); for (const line of [/We're here Monday to Friday/, /Drop off by 5:00 pm/, /Before 5pm/, /Saturday until 5pm by arrangement/, /rebuild chairs in Newtown/, /^Open Monday to Friday, 8am to 5pm\.$/m]) assert.match(asked, line);
+  const stays = done.ask.find(line => /arrangement/.test(line.says)).id, answer = await fact(project, { lines: 'all', leave: [stays], said: 'All but the Saturday one' }), page = html(project); assert.equal(answer.ok, true, JSON.stringify(answer));
+  assert.match(page, /Monday to Friday, 8am to 4pm, and Saturday 8am to 12pm\. Drop off by 4:00 pm\./); assert.match(page, /<option[^>]*>Before 4pm/); assert.match(page, /content="Open Monday to Friday, 8am to 4pm\."/); assert.match(html(project, 'index.html'), /open until 4pm on weekdays/); assert.doesNotMatch(page.replace(/Saturday until 5pm by arrangement/, ''), /5(?::00)? ?pm/); assert.match(answer.shows.join('\n'), /"Before 5pm" is now "Before 4pm"/);
 });
-test('closing early on Fridays says so wherever Monday to Friday was one line', async () => {
-  const project = await fresh(), done = await fact(project, { hours: ['Mo-Th 08:00-17:00', 'Fr 08:00-15:00', 'Sa 08:00-12:00'] });
-  assert.match(html(project), /Monday to Friday, 8am to 5pm \(3pm Friday\), and Saturday 8am to 12pm/); assert.match(html(project), /Monday to Thursday<\/dt>[^]*?8am to 5pm[^]*?Friday<\/dt>[^]*?8am to 3pm/);
-  // Shapes the record can't word are handed back, and so is the sentence in the record itself.
-  assert.ok(done.ask.some(item => /5:00 pm/.test(item.words))); assert.ok(done.ask.some(item => item.file === 'src/site.ts' && /until 5pm on weekdays/.test(item.words)));
+test('closing early on Fridays asks for new words where one time won\'t do', async () => {
+  const project = await fresh(), done = await fact(project, { hours: ['Mo-Th 08:00-17:00', 'Fr 08:00-15:00', 'Sa 08:00-12:00'] }); assert.match(html(project), /Monday to Thursday<\/dt>[^]*?8am to 5pm[^]*?Friday<\/dt>[^]*?8am to 3pm/);
+  assert.ok(done.ask.length >= 4); assert.ok(done.ask.every(line => line.becomes === null)); assert.match(done.say.join(' '), /needs new words, because one time won't do any more/);
 });
 test('one early finish is one day, and clears itself away', async () => {
   const project = await fresh(), year = new Date().getFullYear() + 1, done = await fact(project, { day: `${year}-03-05 08:00-13:00 early finish` });
@@ -46,9 +46,9 @@ test('one early finish is one day, and clears itself away', async () => {
   const back = await fact(project, { day: `${year}-03-05 usual` }); assert.match(back.say.join(' '), /back to your usual hours/); assert.doesNotMatch(html(project), /5 March/);
   await assert.rejects(fact(project, { day: '2020-01-01 closed' }), /has already been/);
 });
-test('a price changes for its own thing, and the same amount elsewhere is only shown', async () => {
-  const project = await fresh(), done = await fact(project, { price: 're-webbing', to: '$60' });
-  assert.match(html(project), /Our re-webbing is from \$60\. New arms from \$45\./); assert.ok(done.ask.some(item => /New arms from \$45/.test(item.words))); assert.match(read(project, 'src/site.ts'), /'Re-webbing from \$60', 'Zips from \$45'/); assert.ok(done.shows.some(line => /re-webbing is from \$45.*now.*\$60/.test(line)));
+test('a price changes in the record, and typed amounts wait for the owner', async () => {
+  const project = await fresh(), done = await fact(project, { price: 're-webbing', to: '$60' }); assert.match(read(project, 'src/site.ts'), /'Re-webbing from \$60', 'Zips from \$45'/); assert.match(html(project), /Our re-webbing is from \$45/);
+  assert.deepEqual(done.ask.map(line => line.becomes), ['Our re-webbing is from $60.', 'New arms from $60.']); await fact(project, { lines: [done.ask[0].id], leave: [done.ask[1].id], said: 'Only the first' }); assert.match(html(project), /Our re-webbing is from \$60\. New arms from \$45\./);
   await assert.rejects(fact(project, { price: 'from', to: '$60' }), /More than one price/); await assert.rejects(fact(project, { price: 'Zips', to: 'sixty' }), /Give the new price/);
 });
 test('hours nobody can read change nothing', async () => {

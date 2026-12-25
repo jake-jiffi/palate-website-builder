@@ -217,14 +217,15 @@ test('the guide finds parts made of other parts and parts on patterned pages, an
   write(project, 'dist/news/open-day/index.html', HTML('Open day', '<h1>x</h1>')); await run(project, 'system', { action: 'fix' }); assert.match(read(project, 'src/style-guide/index.astro'), /part="Story" on="\/news\/open-day\/" find="article\.story"/);
 });
 
-test('one fact changes everywhere it is written, in the form each place needs', async t => {
+test('one fact changes everywhere it is written once the owner says so, in the form each place needs', async t => {
   const project = await finished(room(t)); write(project, 'public/card.vcf', 'TEL:+61 2 5550 0120\n');
   edit(project, 'src/pages/about/index.astro', 'Nell cuts', 'Ring (02) 5550 0120 or 0255500120. Order 902555001204. Text us (02 5550 0120). Nell cuts');
   const look = await run(project, 'fact', { input: give(project, { from: '02 5550 0120' }) }); assert.equal(look.changed.length, 0); assert.equal(look.places.length, 7);
   const done = await run(project, 'fact', { input: give(project, { from: '02 5550 0120', to: '02 5550 0199' }) });
-  assert.match(read(project, 'src/site.ts'), /telephone: '02 5550 0199'/); assert.match(read(project, 'src/components/SiteFooter.astro'), /tel:\+61255500199/); assert.match(read(project, 'public/card.vcf'), /TEL:\+61 2 5550 0199/);
-  assert.match(read(project, 'src/pages/about/index.astro'), /Ring 02 5550 0199 or 0255500199\. Order 902555001204\. Text us \(02 5550 0199\)\./); assert.equal(done.routes.length, 6);
-  await assert.rejects(run(project, 'fact', { input: give(project, { from: '02 5550 0199', to: 'ask in store' }) }), /No change was made/); const bare = await run(project, 'fact', { input: give(project, { from: '9am', to: '8am' }) }); assert.equal(bare.ok, false); assert.match(bare.say.join(' '), /9am isn't one of your opening or closing times.*Nothing was changed/);
+  assert.match(read(project, 'src/site.ts'), /telephone: '02 5550 0199'/); assert.match(read(project, 'public/card.vcf'), /0120/, 'typed, so it waits for the owner'); assert.ok(done.ask.length >= 5); await run(project, 'fact', { input: give(project, { lines: 'all', said: 'yes, all of them' }) });
+  assert.match(read(project, 'src/components/SiteFooter.astro'), /tel:\+61255500199/); assert.match(read(project, 'public/card.vcf'), /TEL:\+61 2 5550 0199/);
+  assert.match(read(project, 'src/pages/about/index.astro'), /Ring \{facts\.phone\.text\} or 0255500199\. Order 902555001204\. Text us \(\{facts\.phone\.text\}\)\./);
+  await assert.rejects(run(project, 'fact', { input: give(project, { from: '02 5550 0199', to: 'ask in store' }) }), /No change was made/); const bare = await run(project, 'fact', { input: give(project, { from: '9am', to: '8am' }) }); assert.equal(bare.ok, false); assert.match(bare.say.join(' '), /"9am" isn't written anywhere/);
 });
 
 test('the reader keeps its place through awkward markup and script', () => {

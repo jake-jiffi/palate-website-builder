@@ -41,10 +41,10 @@ test('a damaged copy changes nothing, and old copies are cleared away', async t 
   const list = JSON.parse(read(project, '.palate/undo/list.json')), hash = list[0].files[about]; write(project, `.palate/undo/files/${hash}`, 'broken'); assert.throws(() => undo(project), /damaged/); assert.equal(read(project, about), before);
   for (let n = 0; n < 45; n++) { write(project, 'public/note.txt', `n${n}`); remember(project); } assert.equal(JSON.parse(read(project, '.palate/undo/list.json')).length, 40); assert.equal(fs.existsSync(path.join(project, '.palate/undo/files', hash)), false);
 });
-test('each finished edit is kept, a typed fact reads the record, and the owner\'s guide follows', async t => {
+test('each finished edit is kept, a typed fact stays as typed, and the owner\'s guide follows', async t => {
   const project = await finished(room(t)); write(project, 'dist/index.html', '<!doctype html><html lang="en"><head><title>Wattle</title></head><body><main><h1>x</h1></main></body></html>'); const keep = () => execute({ command: 'keep', event: 'edit', project });
-  await keep(); edit(project, about, 'Nell cuts', 'Ring 02 5550 0120. Nell cuts'); await keep(); assert.match(read(project, about), /Ring \{facts\.phone\.text\}/); assert.match(read(project, 'GUIDE.md'), /Wattle Street Upholstery/); assert.equal(read(project, '.palate/undo/.gitignore'), '*\n');
-  edit(project, about, 'Nell cuts', 'Nobody cuts'); await keep(); const back = await execute({ command: 'undo', project }); assert.equal(back.ok, true); assert.match(read(project, about), /\. Nell cuts/); assert.match(read(project, about), /facts\.phone\.text/, 'only the last edit went');
+  await keep(); edit(project, about, 'Nell cuts', 'Ring 02 5550 0120. Nell cuts'); await keep(); assert.match(read(project, about), /Ring 02 5550 0120\. Nell/); assert.match(read(project, 'GUIDE.md'), /Wattle Street Upholstery/); assert.equal(read(project, '.palate/undo/.gitignore'), '*\n');
+  edit(project, about, 'Nell cuts', 'Nobody cuts'); await keep(); const back = await execute({ command: 'undo', project }); assert.equal(back.ok, true); assert.match(read(project, about), /\. Nell cuts/); assert.match(read(project, about), /Ring 02 5550 0120/, 'only the last edit went');
 });
 test('undoing a page never takes the inbox or the old addresses back with it', async t => {
   const project = await finished(room(t)); write(project, 'dist/index.html', '<!doctype html><html lang="en"><head><title>Wattle</title></head><body><main><h1>x</h1></main></body></html>'); const run = (command, action, input, more = {}) => { const file = path.join(path.dirname(project), 'in.json'); fs.writeFileSync(file, JSON.stringify(input || {})); return execute({ command, action, project, input: file, ...more }); };
@@ -52,9 +52,4 @@ test('undoing a page never takes the inbox or the old addresses back with it', a
   await run('old-site', undefined, { pages: ['/our-story/'] }); await run('old-site', undefined, { send: { '/our-story/': '/about/' } }); edit(project, about, 'Nell cuts', 'Nobody cuts'); await run('keep', undefined, {}, { event: 'edit' });
   await run('undo'); assert.match(read(project, about), /Nell cuts/); assert.match(read(project, 'enquiries.json'), /nell@wattlestreet/); assert.match(read(project, 'src/redirects.json'), /our-story/);
   await run('undo', undefined, { to: JSON.parse(read(project, '.palate/undo/list.json'))[0].id }); assert.match(read(project, 'enquiries.json'), /nell@wattlestreet/, 'however far back it goes');
-});
-test('the hook rewrites a page\'s source only on a finished site, and says so', async t => {
-  const project = await finished(room(t)), file = path.join(project, 'palate.project.json'), state = JSON.parse(fs.readFileSync(file, 'utf8')); fs.writeFileSync(file, JSON.stringify({ ...state, stage: 'building' })); write(project, 'dist/index.html', '<!doctype html><title>x</title>');
-  edit(project, about, 'Nell cuts', 'Ring 02 5550 0120. Nell cuts'); await execute({ command: 'keep', event: 'edit', project }); assert.match(read(project, about), /Ring 02 5550 0120/, 'still being built, so nobody rewrites it unasked');
-  fs.writeFileSync(file, JSON.stringify(state)); edit(project, about, 'Ring', 'Call'); const answer = await execute({ command: 'keep', event: 'edit', project }); assert.ok(answer.nowReads.some(item => item.text === '02 5550 0120'));
 });
