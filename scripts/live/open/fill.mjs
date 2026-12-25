@@ -19,3 +19,18 @@ export async function fillAndSend(index, said) {
   if (!form.checkValidity()) return { problem: 'it wouldn\'t take the answers the test gave. Try it by hand.' };
   if (button) button.click(); else form.requestSubmit(); return {};
 }
+/** Runs in the live page before its form is sent: keeps every answer that comes back from `address`, whoever asked for it. */
+export function listen(address) {
+  const kept = window.__palateHeard = [], here = url => { try { return new URL(url, location.href).pathname.replace(/\/$/, '') === address; } catch { return false; } }, real = window.fetch;
+  window.fetch = async (...given) => { const reply = await real(...given); try { if (here(reply.url || String(given[0]?.url || given[0]))) kept.push({ status: reply.status, text: await reply.clone().text() }); } catch { /* the page still gets its answer */ } return reply; };
+  const open = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (method, url, ...rest) { if (here(url)) this.addEventListener('loadend', () => { if (this.status) kept.push({ status: this.status, text: /^(?:text)?$/.test(this.responseType) ? this.responseText : JSON.stringify(this.response) }); }); return open.call(this, method, url, ...rest); };
+}
+/** Afterwards: what the nth form says about itself, and what the receiver at `address` answered. A form sent without a script leaves the answer as the page. */
+export function outcome(index, address) {
+  const one = document.querySelectorAll('form')[index], said = one?.dataset.result ? { sent: one.dataset.result === 'sent', text: one.querySelector('[data-enquiry-said]')?.textContent || '' } : null;
+  if (window.__palateHeard) return { said, heard: window.__palateHeard.at(-1) || null };
+  if (location.pathname.replace(/\/$/, '') !== address || document.readyState !== 'complete') return { said: null, heard: null };
+  // One more press, as a person would give it, and only once.
+  const { responseStatus: status } = performance.getEntriesByType('navigation')[0] || {}, text = document.querySelector('h1')?.textContent || document.body.innerText, form = document.querySelector('form'); if (status === 428 && form) { form.submit(); return { said: null, heard: null }; }
+  return { said: null, heard: status ? { status, text } : null };
+}

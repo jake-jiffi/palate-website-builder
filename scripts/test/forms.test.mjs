@@ -108,6 +108,6 @@ test('only a message somebody saw arrive is a yes, and only for the forms it wen
   };
   assert.deepEqual(await answer(undefined), ['not proven', []]); assert.deepEqual(await answer({ seen: null }), ['not proven', []]); assert.deepEqual(await answer({ seen: true }), ['yes', []]);
   const [added, [asks]] = await answer({ seen: true }, { '/ask/': plain('/api/enquiry'), '/quote/': form('id="q" action="/api/quote" method="post"') }); assert.equal(added, 'not proven', 'a form added since'); assert.match(asks, /Nobody has seen an enquiry arrive from the form on \/quote\/ yet/);
-  const [said, [line]] = await answer({ seen: false }); assert.equal(said, 'no'); assert.match(line, /^Enquiries aren't reaching anyone yet\. A test was sent and it didn't arrive/);
+  const [said, [line]] = await answer({ seen: false, accepted: true }); assert.equal(said, 'no'); assert.match(line, /^Enquiries aren't reaching anyone yet\. A test was sent and it didn't arrive/);
   assert.equal((await answer({ seen: true }, undefined, {}))[0], 'no', 'the part that answered has gone since'); assert.deepEqual((await answer({ seen: 'maybe' }))[0], 'not proven'); assert.deepEqual((await answer(null))[0], 'not proven', 'a record nobody can read proves nothing');
 });

@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { atomicJson, confined, fail } from '../project.mjs';
 import { readPage, readSite, isLocal } from '../audit/site.mjs';
 import { boxesOf, enquiries, formsOf, liveAt, stamp, testsIn, toTheOwner, NOBODY, RECORD } from '../audit/enquiries.mjs';
-import { fillAndSend } from './fill.mjs';
+import { fillAndSend, listen, outcome } from './fill.mjs';
 import { openBrowser } from '../motion/browser.mjs';
 
 const SETTINGS = 'enquiries.json', ADDRESS = '/api/enquiry', TRIES = 5;
@@ -28,7 +28,7 @@ export async function reaching(project) {
   const found = enquiries(site); if (found.answer === 'yes') return { answer: 'yes', say: '', to: found.test.to || to, seenAt: found.test.at, forms: sent.length, own };
   // A form an older site sends somewhere else may have worked for years. All that's known is that nobody has checked.
   const say = found.why === 'nowhere' && own ? NOBODY : found.why === 'nowhere' && /nothing in this project answers/.test(found.say) ? found.say : found.say || (own ? NOBODY : UNCHECKED);
-  return { answer: found.answer, why: found.why, say, to, forms: sent.length, own, next: found.next, waiting: found.why === 'waiting' && found.test.sent, failed: found.why === 'lost' };
+  return { answer: found.answer, why: found.why, say, to, forms: sent.length, own, next: found.next, waiting: found.why === 'waiting' && (found.test.accepted ? 'sent' : 'tried'), accepted: Boolean(found.test?.accepted), failed: found.why === 'lost' };
 }
 
 /** Which inbox, and the address enquiries come from. The sender already set stays unless a new one is given. */
@@ -45,6 +45,8 @@ export const isShared = sender => /@(?:[\w-]+\.)*resend\.dev$/i.test(sender || '
 
 const words = text => String(text).toUpperCase().replace(/[^A-Z]+/g, ' ').trim(), slow = (text, salt) => crypto.scryptSync(words(text), salt, 32, { N: 2 ** 16, r: 8, maxmem: 2 ** 27 }).toString('hex');
 const on = page => (page === '/' ? 'the home page' : page), origin = url => { try { return new URL(url).origin; } catch { return ''; } }, wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+/** Our receiver says yes in these words, and only once the email service has the message. Any other answer is a no. */
+const accepted = ({ status, text }) => { if (status !== 200) return false; try { return JSON.parse(text).ok === true; } catch { return /your message has been sent/i.test(text); } }, answerIn = ({ text }) => { try { return String(JSON.parse(text).say || ''); } catch { return text.replace(/<title>[^]*?<\/title>|<style>[^]*?<\/style>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160); } };
 /** One message through one live form, after the owner's yes. The next one nobody has seen arrive, unless `form` says which. */
 export async function sendTest(project, input, { browse = openBrowser, patience = 60 } = {}) {
   if (typeof input.agreed !== 'string' || !input.agreed.trim()) fail('Ask the owner first: "Can I send one test message through your form, so we know it reaches you?" Then run this with {"agreed":"<what they said>"}.');
@@ -61,7 +63,7 @@ export async function sendTest(project, input, { browse = openBrowser, patience 
   // Their yes was for their own form. Another company's is a question of its own.
   const away = /^https?:/i.test(item.to) && ![at, live?.address, origin(site.facts?.url)].includes(origin(item.to)) ? new URL(item.to).hostname : '';
   if (away && input.form !== item.to) return { ok: false, say: [`The form on ${on(item.page.address)} sends to ${away}, another company. Can I send one test message through it?`], next: `Only after a yes to that: {"agreed":"<what they said>","form":"${item.to}"}.` };
-  const word = `${WORDS[crypto.randomInt(WORDS.length)]} ${WORDS[crypto.randomInt(WORDS.length)]}`, index = item.page.of('form').indexOf(item.form); let browser, problem = '', said = null;
+  const word = `${WORDS[crypto.randomInt(WORDS.length)]} ${WORDS[crypto.randomInt(WORDS.length)]}`, index = item.page.of('form').indexOf(item.form), ours = item.to === ADDRESS && Boolean(settings(project)); let browser, problem = '', said = null, heard = null;
   try {
     browser = await browse(); const tab = await browser.newPage({ width: 1280, height: 900 });
     try {
@@ -70,14 +72,17 @@ export async function sendTest(project, input, { browse = openBrowser, patience 
       const theirs = readPage(String(found.html), item.page.address).of('form')[index];
       if (bare(found.origin) !== bare(opened)) problem = `${new URL(at).host} sends people on to ${new URL(found.origin).host}, so nothing was sent`;
       else if (!theirs || boxesOf(theirs) !== boxesOf(item.form)) problem = 'the form on the live page isn\'t the one here, so nothing was sent. Publish the finished site, then try again';
-      else problem = (await tab.run(fillAndSend, index, { email: to || 'test@example.com', words: `This is a test of your website's form, sent by Claude. The words are ${word}.` }).catch(() => ({}))).problem || '';
-      for (let i = 0; i < patience && !said && !problem; i++) { await wait(250); said = await tab.run(nth => { const one = document.querySelectorAll('form')[nth]; return one?.dataset.result ? { sent: one.dataset.result === 'sent', text: one.querySelector('[data-enquiry-said]')?.textContent || '' } : null; }, index).catch(() => null); }
+      else { await tab.run(listen, ADDRESS); problem = (await tab.run(fillAndSend, index, { email: to || 'test@example.com', words: `This is a test of your website's form, sent by Claude. The words are ${word}.` }).catch(() => ({}))).problem || ''; }
+      for (let i = 0; i < patience && !heard && !(said && !said.sent) && !problem; i++) { await wait(250); const now = await tab.run(outcome, index, ADDRESS).catch(() => null); said = now?.said || said; heard = now?.heard || heard; }
     } finally { await tab.close(); }
   } finally { await browser?.close(); }
-  if (problem || (said && !said.sent)) return { ok: false, say: [...(state.answer === 'yes' ? [] : [state.say || NOBODY]), problem ? `I couldn't test the form on ${on(item.page.address)}: ${problem}.` : `The form on ${on(item.page.address)} said: "${said.text}"`], next: /isn't connected/.test(said?.text || '') ? 'The host doesn\'t have the key, or no inbox is set. Do the "inbox" step in `open`, publish again, then send another test.' : problem ? 'Put that right, then send another test.' : 'Look at why before trying again. In the Resend dashboard, Emails and Logs show what it refused. While enquiries come from its shared address, the inbox has to be the one the Resend account was made with.' };
+  // The page can say what it likes. What the receiver answered is what happened.
+  const no = heard && !accepted(heard) ? answerIn(heard) || `an answer of ${heard.status}` : said && !said.sent ? said.text || 'it wasn\'t sent' : '', place = on(item.page.address);
+  if (problem || no) return { ok: false, sent: false, say: [...(state.answer === 'yes' ? [] : [state.say || NOBODY]), problem ? `I couldn't test the form on ${place}: ${problem}.` : `The form on ${place} said: "${said?.text || no}"${said?.sent ? ` But no message left, because the answer behind it was "${no}"` : ''}`], next: /isn't connected/.test(no) ? 'The host doesn\'t have the key, or no inbox is set. Do the "inbox" step in `open`, publish again, then send another test.' : problem ? 'Put that right, then send another test.' : /one more press|very quick/i.test(no) ? 'This form has a sender of its own that doesn\'t say how long it took to fill in. Use the starter\'s `Enquiry`, or send that time as `_took` in milliseconds, publish, then send another test.' : 'Look at why before trying again. In the Resend dashboard, Emails and Logs show what it refused. While enquiries come from its shared address, the inbox has to be the one the Resend account was made with.' };
+  const sent = ours && Boolean(heard);
   const mine = stamp(site, item), salt = crypto.randomBytes(12).toString('hex'), before = testsIn(project).filter(one => !(one.form === mine.form && one.boxes === mine.boxes && one.sender === mine.sender && one.address === at));
-  saveOpen(project, { ...readOpen(project), enquiries: [...before, { ...mine, sent: new Date().toISOString(), to, address: at, host: release?.host || '', production: live?.address === at, seen: null, salt, word: slow(word, salt), tries: 0 }].slice(-12) });
-  return { ok: true, say: [`${said ? 'I\'ve sent a test through' : 'I filled in and sent'} the form on ${on(item.page.address)}${said ? '' : ', and the page didn\'t say whether it went'}. It should be ${to ? `at ${to}` : 'in your inbox'} within a minute or two. Look in junk as well. There are two words in it in capital letters: what are they?`], next: 'Wait for the owner. Record the words they give with `open arrived` and {"word":"..."}, or {"arrived":false} if it isn\'t there. You can\'t answer this for them.' };
+  saveOpen(project, { ...readOpen(project), enquiries: [...before, { ...mine, sent: new Date().toISOString(), to, address: at, host: release?.host || '', production: live?.address === at, seen: null, accepted: sent, salt, word: slow(word, salt), tries: 0 }].slice(-12) });
+  return { ok: true, sent, say: [sent ? `I've sent a test through the form on ${place}. It should be ${to ? `at ${to}` : 'in your inbox'} within a minute or two. Look in junk as well. There are two words in it in capital letters: what are they?` : `I filled in the form on ${place} and pressed send. I can't tell whether it was sent. Look in ${ours && to ? to : 'the inbox it goes to'}, and in junk. If a message came, there are two words in it in capital letters: what are they?`], next: 'Wait for the owner. Record the words they give with `open arrived` and {"word":"..."}, or {"arrived":false} if it isn\'t there. You can\'t answer this for them.' };
 }
 export async function arrived(project, input) {
   const open = readOpen(project), tests = testsIn(project), waiting = tests.filter(one => one.word && one.seen !== true), last = waiting.at(-1), save = (one, change) => saveOpen(project, { ...open, enquiries: tests.map(item => (item === one ? { ...item, ...change } : item)) });

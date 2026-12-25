@@ -73,6 +73,23 @@ test('a preview proves nothing about the live site, and neither does a form that
     edit(project, 'src/pages/index.astro', '<label>Email <input type="email" name="email" autocomplete="email" required /></label>', ''); build(project); const after = await run('open'); assert.equal(after.open, false); assert.match(after.say.join(' '), /no box for an email address or a phone number, so it turns every message away/); assert.match((await execute({ command: 'audit', project })).output, /no box for an email address or a phone number/);
   } finally { project = was; }
 });
+test('a test is only called sent when the email service took it, however the page sends it', { skip: !findBrowser() && 'no browser on this computer' }, async () => {
+  const kept = ['dist/index.html', 'enquiries.json', '.palate/open.json'].map(name => [name, read(project, name)]); write(project, 'enquiries.json', JSON.stringify({ to: INBOX, from: '' }));
+  const was = read(project, 'dist/index.html'), boxes = '<label>Email <input type="email" name="email" required></label><label>Message <textarea name="message" required></textarea></label><button>Send</button>', form = '<form id="own" action="/api/enquiry" method="post">' + boxes + '</form>', page = body => was.replace(/<form [^]*?<\/form>/, body).replace(/<script type="module"[^]*?<\/script>/g, '');
+  const own = extra => `${form}<script>document.querySelector('#own').addEventListener('submit', async event => { event.preventDefault(); const body = new FormData(event.target); ${extra}; const reply = await fetch('/api/enquiry', { method: 'POST', body }); event.target.replaceWith(reply.ok ? 'Thanks, your message was sent.' : 'Sorry.'); })</script>`;
+  const attempt = async (body, env = KEY) => { write(project, 'dist/index.html', page(body)); fs.rmSync(path.join(project, '.palate/open.json'), { force: true }); inbox.empty(); await publish(env); const answer = await run('open', 'test', { agreed: 'yes' }); return { answer, said: answer.say.join(' '), left: inbox.length, waiting: fs.existsSync(path.join(project, '.palate/open.json')) && /"word":\s*"[^"]/.test(read(project, '.palate/open.json')) }; };
+  try {
+    state({ stage: 'released', release: { url: `${LIVE}/`, host: 'vercel', production: true, at: new Date().toISOString() } });
+    // A sender of its own that never says how long it took: turned away, and no email leaves.
+    const turned = await attempt(own('')); assert.equal(turned.left, 0); assert.equal(turned.answer.ok, false, turned.said); assert.doesNotMatch(turned.said, /I've sent|filled in and sent|should be (?:at|in)/); assert.match(turned.said, /One more press/); assert.equal(turned.waiting, false, 'there is no word to wait for');
+    // The email service is down, and the page says nothing either way.
+    inbox.down = 500; const log = console.error; console.error = () => {}; write(project, 'dist/index.html', page(own("body.set('_took', '9000')"))); fs.rmSync(path.join(project, '.palate/open.json'), { force: true }); await publish(KEY); const down = await run('open', 'test', { agreed: 'yes' }); console.error = log; assert.equal(down.ok, false, down.say.join(' ')); assert.match(down.say.join(' '), /wasn't sent/); inbox.empty();
+    // The same sender, done properly.
+    const right = await attempt(own("body.set('_took', '9000')")); assert.equal(right.left, 1); assert.equal(right.answer.ok, true, right.said); assert.match(right.said, /I've sent a test/); assert.equal(right.waiting, true);
+    // No script at all: the page asks for one more press, and a person would give it.
+    const plain = await attempt(form); assert.equal(plain.left, 1, plain.said); assert.match(plain.said, /I've sent a test/); const refused = await attempt(form, {}); assert.equal(refused.left, 0); assert.equal(refused.answer.ok, false); assert.match(refused.said, /isn't connected to an inbox yet/);
+  } finally { for (const [name, text] of kept) write(project, name, text); inbox.empty(); }
+});
 test('a form that sends by script alone is never read as no form at all, and coming back says nobody has checked', async () => {
   const { reaching } = await import('../live/open/enquiry.mjs'), page = read(project, 'dist/index.html'); write(project, 'dist/index.html', page.replace(/<form action="[^"]*" method="post"/, '<form')); const found = await reaching(project); write(project, 'dist/index.html', page);
   assert.deepEqual([found.answer, found.say, found.own], ['not proven', 'Nobody has checked that enquiries reach you.', false]);

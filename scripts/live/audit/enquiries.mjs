@@ -3,8 +3,8 @@
 //
 // Only a message somebody saw arrive makes it 'yes', and only while the site is the one it was sent through.
 // Whatever sends a test records it in RECORD, as {"enquiries":[{ ...stamp(site, item), address, host,
-// production, seen }]}: `seen` is the owner's answer (true, false, or null while nobody has said), `address`
-// and `host` are the live site it went through, and `stamp` is the form, its boxes, the inbox and what answers
+// production, accepted, seen }]}: `seen` is the owner's answer (true, false, or null while nobody has said), `accepted`
+// is whether the email service took it, `address` and `host` are the live site it went through, and `stamp` is the form, its boxes, the inbox and what answers
 // it. Change any of those and the proof has ended. This only reads it, and everything that asks gets this answer.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -79,7 +79,7 @@ function judge(site, item, kinds) {
     const others = kinds.filter(one => one !== item).map(one => stamp(site, one)), gone = tests.some(one => one.seen === true && !others.some(other => other.form === one.form && other.boxes === one.boxes && other.sender === one.sender));
     return gone ? { why: 'form', say: `That form has changed since the last test, ${again}` } : { why: 'untried', say: '' };
   }
-  if (test.seen === false) return { why: 'lost', test, say: `${NOBODY} A test was sent and it didn't arrive. Want me to find out why?` };
+  if (test.seen === false) return { why: 'lost', test, say: `${NOBODY} ${test.accepted ? 'A test was sent and it didn\'t arrive.' : 'I tried the form and no message came.'} Want me to find out why?` };
   if (test.seen !== true) return { why: 'waiting', test, say: '' };
   const say = test.inbox !== now.inbox ? ['inbox', 'The inbox has changed since the last test'] : test.receiver !== now.receiver ? ['receiver', 'What receives your form has changed since the last test'] : !live ? ['offline'] : !test.production ? ['preview', 'The last test went through a preview and not your live site'] : test.address !== live.address ? ['address', `The last test was at ${hostName(test.address)}, and your site is at ${hostName(live.address)} now`] : hostKey(test.host) !== hostKey(live.host) ? ['host', `Your site has moved to ${({ vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare' })[hostKey(live.host)] || live.host || 'another host'} since the last test`] : null;
   return say ? { why: say[0], test, say: say[0] === 'offline' ? 'Your site isn\'t online yet. Once it is, it needs one more test.' : `${say[1]}, ${again}` } : { proven: true, test };
