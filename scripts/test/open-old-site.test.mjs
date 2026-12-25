@@ -19,28 +19,28 @@ const FILES = {
 const get = async url => { const { pathname } = new URL(url), body = FILES[pathname] ?? FILES[`${pathname}/`]; return Object.assign(new Response(body ?? 'no', { status: body === undefined ? 404 : 200, headers: { 'content-type': pathname.endsWith('.xml') ? 'application/xml' : 'text/html' } }), {}); };
 
 test('the old site is read from its own list and its links, without the parts nobody visits', async () => {
-  const { pages, listed } = await readOld('www.wattlestreet-old.example', get), found = pages.map(one => one.from).sort();
+  const { pages, listed } = await readOld('www.wattlestreet-old.example', { get }), found = pages.map(one => one.from).sort();
   assert.equal(listed, true); assert.deepEqual(found, ['/', '/2019/04/christmas-raffle', '/blog', '/hidden-page', '/our-story', '/price-list.pdf', '/privacy', '/services/chair-reupholstery', '/sofa-repairs']);
   assert.equal(pages.find(one => one.from === '/hidden-page').title, 'Our prices');
 });
 test('each old address goes to the nearest new page, and the rest are the owner\'s to decide', async t => {
   const project = await finished(room(t)); write(project, 'src/redirects.json', '{"/van/":"/about/"}');
   assert.equal(oldSiteGaps(project, readState(project)).unread, true, 'a rebuild with nothing listed is not finished');
-  const done = await oldSite(project, { url: OLD }, get), sent = JSON.parse(read(project, 'src/redirects.json'));
+  const done = await oldSite(project, { url: OLD }, { get }), sent = JSON.parse(read(project, 'src/redirects.json'));
   assert.deepEqual(sent, { '/hidden-page': '/prices/', '/our-story': '/about/', '/price-list.pdf': '/prices/', '/services/chair-reupholstery': '/chairs/', '/sofa-repairs': '/sofas/', '/van/': '/about/' });
   assert.equal(done.ok, false); assert.match(done.say.join(' '), /9 pages.*2 kept the same address.*5 now lead.*2 have no match/); assert.match(done.next, /different address/); assert.deepEqual(oldSiteGaps(project, readState(project)).nowhere.sort(), ['/2019/04/christmas-raffle', '/blog']);
-  await assert.rejects(oldSite(project, { send: { '/blog/': '/nope/' } }, get), /isn't a page on the new site/); await assert.rejects(oldSite(project, { drop: ['/unheard-of/'] }, get), /isn't one of the old/);
-  const settled = await oldSite(project, { send: { '/blog/': '/about/' }, drop: ['/2019/04/christmas-raffle/'] }, get); assert.equal(settled.ok, true); assert.equal(JSON.parse(read(project, 'src/redirects.json'))['/blog'], '/about/');
+  await assert.rejects(oldSite(project, { send: { '/blog/': '/nope/' } }, { get }), /isn't a page on the new site/); await assert.rejects(oldSite(project, { drop: ['/unheard-of/'] }, { get }), /isn't one of the old/);
+  const settled = await oldSite(project, { send: { '/blog/': '/about/' }, drop: ['/2019/04/christmas-raffle/'] }, { get }); assert.equal(settled.ok, true); assert.equal(JSON.parse(read(project, 'src/redirects.json'))['/blog'], '/about/');
   // The page comes back: its forward goes, and nothing set by hand is lost.
-  write(project, 'src/pages/our-story/index.astro', '<h1>Our story</h1>'); await oldSite(project, {}, get); const after = JSON.parse(read(project, 'src/redirects.json')); assert.equal('/our-story' in after, false); assert.equal(after['/van/'], '/about/'); assert.equal(after['/blog'], '/about/');
+  write(project, 'src/pages/our-story/index.astro', '<h1>Our story</h1>'); await oldSite(project, {}, { get }); const after = JSON.parse(read(project, 'src/redirects.json')); assert.equal('/our-story' in after, false); assert.equal(after['/van/'], '/about/'); assert.equal(after['/blog'], '/about/');
   assert.equal(oldSiteGaps(project, readState(project)).nowhere.length, 0);
 });
 test('an old site that can\'t be read says so, and takes a list instead', async t => {
   const project = await finished(room(t)), gone = async () => { throw new Error('refused'); };
-  const told = await oldSite(project, { url: OLD }, gone); assert.equal(told.ok, false); assert.match(told.say[0], /couldn't read the old site/); assert.equal(fs.existsSync(path.join(project, LIST)), false);
-  const given = await oldSite(project, { url: OLD, pages: ['/our-story/', `${OLD}/sofa-repairs.html`] }, gone); assert.equal(given.ok, true); assert.match(given.forwards.join(), /our-story -> \/about\//);
-  await assert.rejects(oldSite(project, { url: 'ftp://x.example' }, get), /isn't a public web address/); await assert.rejects(oldSite(project, { none: 'no' }, get), /Say why/);
-  await oldSite(project, { none: 'They only ever had a Facebook page' }, get); assert.equal(oldSiteGaps(project, readState(project)).unread, false);
+  const told = await oldSite(project, { url: OLD }, { get: gone }); assert.equal(told.ok, false); assert.match(told.say[0], /couldn't read the old site, because it didn't answer/); assert.equal(fs.existsSync(path.join(project, LIST)), false);
+  const given = await oldSite(project, { url: OLD, pages: ['/our-story/', `${OLD}/sofa-repairs.html`] }, { get: gone }); assert.equal(given.ok, true); assert.match(given.forwards.join(), /our-story -> \/about\//);
+  await assert.rejects(oldSite(project, { url: 'ftp://x.example' }, { get }), /isn't a public web address/); await assert.rejects(oldSite(project, { none: 'no' }, { get }), /Say why/);
+  await oldSite(project, { none: 'They only ever had a Facebook page' }, { get }); assert.equal(oldSiteGaps(project, readState(project)).unread, false);
 });
 test('a page is only near when it is about the same thing', () => {
   const fresh = [['/', 'Home'], ['/services/', 'What we do'], ['/services/blocked-drains/', 'Blocked drains'], ['/services/hot-water/', 'Hot water'], ['/contact/', 'Contact'], ['/projects/', 'Our work']].map(([route, title]) => ({ route, title, own: new Set(), tokens: new Set() }));
