@@ -4,7 +4,7 @@ Read this only when `media detect` reports `available: true` or Higgsfield MCP t
 
 ## Detect, then ask once
 
-Run `node <package>/scripts/palate.mjs media detect` at the start of new live work (before `init` is fine; afterwards use the project's own `scripts/palate.mjs`). It is read-only and prints nothing to the person. A project created before media support rejects the `media` command; for that project use `node <package>/scripts/palate.mjs media ... --project <project>`. It reports whether the CLI is present and signed in, its credit balance, whether a Higgsfield MCP server is configured, whether ffmpeg is available for films, and any decision already recorded for this project.
+Run `node <package>/scripts/palate.mjs media detect` at the start of new live work (before `init` is fine; afterwards use the project's own `scripts/palate.mjs`). It is read-only and prints nothing to the person. `palate.mjs media --help` has the exact input for every media command. A project created before media support rejects the `media` command; for that project use `node <package>/scripts/palate.mjs media ... --project <project>`. It reports whether the CLI is present and signed in, its credit balance, whether a Higgsfield MCP server is configured, whether ffmpeg is available for films, and any decision already recorded for this project.
 
 If a decision is recorded, honour it and do not ask again. The person can change it at any time; record the new answer the same way.
 

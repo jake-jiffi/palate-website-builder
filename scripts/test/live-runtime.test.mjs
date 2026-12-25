@@ -238,6 +238,13 @@ test('compatibility policy refuses new creation without touching the target, whi
   const status = await child([path.join(packageRoot, 'scripts/palate.mjs'), 'status', '--project', project]); assert.equal(status.code, 0, status.stderr);
   const pinnedInit = await child([path.join(project, 'scripts/palate.mjs'), 'init', '--project', target, '--expect', '0', '--op', 'pinned']); assert.equal(pinnedInit.code, 1); assert.match(pinnedInit.stderr, /INSTALLED_PACKAGE_REQUIRED/);
   const help = await child([cli, '--help']); assert.equal(help.code, 0); assert.match(help.stdout, /"productKind":"service"/);
+  // Asked about one command, it prints that command's part and nothing else. Every command has one.
+  for (const name of ['init', 'status', 'source', 'option', 'select', 'verify', 'release', 'checkpoint', 'media', 'system', 'seo', 'audit', 'facts', 'fact', 'keep', 'palette', 'motion']) {
+    const part = await child([cli, name, '--help']); assert.equal(part.code, 0, name);
+    assert.ok(part.stdout.includes(`palate.mjs ${name}`) || part.stdout.startsWith(`${name}:`), `${name} has no part of its own`); assert.ok(part.stdout.length < help.stdout.length / 2, name);
+    assert.equal((await child([cli, 'help', name])).stdout, part.stdout, name); assert.ok(help.stdout.includes(name), `${name} isn't named in the list`);
+  }
+  assert.doesNotMatch(help.stdout, /media consent|checkpoint restore/); assert.equal((await child([cli, 'nonsense', '--help'])).stdout, help.stdout);
 });
 
 test('a ready option is grounded in references actually read, or says why it is not', async t => {
@@ -311,6 +318,12 @@ test('seo, facts and taste bind verification, and release needs a verified build
   const unjudged = { ...verifyInput, reviews: [verifyInput.reviews[0], { ...verifyInput.reviews[1], unjudged: 'The library was unreachable.' }] };
   const judged = (await mutate(project, 'verify', unjudged)).verification;
   assert.equal(judged.result, 'passed'); assert.equal(judged.checks.find(c => c.scope === 'taste').unjudged, 'The library was unreachable.');
+  // A grade that never started leaves no file. Saying why is recorded, and the site still isn't verified.
+  const never = { ...verifyInput, reviews: [verifyInput.reviews[0], { scope: 'taste', unjudged: 'The model could not be downloaded.' }] };
+  const unread = (await mutate(project, 'verify', never)).verification;
+  assert.equal(unread.result, 'failed'); assert.deepEqual(unread.why, ["taste wasn't judged: The model could not be downloaded."]);
+  await assert.rejects(mutate(project, 'verify', { ...never, reviews: [never.reviews[0], { scope: 'taste', unjudged: ' ' }] }), /passed or failed/);
+  await assert.rejects(mutate(project, 'verify', { ...never, reviews: [{ scope: 'browser', unjudged: 'No browser.' }] }), /passed or failed/);
   // Release: refused without a current verification, refused when the URL does not answer, recorded when it does.
   const http = await import('node:http');
   const server = http.createServer((req, res) => { res.statusCode = req.url === '/' ? 200 : 404; res.end('ok'); });

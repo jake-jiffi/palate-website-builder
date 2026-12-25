@@ -15,7 +15,7 @@ for f in $(grep -oE '<package>/[A-Za-z0-9_/.-]+\.(md|mjs|sh)' "$D" | sed 's#<pac
   [ -f "$DIR/$f" ] || fail "the guide sends people to $f, which isn't in the package"
 done
 for c in "system guide" "keep --event start|edit|publish" "init --project"; do
-  node "$DIR/scripts/palate.mjs" --help | grep -qF -- "$c" || fail "the help no longer has '$c', which the guide relies on"
+  node "$DIR/scripts/palate.mjs" "${c%% *}" --help | grep -qF -- "$c" || fail "the help no longer has '$c', which the guide relies on"
 done
 
 # 2. It teaches today's workflow. The older one stays in LEGACY.md, for sites built with it.

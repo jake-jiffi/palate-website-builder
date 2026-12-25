@@ -5,7 +5,7 @@ argument-hint: "--hero b3 [--section b5] [--intensity 3] [--answer motion=... --
 
 For a project with `palate.project.json` (including a parent directory), use the live-design route below. If the marker is corrupt or unsupported, report it and leave state unchanged.
 
-Read current project status, record the choice through the pinned runtime select operation, and continue from the selected direction. Preserve the person's combined-design instructions. `node scripts/palate.mjs --help` in the project has the exact input. Carry on from step 4 of `../references/live-build.md`, and finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
+Read current project status, record the choice through the pinned runtime select operation, and continue from the selected direction. Preserve the person's combined-design instructions. `node scripts/palate.mjs select --help` in the project has the exact input. Carry on from step 4 of `../references/live-build.md`, and finish this command without executing the legacy instructions below. Projects without the new marker retain the following workflow.
 
 
 Record the client's pick from the Explore boards, on the canvas or from `/explore`. This is the

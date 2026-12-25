@@ -20,7 +20,7 @@ Check the library is connected by calling `refs_list_verticals`. If it isn't, st
 - **A folder with `palate.project.json`:** run its `node scripts/palate.mjs status`. If it hasn't been verified yet, carry on with `live-build.md`. If it has, it's a finished site: read `<package>/references/site-system.md` first, and `<package>/references/release.md` to publish.
 - **Any other existing site:** keep its framework, look and integrations, and use the library for the new part only. A project from the older `create-palate` starter is one of these. Its own check is `<package>/scripts/palate-verify.sh`.
 
-Read a page when its step comes up. `node <package>/scripts/palate.mjs --help` has the exact input for every command.
+Read a page when its step comes up. `node <package>/scripts/palate.mjs --help` has the exact input for every build command, and `<command> --help` for any one.
 
 ## Nothing runs by itself here
 
