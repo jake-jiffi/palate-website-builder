@@ -8,6 +8,8 @@ import { comparePage, holdUp, siblingsOf } from '../live/drift/compare.mjs';
 import { judgeFinish } from '../live/drift/finish.mjs';
 import { readSystem } from '../live/drift/tokens.mjs';
 import { finished, room, write, read } from './lib/keep-site.mjs';
+// These builds are stand-ins, a few lines long. The site audit has tests of its own (older-audit).
+const inspect = async () => ({ stops: [], newer: [] });
 const readFile = read;
 
 const art = seed => `<svg viewBox="0 0 90 90">${[1, 2, 3, 4, 5].map(n => `<path d="M${seed} ${n}h${n + seed}v9z"/>`).join('')}</svg>`;
@@ -52,8 +54,8 @@ test('publishing holds a thin new page once, and never an old one', async t => {
   const project = await site(t); await execute({ command: 'keep', event: 'start', project });
   write(project, 'src/pages/new/index.astro', read(project, 'src/pages/privacy/index.astro')); const build = async () => { for (const [i, route] of ['/', '/a/', '/b/', '/c/'].entries()) write(project, ...page(route, full(10 * (i + 1)))); write(project, ...page('/new/', band('chalk', 'Nothing much to say here'))); return null; };
   const looked = [], look = async (_, route) => { looked.push(route); return { faults: [{ rule: 'nearly-joined', todo: 'Join the lead.' }] }; };
-  const first = await keep(project, 'publish', { build, look }); assert.equal(first.ok, false, JSON.stringify(first)); assert.match(first.do, /\/new\/ doesn't hold up.*Draw at least one new scene.*Join the lead\..*won't be held for this twice/s); assert.deepEqual(looked, ['/new/']);
-  assert.equal((await keep(project, 'publish', { build, look })).ok, true); assert.deepEqual(looked, ['/new/']);
+  const first = await keep(project, 'publish', { build, look, inspect }); assert.equal(first.ok, false, JSON.stringify(first)); assert.match(first.do, /\/new\/ doesn't hold up.*Draw at least one new scene.*Join the lead\..*won't be held for this twice/s); assert.deepEqual(looked, ['/new/']);
+  assert.equal((await keep(project, 'publish', { build, look, inspect })).ok, true); assert.deepEqual(looked, ['/new/']);
 });
 test('before a page is added, what the finished ones have is written down', async t => {
   const project = await site(t), read = async (_, routes) => routes.map(() => ({ ...good, type: { h1: '80px plain' } }));
@@ -74,5 +76,5 @@ test('two hundred pages from one template count as one design, and quickly', asy
 test('a page that could not be looked at says so once when it goes live', async t => {
   const project = await site(t); await execute({ command: 'keep', event: 'start', project }); const build = async () => { for (const [i, route] of ['/', '/a/', '/b/', '/c/'].entries()) write(project, ...page(route, full(10 * (i + 1)))); write(project, ...page('/new/', full(77))); return null; };
   write(project, 'src/pages/new/index.astro', read(project, 'src/pages/privacy/index.astro')); const look = async () => { throw new Error('No Chrome or Edge was found on this computer, so the page could not be looked at.'); };
-  const first = await keep(project, 'publish', { build, look }); assert.equal(first.ok, false); assert.match(first.do, /measured but not looked at.*Look at it yourself/s); assert.equal((await keep(project, 'publish', { build, look })).ok, true);
+  const first = await keep(project, 'publish', { build, look, inspect }); assert.equal(first.ok, false); assert.match(first.do, /measured but not looked at.*Look at it yourself/s); assert.equal((await keep(project, 'publish', { build, look, inspect })).ok, true);
 });
