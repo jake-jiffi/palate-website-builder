@@ -224,7 +224,7 @@ test('one fact changes everywhere it is written, in the form each place needs', 
   const done = await run(project, 'fact', { input: give(project, { from: '02 5550 0120', to: '02 5550 0199' }) });
   assert.match(read(project, 'src/site.ts'), /telephone: '02 5550 0199'/); assert.match(read(project, 'src/components/SiteFooter.astro'), /tel:\+61255500199/); assert.match(read(project, 'public/card.vcf'), /TEL:\+61 2 5550 0199/);
   assert.match(read(project, 'src/pages/about/index.astro'), /Ring 02 5550 0199 or 0255500199\. Order 902555001204\. Text us \(02 5550 0199\)\./); assert.equal(done.routes.length, 6);
-  await assert.rejects(run(project, 'fact', { input: give(project, { from: '02 5550 0199', to: 'ask in store' }) }), /No change was made/); await assert.rejects(run(project, 'fact', { input: give(project, { from: '9am', to: '8am' }) }), /too short/);
+  await assert.rejects(run(project, 'fact', { input: give(project, { from: '02 5550 0199', to: 'ask in store' }) }), /No change was made/); const bare = await run(project, 'fact', { input: give(project, { from: '9am', to: '8am' }) }); assert.equal(bare.ok, false); assert.match(bare.say.join(' '), /9am isn't one of your opening or closing times.*Nothing was changed/);
 });
 
 test('the reader keeps its place through awkward markup and script', () => {

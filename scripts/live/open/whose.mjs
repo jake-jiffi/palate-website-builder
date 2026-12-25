@@ -143,9 +143,9 @@ function nobodyElse(said, things = []) {
 }
 /** '— Ana, Newtown' after some words says who said them. */
 const SIGNED = /^\s*(?:[—–]|--?\s)\s*\p{Lu}/u, CUE = /\b(?:open(?:s|ing)?|clos(?:es?|ing)|shuts?|hours|here)\b/i, SUBJECT = /\b(?:we|we['’]re|us|our)\b|\u0006/i;
-/** The sentence a place is in: [from, to). */
+/** The sentence a place is in: [from, to). What follows ", so" is only what comes of it: 'We're open until 5pm, so you can ride it home.' */
 export function sentence(said, at) {
-  let from = 0; for (const stop of said.matchAll(/[.!?;|•\n](?=\s|$)/g)) { if (stop.index >= at) return [from, stop.index]; from = stop.index + 1; } return [from, said.length];
+  let from = 0; for (const stop of said.matchAll(/[.!?;|•\n](?=\s|$)|,(?=\s+so\s)/g)) { if (stop.index >= at) return [from, stop.index]; from = stop.index + 1; } return [from, said.length];
 }
 /** Can the hours in this sentence only be the business's own? */
 export function ownHours(passage, [from, to]) {
