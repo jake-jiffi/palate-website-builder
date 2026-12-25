@@ -49,14 +49,14 @@ test('the test goes through the live form, and only the word in the email proves
   assert.equal((await run('open')).open, false); assert.match(read(project, 'GUIDE.md'), /Read out the two words in it/);
   assert.equal((await run('open', 'arrived', { word: 'yes' })).ok, false); assert.match((await run('open', 'arrived', { arrived: false })).say[0], /Enquiries aren't reaching anyone yet/);
   await assert.rejects(run('open', 'arrived', {}), /Give the two words/);
-  await run('open', 'test', { agreed: 'yes, try again' }); const again = wordIn(inbox.at(-1)), done = await run('open', 'arrived', { word: ` ${again.toLowerCase()} ` }); assert.equal(done.ok, true); assert.match(done.say.join(' '), /Enquiries reach you\. You saw one arrive at nell@.*Next: use your own web address/);
+  await run('open', 'test', { agreed: 'yes, try again' }); const again = wordIn(inbox.at(-1)), done = await run('open', 'arrived', { word: ` ${again.toLowerCase()} ` }); assert.equal(done.ok, true); assert.match(done.say.join(' '), /A test enquiry reached you at nell@.*Next: use your own web address/);
 });
 test('with the address connected, one more test comes through it, and then you\'re open', { skip: !findBrowser() && 'no browser on this computer' }, async () => {
   state({ stage: 'released', release: { url: `${LIVE}/`, host: 'vercel', production: true, at: new Date().toISOString() } });
   // The last test came in by the host's address. Customers come in by this one.
   const asks = await run('open'); assert.equal(asks.open, false); assert.match(asks.say.join(' '), /The last test was at wattle\.vercel\.app, and your site is at wattlestreet\.example now, so it needs one more test.*See one more enquiry arrive|Next: see one more enquiry arrive/); assert.doesNotMatch(read(project, 'GUIDE.html'), /You’re open/);
-  await run('open', 'test', { agreed: 'yes, once more' }); const last = await run('open', 'arrived', { word: wordIn(inbox.at(-1)) }); assert.match(last.say.join(' '), /Enquiries reach you.*You're open\./);
-  const told = await run('open'); assert.equal(told.open, true); assert.match(told.say[0], /You're open\. Wattle Street Upholstery is online at wattlestreet\.example, and enquiries reach you\./); assert.match(told.say.join(' '), /An enquiry reached nell@/);
+  await run('open', 'test', { agreed: 'yes, once more' }); const last = await run('open', 'arrived', { word: wordIn(inbox.at(-1)) }); assert.match(last.say.join(' '), /A test enquiry reached you.*You're open\./);
+  const told = await run('open'); assert.equal(told.open, true); assert.match(told.say[0], /You're open\. Wattle Street Upholstery is at wattlestreet\.example\. A test enquiry reached you on /); assert.match(told.say.join(' '), /An enquiry reached nell@/);
   assert.doesNotMatch(read(project, 'GUIDE.md'), /Enquiries aren't reaching/); await assert.rejects(run('open', 'done', { step: 'google' }), /owner's words/); await assert.rejects(run('open', 'done', { step: 'inbox', said: 'done' }), /proven by the site itself/);
   await run('open', 'done', { step: 'google', said: 'all done' }); assert.match(read(project, 'GUIDE.md'), /You told Google on/);
   // A new inbox has proven nothing.
@@ -66,10 +66,10 @@ test('a preview proves nothing about the live site, and neither does a form that
   const fresh = await finished(fs.mkdtempSync(path.join(root, 'p-'))), was = project; try {
     fs.cpSync(was, fresh, { recursive: true, force: true, verbatimSymlinks: true }); project = fresh; await run('open', 'inbox', { to: INBOX }); fs.rmSync(path.join(project, '.palate/open.json'), { force: true });
     // Proven on a preview with the key. Then released to a live site without it.
-    await publish(KEY, fresh); state({ release: { url: 'https://wattle-git-draft.vercel.app', host: 'vercel', production: false, at: new Date().toISOString() } }); await run('open', 'test', { agreed: 'yes' }); const seen = await run('open', 'arrived', { word: wordIn(inbox.at(-1)) }); assert.equal(seen.open, false); assert.doesNotMatch(seen.say.join(' '), /Enquiries reach you/);
+    await publish(KEY, fresh); state({ release: { url: 'https://wattle-git-draft.vercel.app', host: 'vercel', production: false, at: new Date().toISOString() } }); await run('open', 'test', { agreed: 'yes' }); const seen = await run('open', 'arrived', { word: wordIn(inbox.at(-1)) }); assert.equal(seen.open, false); assert.doesNotMatch(seen.say.join(' '), /test enquiry reached you/);
     await publish({}, fresh); state({ stage: 'released', release: { url: `${LIVE}/`, host: 'vercel', production: true, at: new Date().toISOString() } }); const told = await run('open'); assert.equal(told.open, false); assert.match(told.say.join(' '), /through a preview and not your live site/); const none = await run('open', 'test', { agreed: 'yes' }); assert.equal(none.ok, false); assert.match(none.say.join(' '), /isn't connected to an inbox yet/);
     // Proven live, then the box for a phone or an email is taken out.
-    await publish(KEY, fresh); await run('open', 'test', { agreed: 'yes' }); assert.match((await run('open', 'arrived', { word: wordIn(inbox.at(-1)) })).say.join(' '), /Enquiries reach you/); assert.equal((await run('open')).open, true);
+    await publish(KEY, fresh); await run('open', 'test', { agreed: 'yes' }); assert.match((await run('open', 'arrived', { word: wordIn(inbox.at(-1)) })).say.join(' '), /test enquiry reached you/); assert.equal((await run('open')).open, true);
     edit(project, 'src/pages/index.astro', '<label>Email <input type="email" name="email" autocomplete="email" required /></label>', ''); build(project); const after = await run('open'); assert.equal(after.open, false); assert.match(after.say.join(' '), /no box for an email address or a phone number, so it turns every message away/); assert.match((await execute({ command: 'audit', project })).output, /no box for an email address or a phone number/);
   } finally { project = was; }
 });

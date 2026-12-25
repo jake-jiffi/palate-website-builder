@@ -97,7 +97,9 @@ async function fillAndPress(index, mark, round) {
   // The browser says so when it won't send because of an answer.
   window.__palateRefused = false; form.addEventListener('invalid', () => { window.__palateRefused = true; }, { capture: true, once: true });
   window.__palateBefore = [...form.elements].filter(seen); window.__palateBroke = false;
-  if (button) button.click(); else form.requestSubmit();
+  // With no button, pressing return sends a form only when there's one box to press it in.
+  const off = !button && form.querySelector('button:not([type="button"]):not([type="reset"]), input[type="submit"], input[type="image"]'), boxes = [...form.elements].filter(el => el.tagName === 'INPUT' && /^(?:text|search|url|tel|email|password|date|month|week|time|datetime-local|number)$/.test(el.type));
+  if (button) button.click(); else if (off || boxes.length !== 1) return { problem: "it has no button that can be pressed" }; else form.requestSubmit();
   return { known: known.size };
 }
 /** In the page, a moment later: did it act as if it had sent, or is it still asking for something? */
@@ -178,4 +180,18 @@ export async function tryForms(site, { browse = true, limit = EACH } = {}) {
     }
   } catch (error) { cannot(waiting, `it couldn't be tried: ${error.message}`); } finally { stand?.close(); await browser?.close(); }
   return { dead, unproven, sent };
+}
+
+/** Presses each of these forms once, as a visitor would, against a stand-in: [{ item, to } or { item, why }]. For a form that sent before, and has changed since. */
+export async function pressForms(site, items, limit = ALL) {
+  if (!items.length || !findBrowser()) return []; const out = [], began = Date.now(); let browser, stand;
+  try {
+    stand = await standIn(site.root); browser = await openBrowser();
+    for (const item of items) {
+      if (Date.now() - began > limit - 5000) break; stand.got.length = 0; const given = { up: false }, mine = browser;
+      const result = await within(Math.min(EACH, limit - (Date.now() - began)), () => attempt(mine, stand, item.page, item.page.of('form').indexOf(item.form), false, given).catch(error => ({ why: error.message })), async () => { given.up = true; await mine.close(); browser = null; return { why: TOO_LONG }; });
+      out.push({ item, ...result }); browser ||= await openBrowser();
+    }
+  } catch { /* whatever wasn't pressed is still unknown */ } finally { stand?.close(); await browser?.close(); }
+  return out;
 }

@@ -63,12 +63,14 @@ were, so more of its attention goes on your site.
 Cloudflare. It keeps robots out without a puzzle, and nobody is told their message was sent unless it was.
 Claude takes you through connecting your inbox, sends one test with your yes, and asks for the two words in
 it. Until you've read them out, Palate says "Enquiries aren't reaching anyone yet." Move to another host or
-address, or change the form or the inbox, and it asks for one more test.
+address, or change the form or the inbox, and it asks for one more test. "You're open" gives the date of the
+last one.
 
 **Change a fact once.** Hours, a price, a phone number: one change reaches every page that reads the record,
-what Google is told and the summary for answer engines, and you're shown each line that changed. A customer's
-quote is never touched. A line that could be about the bakery next door is left alone, and you're asked. Close
-early for one day and it comes down by itself.
+what Google is told and the summary for answer engines, and you're shown each line that changed. Lines typed
+by hand are never changed behind your back. You see all of them at once, with what each would become, and say
+yes, or which should stay. Palate remembers, and keeps asking until you've answered. Close early for one day
+and it comes down by itself.
 
 **Your old links keep working.** For a rebuild, Palate reads the old site, sends each address to the nearest
 new page and asks you about the ones with no match. It tells you about any page it couldn't open.

@@ -10,17 +10,18 @@ import settings from '../../enquiries.json' with { type: 'json' };
 
 export const TRAP = 'leave_this_empty'; // a box people never see, and robots fill in
 const SEND = 'https://api.resend.com/emails', SHARED = 'onboarding@resend.dev';
-const QUICKEST = 2000, WINDOW = 10 * 60_000, MOST = 5, LONGEST = 5000, FIELDS = 40;
+const QUICKEST = 2000, WINDOW = 10 * 60_000, MOST = 5, UNKNOWN = 20, LONGEST = 5000, FIELDS = 40, BIGGEST = 100_000;
 const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>".]{2,}$/;
 
 /** Who has written lately. Each running copy of this keeps its own, so it slows a flood and isn't a wall. @type {Map<string, number[]>} */
 const lately = new Map();
 /** @param {string} who @param {number} now */
 function tooMany(who, now) {
-  if (!who) return false;
+  // Every host here says who is asking. If one ever doesn't, everybody it doesn't name shares one limit.
+  const most = who ? MOST : UNKNOWN;
   if (lately.size > 5000) lately.clear();
-  const times = (lately.get(who) || []).filter(at => now - at < WINDOW); lately.set(who, [...times, now].slice(-MOST - 1));
-  return times.length >= MOST;
+  const times = (lately.get(who) || []).filter(at => now - at < WINDOW); lately.set(who, [...times, now].slice(-most - 1));
+  return times.length >= most;
 }
 /** 'preferred-day' becomes 'Preferred day'. @param {string} name */
 const label = name => { const words = name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_[\]]+/g, ' ').trim().toLowerCase(); return words.charAt(0).toUpperCase() + words.slice(1); };
@@ -31,12 +32,15 @@ const safe = text => text.replace(/[&<>"]/g, mark => /** @type {Record<string, s
 
 /** The answers as pairs, however the page sent them. @param {Request} request @returns {Promise<[string, string][]>} */
 async function read(request) {
-  if (Number(request.headers.get('content-length')) > 100_000) throw new Error('too long');
-  if (/json/.test(request.headers.get('content-type') || '')) {
-    const body = await request.json(); if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('not a form');
+  // Counted as it comes, because a sender can leave its length out.
+  const type = request.headers.get('content-type') || '', parts = /** @type {Uint8Array<ArrayBuffer>[]} */ ([]), stream = request.body?.getReader(); let size = 0;
+  for (let part = await stream?.read(); part && !part.done; part = await stream?.read()) { size += part.value.length; if (size > BIGGEST) { stream?.cancel().catch(() => {}); throw new Error('too long'); } parts.push(part.value); }
+  const sent = new Response(new Blob(parts), { headers: { 'content-type': type } });
+  if (/json/.test(type)) {
+    const body = await sent.json(); if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('not a form');
     return Object.entries(body).flatMap(([name, value]) => [value].flat().map(one => /** @type {[string, string]} */ ([name, String(one ?? '')])));
   }
-  return [...(await request.formData()).entries()].map(([name, value]) => { if (typeof value !== 'string') { if (value.size) throw new Error('a file'); return [name, '']; } return [name, value]; });
+  return [...(await sent.formData()).entries()].map(([name, value]) => { if (typeof value !== 'string') { if (value.size) throw new Error('a file'); return [name, '']; } return [name, value]; });
 }
 
 /**
@@ -52,7 +56,8 @@ export async function enquiry(request, { key = '', who = '', preview = false, no
   if (request.method !== 'POST') return answer(405, 'This address only takes messages from the form.');
   // Another site's page can't use this one's form.
   const from = request.headers.get('origin'), host = request.headers.get('x-forwarded-host') || request.headers.get('host') || new URL(request.url).host;
-  if (from && from !== 'null' && URL.parse(from)?.host !== host) return answer(403, 'That came from another website, so it wasn\'t sent.');
+  // 'null' is a page hiding where it is. The browser says separately whether that's this site.
+  if (from && (from === 'null' ? request.headers.get('sec-fetch-site') !== 'same-origin' : URL.parse(from)?.host !== host)) return answer(403, 'That came from another website, so it wasn\'t sent.');
 
   let given; try { given = await read(request); } catch (error) { return answer(400, /** @type {Error} */ (error).message === 'a file' ? 'This form can\'t take files yet, so nothing was sent. Leave the file off and send it again.' : 'That message couldn\'t be read, so it wasn\'t sent.'); }
   const value = (/** @type {string} */ name) => given.find(([key]) => key === name)?.[1] ?? '', trap = value(TRAP), took = value('_took');

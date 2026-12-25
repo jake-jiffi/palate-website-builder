@@ -7,7 +7,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { atomicJson, confined, fail } from '../project.mjs';
 import { readPage, readSite, isLocal } from '../audit/site.mjs';
-import { boxesOf, enquiries, formsOf, liveAt, stamp, testsIn, toTheOwner, NOBODY, RECORD } from '../audit/enquiries.mjs';
+import { boxesOf, enquiries, formsOf, liveAt, pressedOn, stamp, testsIn, toTheOwner, NOBODY, RECORD } from '../audit/enquiries.mjs';
+import { pressForms } from '../audit/forms.mjs';
 import { fillAndSend, listen, outcome } from './fill.mjs';
 import { openBrowser } from '../motion/browser.mjs';
 
@@ -21,11 +22,14 @@ export const settings = project => json(path.join(project, SETTINGS));
 
 const UNCHECKED = 'Nobody has checked that enquiries reach you.';
 /** Do enquiries reach the owner? { answer, say, why, to, seenAt, forms, own }. `say` is there until they've seen one. */
-export async function reaching(project) {
+export async function reaching(project, { press = true } = {}) {
   const site = await readSite(project), to = settings(project)?.to || '';
   if (site.missing) return { answer: 'not proven', say: NOBODY, to, forms: 0, own: true };
   const sent = formsOf(site), own = sent.some(form => form.to === ADDRESS) && Boolean(settings(project)); if (!sent.length) return { answer: 'no form', say: '', to, forms: 0, own };
-  const found = enquiries(site); if (found.answer === 'yes') return { answer: 'yes', say: '', to: found.test.to || to, seenAt: found.test.at, forms: sent.length, own };
+  let found = enquiries(site);
+  // Something that sends the form has changed. Press its button once, and remember what came of it.
+  if (press && found.press?.length) { const came = pressedOn(site, await pressForms(site, found.press)), open = readOpen(project); if (Object.keys(came).length) { saveOpen(project, { ...open, pressed: Object.fromEntries([...Object.entries(open.pressed || {}), ...Object.entries(came)].slice(-40)) }); found = enquiries(site); } }
+  if (found.answer === 'yes') return { answer: 'yes', say: '', to: found.test.to || to, seenAt: found.test.at, forms: sent.length, own };
   // A form an older site sends somewhere else may have worked for years. All that's known is that nobody has checked.
   const say = found.why === 'nowhere' && own ? NOBODY : found.why === 'nowhere' && /nothing in this project answers/.test(found.say) ? found.say : found.say || (own ? NOBODY : UNCHECKED);
   return { answer: found.answer, why: found.why, say, to, forms: sent.length, own, next: found.next, waiting: found.why === 'waiting' && (found.test.accepted ? 'sent' : 'tried'), accepted: Boolean(found.test?.accepted), failed: found.why === 'lost' };
@@ -69,9 +73,9 @@ export async function sendTest(project, input, { browse = openBrowser, patience 
     try {
       await tab.goto(new URL(item.page.address, opened).href); await wait(patience * 42);
       const found = await tab.run(async () => ({ html: await fetch(location.href).then(reply => reply.text()), origin: location.origin })), bare = url => new URL(url).host.replace(/^www\./, '');
-      const theirs = readPage(String(found.html), item.page.address).of('form')[index];
+      const page = readPage(String(found.html), item.page.address), theirs = page.of('form')[index], uses = one => [...one.of('script').map(node => node.attrs.src), ...one.rel('stylesheet').map(node => node.attrs.href)].filter(Boolean);
       if (bare(found.origin) !== bare(opened)) problem = `${new URL(at).host} sends people on to ${new URL(found.origin).host}, so nothing was sent`;
-      else if (!theirs || boxesOf(theirs) !== boxesOf(item.form)) problem = 'the form on the live page isn\'t the one here, so nothing was sent. Publish the finished site, then try again';
+      else if (!theirs || boxesOf(theirs) !== boxesOf(item.form) || uses(item.page).some(one => !uses(page).includes(one))) problem = 'the form on the live page isn\'t the one here, so nothing was sent. Publish the finished site, then try again';
       else { await tab.run(listen, ADDRESS); problem = (await tab.run(fillAndSend, index, { email: to || 'test@example.com', words: `This is a test of your website's form, sent by Claude. The words are ${word}.` }).catch(() => ({}))).problem || ''; }
       for (let i = 0; i < patience && !heard && !(said && !said.sent) && !problem; i++) { await wait(250); const now = await tab.run(outcome, index, ADDRESS).catch(() => null); said = now?.said || said; heard = now?.heard || heard; }
     } finally { await tab.close(); }
@@ -95,5 +99,5 @@ export async function arrived(project, input) {
     save(last, { tries }); return { ok: false, say: ['Those aren\'t the words in the last test. There may be an older test in the inbox: look at the newest one.'], next: `Never guess it. ${TRIES - tries} more and this test is closed.` };
   }
   save(right, { word: '', seen: true, at: new Date().toISOString() }); const now = await reaching(project);
-  return { ok: true, say: now.answer === 'yes' ? [`Enquiries reach you. You saw one arrive${right.to ? ` at ${right.to}` : ''}.`] : ['That one arrived.', now.say] };
+  return { ok: true, say: now.answer === 'yes' ? [`A test enquiry reached you${right.to ? ` at ${right.to}` : ''}, through your live form.`] : ['That one arrived.', now.say] };
 }

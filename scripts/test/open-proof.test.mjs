@@ -1,4 +1,4 @@
-// "Enquiries reach you" is about one live site, one form and one inbox. When any of them changes, the proof
+// "A test enquiry reached you" is about one live site, one form and one inbox. When any of them changes, the proof
 // ends and one more test is asked for. The audit and the owner's page give the same answer.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -47,8 +47,25 @@ const ENDS = {
 };
 for (const [name, [how, then, why]] of Object.entries(ENDS)) test(`the proof ends: ${name}`, async t => {
   const project = await site(t); release(project, LIVE); await prove(project, how); await then(project);
-  const [reached, audited] = await both(project); assert.notEqual(reached, 'yes'); assert.notEqual(audited, 'yes'); const [open, said] = await guide(project); assert.equal(open, false); assert.notEqual(said, 'yes'); assert.doesNotMatch(read(project, 'GUIDE.md'), /You're open|enquiries reach you|An enquiry reached/);
+  const [reached, audited] = await both(project); assert.notEqual(reached, 'yes'); assert.notEqual(audited, 'yes'); const [open, said] = await guide(project); assert.equal(open, false); assert.notEqual(said, 'yes'); assert.doesNotMatch(read(project, 'GUIDE.md'), /You're open|A test enquiry reached|An enquiry reached/);
   if (why) { assert.match(await says(project), why); assert.match(read(project, 'GUIDE.md'), why); const told = (await audit(project, { browse: false })); assert.match([...told.tell, ...told.findings.map(item => item.detail)].join(' '), why, 'the audit says so too'); }
+});
+/** Our starter's form as a page has it: its own script sends it, and the page has styles and a script of its own. */
+const SENDER = `<script>for (const one of document.querySelectorAll('[data-enquiry]')) one.addEventListener('submit', async event => { event.preventDefault(); await fetch('/api/enquiry', { method: 'POST', body: new FormData(one) }); one.dataset.result = 'sent'; one.reset(); });</script>`;
+const MOVES = {
+  'a send button that does nothing': [body => body.replace('<button>', '<button type="button">'), false], 'no button left to press': [body => body.replace('<button>Send</button>', ''), false], 'a button switched off': [body => body.replace('<button>', '<button disabled>'), false],
+  'the form hidden by a style': [body => `<style>form { display: none }</style>${body}`, false], 'a script that swallows it': [body => `<script>addEventListener('submit', event => { event.preventDefault(); event.stopImmediatePropagation(); }, true)</script>${body}`, false], 'a sender that sends somewhere else': [body => body.replace("fetch('/api/enquiry'", "fetch('/api/other'"), false],
+  'a new colour': [body => `<style>form { color: red }</style>${body}`, true], 'a script about something else': [body => `<script>document.body.classList.add('moved')</script>${body}`, true], 'new words on the button': [body => body.replace('>Send<', '>Ask us<'), true],
+};
+for (const [name, [turn, sends]] of Object.entries(MOVES)) test(`pressing the button decides: ${name}`, { skip: !findBrowser() && 'no browser on this computer' }, async t => {
+  const body = form() + SENDER, project = await site(t, { '/': body }); release(project, LIVE); await prove(project); assert.equal((await reaching(project)).answer, 'yes');
+  write(project, 'dist/index.html', html(turn(body))); const now = await reaching(project), audited = await audit(project); assert.equal(now.answer === 'yes', sends, now.say); assert.equal(audited.enquiries === 'yes', sends, 'the audit agrees');
+  if (sends) return; assert.match(now.say, /the form on the home page.*then one more test/); assert.match([...audited.tell, ...audited.findings.map(item => item.code)].join(' '), /then one more test|form_goes_nowhere|nothing in this project answers there/); const [open] = await guide(project); assert.equal(open, false); assert.doesNotMatch(read(project, 'GUIDE.md'), /You're open|A test enquiry reached/);
+  const began = Date.now(); assert.notEqual((await reaching(project)).answer, 'yes'); assert.ok(Date.now() - began < 1500, 'pressed once, and remembered'); write(project, 'dist/index.html', html(body)); assert.equal((await reaching(project)).answer, 'yes', 'put back, it is the form that was proven');
+});
+test('a form hidden on one page only is found, and one nobody could press isn\'t called proven', { skip: !findBrowser() && 'no browser on this computer' }, async t => {
+  const body = form() + SENDER, project = await site(t, { '/': body, '/contact/': body }); release(project, LIVE); await prove(project); assert.equal((await reaching(project)).answer, 'yes'); write(project, 'dist/contact/index.html', html(`<style>main { visibility: hidden }</style>${body}`)); const now = await reaching(project, { press: false }); assert.equal(now.answer, 'not proven'); assert.match(now.say, /has changed since the last test, and nobody has pressed its button/);
+  const pressed = await reaching(project); assert.equal(pressed.answer, 'not proven'); assert.match(pressed.say, /the form on \/contact\//);
 });
 test('a form that can never send is something to fix, not something to test', async t => {
   const project = await site(t, { '/': form().replace('name="phone or email"', 'name="reach"') }); release(project, LIVE); const { findings, enquiries } = await audit(project, { browse: false }); assert.equal(enquiries, 'no'); assert.ok(findings.some(item => item.code === 'form_goes_nowhere' && /no box for an email address or a phone number/.test(item.detail)));
@@ -88,7 +105,7 @@ test('a test proves the page that is live, not the one here', async t => {
 });
 test('a test at a preview is worth having, and never counts for the live site', async t => {
   const project = await site(t), log = []; release(project, LIVE); const sent = await sendTest(project, { agreed: 'yes', url: 'https://wattle-git-x.vercel.app' }, { browse: browserFor(() => read(project, 'dist/index.html'), { log }), patience: 4 }); assert.equal(sent.ok, true);
-  const done = await arrived(project, { word: wordIn(log) }); assert.equal(done.ok, true); assert.doesNotMatch(done.say.join(' '), /Enquiries reach you/); assert.match(done.say.join(' '), /one more test/); assert.equal((await reaching(project)).answer, 'not proven');
+  const done = await arrived(project, { word: wordIn(log) }); assert.equal(done.ok, true); assert.doesNotMatch(done.say.join(' '), /test enquiry reached you/); assert.match(done.say.join(' '), /one more test/); assert.equal((await reaching(project)).answer, 'not proven');
 });
 test('the word can\'t be guessed', async t => {
   const project = await site(t), log = []; release(project, LIVE); const open = { browse: browserFor(() => read(project, 'dist/index.html'), { log }), patience: 4 }; await sendTest(project, { agreed: 'yes' }, open); const word = wordIn(log); assert.match(word, /^[A-Z]+ [A-Z]+$/); assert.ok(!read(project, '.palate/open.json').includes(word));

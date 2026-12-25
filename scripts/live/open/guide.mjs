@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { starter } from './hours.mjs';
-import { NEEDED, standing } from './state.mjs';
+import { NEEDED, day, standing } from './state.mjs';
 import { parseColour, contrast, distance, toHex, over } from '../drift/values.mjs';
 import { NOBODY } from '../audit/enquiries.mjs';
 
@@ -15,7 +15,7 @@ export function contents(site, folder) {
   const left = site.steps.filter(step => !step.done), needed = left.filter(step => NEEDED.includes(step.key)), later = left.filter(step => !needed.includes(step)), waiting = [...needed, ...later], b = site.business;
   const priced = (b.prices || [])[0]?.replace(/\s*(?:from|is|at|for)?\s*[$£€].*$/i, '').trim(), quote = text => `"${text}"`;
   const headline = site.isOpen ? "You're open" : 'Not open yet';
-  const lead = site.isOpen ? `${site.name} is online at ${site.address}${site.enquiries.answer === 'no form' ? '' : ', and enquiries reach you'}.` : `${needed.length === 1 ? 'One thing is' : `${NUMBERS[needed.length] || needed.length} things are`} left before ${site.name} is open for business.`;
+  const lead = site.isOpen ? `${site.name} is at ${site.address}.${site.enquiries.answer === 'no form' ? '' : ` A test enquiry reached you on ${day(site.enquiries.seenAt)}.`}` : `${needed.length === 1 ? 'One thing is' : `${NUMBERS[needed.length] || needed.length} things are`} left before ${site.name} is open for business.`;
   return {
     name: site.name, folder, headline, lead, isOpen: site.isOpen, alarm: site.enquiries.say, first: needed, later,
     works: site.works, proven: site.proven, asked: site.asked, waiting, needed: needed.length,
@@ -31,8 +31,8 @@ export function contents(site, folder) {
     lives: [
       ['Your site', site.online ? `${site.address || site.host.name}, on ${site.host.name}.${site.domain ? '' : ' Your own web address isn\'t connected yet.'}` : 'Only in the folder on this computer so far. Keep a copy of that folder somewhere safe.'],
       ['Your web address', site.url ? `${new URL(site.url).hostname.replace(/^www\./, '')}. Keep renewing it with the company you bought it from. If it lapses, your site and your email stop.` : 'None chosen yet.'],
-      site.enquiries.answer !== 'no form' && ['Enquiries', site.enquiries.answer === 'yes' ? `Go to ${site.enquiries.to}.` : `${site.enquiries.say}${site.enquiries.to ? ` They're set to go to ${site.enquiries.to}.` : ''}`],
-      site.old && ['Your old site', `${site.old.count} old ${site.old.count === 1 ? 'address leads' : 'addresses lead'} to the new pages.${site.old.nowhere ? ` ${site.old.nowhere} ${site.old.nowhere === 1 ? 'leads' : 'lead'} nowhere yet.` : ''}${site.old.numbered ? ` ${site.old.numbered} more ${site.old.numbered === 1 ? 'ends' : 'end'} in a number, like ?page_id=12, and ${site.old.numbered === 1 ? 'isn\'t' : 'aren\'t'} kept.` : ''} ${site.old.host && site.url && site.old.host.replace(/^www\./, '') !== new URL(site.url).hostname.replace(/^www\./, '') ? `Keep paying for ${site.old.host.replace(/^www\./, '')} too, or they stop.` : 'They work for as long as your web address does.'}`],
+      site.enquiries.answer !== 'no form' && ['Enquiries', site.enquiries.answer === 'yes' ? `The last test reached ${site.enquiries.to || 'you'} on ${day(site.enquiries.seenAt)}. Nobody watches the form between tests, so send yourself one now and then.` : `${site.enquiries.say}${site.enquiries.to ? ` They're set to go to ${site.enquiries.to}.` : ''}`],
+      site.old && ['Your old site', `${site.old.count} old ${site.old.count === 1 ? 'address leads' : 'addresses lead'} to the new pages.${site.old.nowhere ? ` ${site.old.nowhere} ${site.old.nowhere === 1 ? 'leads' : 'lead'} nowhere yet.` : ''}${site.old.numbered ? ` ${site.old.numbered} more ${site.old.numbered === 1 ? 'ends' : 'end'} in a number, like ?page_id=12, and ${site.old.numbered === 1 ? 'isn\'t' : 'aren\'t'} kept: people who use ${site.old.numbered === 1 ? 'it' : 'them'} ${site.old.front ? 'land on your home page' : 'don\'t reach the right page'}.` : ''} ${site.old.host && site.url && site.old.host.replace(/^www\./, '') !== new URL(site.url).hostname.replace(/^www\./, '') ? `Keep paying for ${site.old.host.replace(/^www\./, '')} too, or they stop.` : 'They work for as long as your web address does.'}`],
       ['Pages', `${site.pages.map(page => page.name).join(', ')}.`],
       site.hours && ['Hours', `${site.hours}.${site.days.length ? ` Different on ${site.days.map(one => `${one.day} (${one.time})`).join(', ')}.` : ''}`],
     ].filter(Boolean),
@@ -74,7 +74,7 @@ ${c.tell.map(([when, who]) => `- **${when}:** ${who}`).join('\n')}
 
 This is a Palate site (Astro). The commands below are \`node scripts/palate.mjs <command>\`, and the Palate plugin's own copy is newer when it's installed. Speak to the owner in plain words.
 
-- Hours, a price, a phone number or an address: \`fact\`, never by hand. The record is \`src/site.ts\`, and pages word it with \`src/launch/facts.ts\` and \`<Hours />\`.
+- Hours, a price, a phone number or an address: \`fact\`, never by hand. Lines somebody typed come back in \`ask\`: put them all to the owner, and change none until they've said. The record is \`src/site.ts\`, and pages word it with \`src/launch/facts.ts\` and \`<Hours />\`.
 - Before adding or changing anything else: \`system guide\`. When you finish: \`keep --event edit\`. Before it goes live: \`keep --event publish\`.
 - A mistake: \`undo\`. What's still to do before opening, with your part of each step: \`open\`.
 - Never send a message to the business, except the one test the owner has said yes to: \`open test\`.
@@ -171,8 +171,8 @@ ${c.later.length ? `<section><h2>${c.isOpen ? 'Worth doing next' : 'Once you\u20
 
 const LOADS = '@GUIDE.md\n';
 /** Writes both, when anything in them has changed. */
-export async function writeGuide(project, given = null) {
-  const site = given || await standing(project), c = contents(site, path.basename(project)), changed = [];
+export async function writeGuide(project, more = {}) {
+  const site = await standing(project, more), c = contents(site, path.basename(project)), changed = [];
   const put = (name, text) => { const at = path.join(project, name); if (fs.existsSync(at) && fs.readFileSync(at, 'utf8') === text) return; fs.writeFileSync(at, text); changed.push(name); };
   put('GUIDE.md', markdown(c, site)); put('GUIDE.html', page(c, await brand(project)));
   // A new Claude session reads CLAUDE.md by itself. One somebody wrote is theirs.

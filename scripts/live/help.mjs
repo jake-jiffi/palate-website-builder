@@ -36,11 +36,12 @@ const MORE = [
   [['system'], `${run} system guide    what the site is made of: read it before adding a page, section or part
 ${run} system compare    what the finished pages have, before adding one; --page /weddings/ holds a new page against them
 ${run} system add --input FILE    {"name":"Red","colour":"#c8102e"} or {"name":"Poster","size":"8rem","once":"why"}`],
-  [['fact'], `${run} fact --input FILE    one fact, every place that can only be the business's own. "ask" lists the lines left for the owner
+  [['fact'], `${run} fact --input FILE    one fact, in the record and everything that reads it. "ask" lists the lines somebody typed, for the owner
 {"from":"02 5550 0100","to":"02 5550 0199"}    a phone number, an address, a name; no "to" only looks
 {"hours":["Mo-Th 07:00-17:00","Fr 07:00-15:00"]}    the whole week as it is now
 {"day":"Thu 2026-12-24 07:00-12:00 Christmas Eve"}    one day that differs: "closed" for closed, "usual" to put it back
-{"price":"Blocked drain","to":"$195"}`],
+{"price":"Blocked drain","to":"$195"}
+{"lines":"all","leave":["<id>"],"said":"<the owner's words>"}    their answer about the typed lines; "lines" can be a list of ids`],
   [['open'], `From a finished site to one a business can run on. Each answer has "say", for the owner in those words, and what you do.
 ${run} open    where it stands, the next step with its clicks, and GUIDE.html for the owner
 ${run} open inbox --input FILE    {"to":"hello@example.com"}: where enquiries go. "from" once their own domain sends

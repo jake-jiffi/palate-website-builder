@@ -59,6 +59,13 @@ test('a flood from one place is slowed, and other people still get through', asy
   assert.equal((await enquiry(ask(person), { ...HOST, now: 1000 + 11 * 60_000 })).status, 200, 'and it wears off');
 });
 
+test('senders with no address share one limit, a page that hides where it is has to be this site\'s, and a huge message is never read whole', async () => {
+  const { enquiry } = await handler(), nobody = { key: HOST.key, who: '' }; let through = 0; for (let n = 0; n < 40; n++) if ((await enquiry(ask({ ...person, message: `Number ${n}` }), { ...nobody, now: 1000 + n })).status === 200) through++; assert.equal(through, 20); assert.equal((await enquiry(ask(person), { ...HOST, now: 1050 })).status, 200, 'somebody with an address still gets through'); inbox.empty();
+  assert.equal((await enquiry(ask(person, { headers: { origin: 'null' } }), HOST)).status, 403); assert.equal((await enquiry(ask(person, { headers: { origin: 'null', 'sec-fetch-site': 'cross-site' } }), HOST)).status, 403); assert.equal((await enquiry(ask({ ...person, message: 'mine' }, { headers: { origin: 'null', 'sec-fetch-site': 'same-origin' } }), HOST)).status, 200, 'a browser told to say nothing about where it is'); inbox.empty();
+  for (const type of ['application/json', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x']) { let read = 0; const body = new ReadableStream({ pull(stream) { read += 65536; if (read > 60_000_000) stream.close(); else stream.enqueue(new Uint8Array(65536).fill(97)); } }), reply = await enquiry(new Request('https://brindle.example/api/enquiry', { method: 'POST', duplex: 'half', body, headers: { accept: 'application/json', host: 'brindle.example', 'content-type': type } }), HOST); assert.equal(reply.status, 400, type); assert.ok(read < 1_000_000, `${type} read ${read}`); }
+  assert.equal(inbox.length, 0);
+});
+
 test('the same message pressed twice arrives once', async () => {
   const { enquiry } = await handler(); await enquiry(ask(person), HOST); assert.equal((await enquiry(ask(person), HOST)).status, 200); assert.equal(inbox.length, 1);
 });
