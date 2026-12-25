@@ -292,9 +292,10 @@ export function check(site, { preview = false } = {}) {
   if (kind === 'saas-marketing' && !APP.some(type => siteTypes.has(type))) add('schema_software_missing');
 
   // ---------------------------------------------------------------- the main action
-  // Only where the site is there to be contacted or tried. The opening is everything above the
+  // Only where the site is there to be contacted or tried, and not yet live: after that the opening is
+  // the owner's choice, and nothing here should hold up a change to their opening hours. The opening is everything above the
   // first heading after the main one, and buttons that run a demonstration are not counted.
-  if (home?.main && ['service', 'hybrid', 'saas-marketing'].includes(kind)) {
+  if (home?.main && !site.state?.release && ['service', 'hybrid', 'saas-marketing'].includes(kind)) {
     const asks = node => all(node, 'form').some(form => form.attrs.role !== 'search' && all(form, 'input', 'textarea', 'select').some(field => !['hidden', 'submit', 'search'].includes(field.attrs.type)));
     const parts = [...walk(home.main)], top = parts.findIndex(item => item.tag === 'h1'), next = parts.findIndex((item, index) => index > top && item.tag === 'h2');
     const opening = next < 0 ? parts : parts.slice(0, next);

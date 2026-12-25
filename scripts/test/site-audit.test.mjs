@@ -205,8 +205,8 @@ test('a button is called what it says', async t => {
 });
 test('the first thing to press on the home page is the way to get in touch', async t => {
   const form = '<form action="/api/enquiry" method="post"><label for="e">Email</label><input id="e" name="email" type="email"><button>Send</button></form>';
-  const shop = (opening, { kind = 'service', extra = '' } = {}) => {
-    const project = finished(t); fs.writeFileSync(path.join(project, 'palate.project.json'), JSON.stringify({ profile: { productKind: kind } }));
+  const shop = (opening, { kind = 'service', extra = '', release } = {}) => {
+    const project = finished(t); fs.writeFileSync(path.join(project, 'palate.project.json'), JSON.stringify({ profile: { productKind: kind }, release }));
     const html = fs.readFileSync(path.join(project, 'dist/index.html'), 'utf8').replace(/<p>Call <a[\s\S]*?<\/p>/, '');
     for (const [name, body] of [['enquire', form], ['story', '<p>Our story.</p>']]) { fs.mkdirSync(path.join(project, 'dist', name)); fs.writeFileSync(path.join(project, 'dist', name, 'index.html'), html.replace('</main>', `${body}</main>`)); }
     fs.writeFileSync(path.join(project, 'dist/index.html'), html.replace('</main>', `${opening}<h2>More</h2><a href="/enquire/">Enquire</a>${extra}</main>`)); return project;
@@ -220,6 +220,7 @@ test('the first thing to press on the home page is the way to get in touch', asy
   assert.equal(await says(shop('<a href="#form">Book a visit</a>', { extra: `<section id="form">${form}</section>` })), false, 'the form is on this page');
   assert.equal(await says(shop(form)), false, 'the form is the opening');
   assert.equal(await says(shop('<a href="https://app.drains.example/start">Start a trial</a>', { kind: 'saas-marketing' })), false);
+  assert.equal(await says(shop('<a href="/story/">Our story</a>', { release: { url: 'https://www.harbourdrainco.example/' } })), false, 'a site already live keeps the opening its owner chose');
   assert.equal(await says(shop('<a href="/story/">Our story</a>', { kind: 'editorial' })), false, 'a magazine has no such action');
 });
 test('the headline carries the fact that matters most', async t => {
