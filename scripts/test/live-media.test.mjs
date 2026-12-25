@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { execute } from '../live/cli.mjs';
 import { readState } from '../live/project.mjs';
+import { connectorRefusal } from '../live/media.mjs';
 
 // A fake Higgsfield CLI and a local result server, so no test reaches a real account.
 const guard = fileURLToPath(new URL('../../hooks/palate-media-guard.mjs', import.meta.url));
@@ -23,7 +24,7 @@ if (args[0] === 'account') {
   if (env.FAKE_HF_SIGNED_OUT) { process.stderr.write('Error: No workspace selected.\\nHint: Run: hf workspace set <workspace_id>\\n'); process.exit(4); }
   process.stdout.write(JSON.stringify({ credits: Number(env.FAKE_HF_CREDITS || 1000), email: 'person@example.com', subscription_plan_type: 'ultra' }));
 } else if (args[0] === 'model' && args[1] === 'get') {
-  const schemas = { gpt_image_2: ['prompt', 'image_references', 'aspect_ratio', 'quality', 'resolution'], gpt_image_2_5: ['prompt', 'image_references', 'aspect_ratio', 'quality', 'resolution'], nano_banana_pro: ['prompt', 'image_references', 'aspect_ratio', 'resolution'], seedance_2_5: ['prompt', 'start_image', 'end_image', 'duration', 'resolution', 'generate_audio'], seedance_2_0: ['prompt', 'start_image', 'end_image', 'duration', 'mode', 'resolution', 'generate_audio'], seedance_2_0_mini: ['prompt', 'start_image', 'end_image', 'duration', 'generate_audio'], kling3_0: ['prompt', 'start_image', 'duration', 'mode', 'sound'] };
+  const schemas = { gpt_image_2_6: ['prompt', 'image_references', 'aspect_ratio', 'quality', 'resolution', 'background'], nano_banana_3: ['prompt', 'image_references', 'aspect_ratio', 'resolution', 'background'], kling_4_5_preview: ['prompt', 'start_image', 'end_image', 'duration', 'resolution'], kling4_0: ['prompt', 'start_image', 'end_image', 'duration', 'mode', 'resolution'], gpt_image_2: ['prompt', 'image_references', 'aspect_ratio', 'quality', 'resolution'], gpt_image_2_5: ['prompt', 'image_references', 'aspect_ratio', 'quality', 'resolution'], nano_banana_pro: ['prompt', 'image_references', 'aspect_ratio', 'resolution'], seedance_2_5: ['prompt', 'start_image', 'duration', 'mode', 'resolution', 'generate_audio'], seedance_2_0: ['prompt', 'start_image', 'end_image', 'duration', 'mode', 'resolution', 'generate_audio'], seedance_2_0_mini: ['prompt', 'start_image', 'end_image', 'duration', 'generate_audio'], kling3_0: ['prompt', 'start_image', 'duration', 'mode', 'sound'] };
   if (!schemas[args[2]] || (env.FAKE_HF_MISSING || '').split(',').includes(args[2])) { process.stderr.write('Error: unknown job type\\n'); process.exit(4); }
   process.stdout.write(JSON.stringify({ job_type: args[2], params: schemas[args[2]].map(name => ({ name })) }));
 } else if (args[0] === 'generate' && args[1] === 'cost') {
@@ -269,7 +270,9 @@ test('the guard keeps direct spend out of a live site and leaves everything else
   assert.match(mcp('mcp__plugin_studio_higgsfield__create_video_job').permissionDecisionReason, /Nobody has agreed/);
   assert.equal(mcp('mcp__higgsfield__get_balance'), null);
   await media(project, 'consent', { decision: 'images-100' });
-  assert.equal(mcp('mcp__higgsfield__generate_image'), null);
+  // A connector job is let through once it is held against the budget.
+  const { call } = await media(project, 'connector', still('a', 'held', { quoted: 1 }), 'held');
+  assert.equal(hook({ tool_name: 'mcp__higgsfield__generate_image', cwd: project, tool_input: { params: call.params } }), null);
   assert.match(bash('higgsfield generate create gpt_image_2 --prompt x').permissionDecisionReason, /palate\.mjs media generate/, 'consent never licenses bypassing the wrapper');
   await media(project, 'record', { model: 'x', credits: 100, purpose: 'All of it' });
   assert.match(mcp('mcp__higgsfield__generate_image').permissionDecisionReason, /budget for this site is spent/);
@@ -288,41 +291,41 @@ test('a need picks the first model that exists, accepts the job and fits, and re
   const { project } = await fixture(t);
   await media(project, 'consent', { decision: 'cap-300' });
   const first = await media(project, 'generate', still('a', 'one'));
-  assert.deepEqual([first.entry.need, first.entry.model, first.entry.skipped], ['still', 'gpt_image_2', []]);
+  assert.deepEqual([first.entry.need, first.entry.model, first.entry.skipped], ['still', 'gpt_image_2_6', []]);
   assert.deepEqual(first.entry.args.slice(0, 4), ['--quality', 'high', '--resolution', '2k']);
-  process.env.FAKE_HF_MISSING = 'gpt_image_2';
+  process.env.FAKE_HF_MISSING = 'gpt_image_2_6';
   const second = await media(project, 'generate', still('a', 'two'));
-  assert.equal(second.entry.model, 'gpt_image_2_5');
-  assert.deepEqual(second.entry.skipped, [{ model: 'gpt_image_2', reason: 'not in the live Higgsfield catalogue' }]);
+  assert.equal(second.entry.model, 'nano_banana_3');
+  assert.deepEqual(second.entry.skipped, [{ model: 'gpt_image_2_6', reason: 'not in the live Higgsfield catalogue' }]);
 });
 
 test('routing skips a model that lacks a required input or does not fit, and pins a chain to one model', async t => {
   const { project } = await fixture(t);
   await media(project, 'consent', { decision: 'cap-300' });
   await select(project);
-  process.env.FAKE_HF_COSTS = JSON.stringify({ seedance_2_5: 250, seedance_2_0: 40, kling3_0: 7.5 });
+  process.env.FAKE_HF_COSTS = JSON.stringify({ kling_4_5_preview: 250, kling4_0: 40, seedance_2_5: 7.5 });
   const leg = await media(project, 'generate', clip('leg-0'), 'leg-0');
-  assert.equal(leg.entry.model, 'seedance_2_5');
+  assert.equal(leg.entry.model, 'kling_4_5_preview');
   const fallback = await media(project, 'generate', clip('leg-1'), 'leg-1');
-  assert.equal(fallback.entry.model, 'seedance_2_0');
+  assert.equal(fallback.entry.model, 'kling4_0');
   assert.match(fallback.entry.skipped[0].reason, /costs about 250 credits and 50 of the agreed 300 remain/);
-  process.env.FAKE_HF_COSTS = JSON.stringify({ seedance_2_5: 10, seedance_2_0: 10, kling3_0: 7.5 });
-  // leg-1 fell back to seedance_2_0; seedance_2_5 now fits, but the chain keeps the film on one model.
+  process.env.FAKE_HF_COSTS = JSON.stringify({ kling_4_5_preview: 10, kling4_0: 10, seedance_2_5: 7.5 });
+  // leg-1 fell back to kling4_0; kling_4_5_preview now fits, but the chain keeps the film on one model.
   const connector = await media(project, 'generate', { need: 'film-connector', args: ['--prompt', 'Rise and glide'], purpose: 'Seam', dest: 'src/media/conn-0.mp4', chain: fallback.entry.op });
-  assert.deepEqual([connector.entry.model, connector.entry.args.slice(0, 6)], ['seedance_2_0', ['--mode', 'std', '--resolution', '1080p', '--generate_audio', 'false']]);
-  process.env.FAKE_HF_MISSING = 'seedance_2_5,seedance_2_0';
+  assert.deepEqual([connector.entry.model, connector.entry.args.slice(0, 4)], ['kling4_0', ['--mode', 'image-to-video', '--resolution', '1080p']]);
+  process.env.FAKE_HF_MISSING = 'kling_4_5_preview,kling4_0';
   const error = await media(project, 'generate', { need: 'film-connector', args: ['--prompt', 'x'], purpose: 'Seam', dest: 'src/media/conn-1.mp4' }).catch(value => value);
   assert.equal(error.code, 'MEDIA_UNAVAILABLE');
-  assert.match(error.message, /kling3_0: does not accept end_image/);
+  assert.match(error.message, /seedance_2_5: does not accept end_image/);
 });
 
 test('a quote routes and prices a need without spending', async t => {
   const { project, creates } = await fixture(t);
   await media(project, 'consent', { decision: 'cap-300' });
   await select(project);
-  process.env.FAKE_HF_COSTS = JSON.stringify({ seedance_2_5: 60 });
+  process.env.FAKE_HF_COSTS = JSON.stringify({ kling_4_5_preview: 60 });
   const quoted = await media(project, 'quote', { need: 'film-connector', args: ['--prompt', 'x', '--duration', '5'] });
-  assert.deepEqual([quoted.model, quoted.estimate, quoted.spent, creates()], ['seedance_2_5', 60, 0, 0]);
+  assert.deepEqual([quoted.model, quoted.estimate, quoted.spent, creates()], ['kling_4_5_preview', 60, 0, 0]);
 });
 
 test('a need takes only job flags, and a named model needs the reason the person asked for it', async t => {
@@ -332,4 +335,66 @@ test('a need takes only job flags, and a named model needs the reason the person
   await assert.rejects(media(project, 'generate', { ...still('a', 'one'), need: undefined, model: 'gpt_image_2', kind: 'image' }), /with the reason the person asked/);
   const named = await media(project, 'generate', { ...still('a', 'one'), need: undefined, model: 'nano_banana_pro', kind: 'image', reason: 'They asked for Nano Banana' });
   assert.deepEqual([named.entry.model, named.entry.override], ['nano_banana_pro', 'They asked for Nano Banana']);
+});
+
+// The Higgsfield connector, for people without the CLI.
+const CONNECTOR = 'mcp__0b1c2d3e-0000-4000-8000-000000000000__';
+async function connected(t, decision = 'cap-300') {
+  const made = await fixture(t);
+  process.env.PATH = '/usr/bin:/bin'; // no Higgsfield CLI here
+  await media(made.project, 'consent', { decision, balance: 1000 });
+  return made;
+}
+test('without the CLI, the connector does the same job inside the same cap', async t => {
+  const { project } = await connected(t);
+  const priced = await media(project, 'connector', still('a', 'one'));
+  assert.deepEqual(priced.price, { tool: 'estimate_image_cost', params: { model: 'gpt_image_2_6', quality: 'high', resolution: '2k', prompt: 'A clay world, no text', aspect_ratio: '3:2' } });
+  assert.equal(priced.spent, 0, 'pricing holds nothing');
+  assert.match(connectorRefusal(project, `${CONNECTOR}generate_image`, { params: { model: 'gpt_image_2_6' } }), /media connector/, 'pricing alone does not open the gate');
+  const held = await media(project, 'connector', still('a', 'one', { quoted: 2 }), 'one');
+  assert.deepEqual([held.call.tool, held.call.params.model, held.spent], ['generate_image', 'gpt_image_2_6', 2]);
+  assert.match(connectorRefusal(project, `${CONNECTOR}generate_image`, { params: { model: 'veo' } }), /media connector/, 'another model is another job');
+  assert.match(connectorRefusal(project, `${CONNECTOR}generate_video`, { params: { model: 'gpt_image_2_6' } }), /media connector/);
+  assert.match(connectorRefusal(project, `${CONNECTOR}generate_image`, { params: { ...held.call.params, count: 4 } }), /one at a time/);
+  assert.match(connectorRefusal(project, `${CONNECTOR}generate_image_batch`, { requests: [held.call.params] }), /one at a time/);
+  assert.equal(connectorRefusal(project, `${CONNECTOR}generate_image`, { params: held.call.params }), null);
+  assert.match(connectorRefusal(project, `${CONNECTOR}generate_image`, { params: held.call.params }), /already been sent once/, 'one held job is one call');
+  const saved = await media(project, 'record', { credits: 2.5, url: process.env.FAKE_HF_URL }, 'one');
+  assert.equal(saved.spent, 2.5);
+  assert.ok(fs.existsSync(path.join(project, 'src/directions/a/media/one.png')));
+});
+test('the connector holds the cap, uploads by id, and forgets a call that never started', async t => {
+  const { project } = await connected(t, 'images-100');
+  await refused(media(project, 'connector', still('a', 'big', { quoted: 101 }), 'big'), 'MEDIA_BUDGET');
+  fs.mkdirSync(path.join(project, 'src/photos'), { recursive: true }); fs.writeFileSync(path.join(project, 'src/photos/jug.png'), PNG);
+  const cut = { need: 'cutout-photo', args: ['--image-references', 'src/photos/jug.png'], purpose: 'Their jug', direction: 'a', dest: 'src/directions/a/media/jug.png' };
+  assert.deepEqual((await media(project, 'connector', cut)).uploads, ['src/photos/jug.png']);
+  const id = '11111111-2222-4333-8444-555555555555';
+  const held = await media(project, 'connector', { ...cut, args: ['--image-references', id], quoted: 1 }, 'cut');
+  assert.deepEqual(held.call, { tool: 'remove_background', params: { media_id: id, media_type: 'image' } });
+  assert.equal(connectorRefusal(project, `${CONNECTOR}remove_background`, { params: held.call.params }), null);
+  const undone = await media(project, 'record', { credits: 0 }, 'cut');
+  assert.equal(undone.spent, 0);
+  await media(project, 'connector', { ...cut, args: ['--image-references', id], quoted: 1 }, 'cut-again');
+});
+test('a 3D object is priced by its own tool and sent with real numbers', async t => {
+  const { project } = await connected(t); await select(project);
+  const cube = { need: 'object-3d', args: ['--prompt', 'A tile'], purpose: 'Spinning tile', dest: 'src/media/tile.glb' };
+  const { price } = await media(project, 'connector', cube);
+  assert.deepEqual(price, { tool: 'generate_3d', params: { model: 'tripo_h3_5_text_to_3d', face_limit: 40000, prompt: 'A tile', get_cost: true } });
+  assert.equal(connectorRefusal(project, `${CONNECTOR}generate_3d`, { params: price.params }), null, 'asking the price is free');
+  assert.match(connectorRefusal(project, `${CONNECTOR}generate_3d`, { params: { ...price.params, get_cost: false } }), /media connector/);
+});
+test('the connector is refused before anyone agrees, after a no, and is left alone otherwise', async t => {
+  const { project } = await fixture(t);
+  const ask = (tool, input = { params: { model: 'x' } }) => connectorRefusal(project, `${CONNECTOR}${tool}`, input);
+  assert.match(ask('generate_video'), /Nobody has agreed/);
+  for (const tool of ['estimate_image_cost', 'balance', 'models_explore', 'jobs_wait', 'show_generations', 'media_upload', 'media_confirm']) assert.equal(ask(tool), null, tool);
+  assert.match(ask('generate_image', { params: { get_cost: true } }), /Nobody has agreed/, 'the connector ignores get_cost on a generation, so it is no way round');
+  await media(project, 'consent', { decision: 'declined' });
+  assert.match(ask('generate_image'), /said no/);
+  await media(project, 'consent', { decision: 'cap-300' });
+  for (const tool of ['generate_image', 'soul_train_wizard', 'show_characters', 'a_tool_added_tomorrow']) assert.match(ask(tool), /media connector/, `${tool} needs a held job`);
+  await media(project, 'consent', { decision: 'declined' });
+  await refused(media(project, 'connector', still('a', 'one', { quoted: 2 }), 'one'), 'MEDIA_DECLINED');
 });

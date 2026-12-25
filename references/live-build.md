@@ -33,7 +33,9 @@ Decide these before drawing anything:
 - **The strongest fact:** the one thing in the client's material a rival couldn't say. It goes in the headline or the line under it, in plain words.
 - **The one action:** what a ready visitor does next. It's the first thing to press on the home page, worded the same everywhere, and one press from the form. Anything playful looks like part of the picture, not another button.
 
-Build each direction around one moment only this business could have: something the visitor does or scrolls through, on the biggest thing on the page, that shows them how the business works or why it's worth their time. An entrance effect isn't it. It works by touch, the first frame is a finished picture before any script runs, and people who ask for less movement get a version made for them.
+**Colour is decided here, before you have any in mind.** Run `node scripts/palate.mjs palette --input <file>` with the client's own colours, a photo, or two or three real things from their work and what colour each is. Open the picture it makes, then choose: each direction takes its own palette, at the shares it gives.
+
+Then find each direction's signature moment with [interactive-motion.md](interactive-motion.md): something only this business could have, played by the visitor, on the biggest thing on the page.
 
 Each direction lives in `src/directions/<id>/index.astro` with its own parts. They differ in composition, order and interaction, not only in colour and type. Anything in `public/` or shared source belongs to all of them, and changing it means opening each one again. Show the idea in the opening and one useful exploration, with real content. Leave whole catalogues, carts and form delivery until one is chosen. A preview never implies an order or message that went nowhere.
 
@@ -57,7 +59,9 @@ A later change to shared source or to the profile makes the chosen option's reco
 
 ## 5. Prove it
 
-Build, then run `node scripts/palate.mjs verify` with its input. It needs all of these on the current build:
+Build, then run `motion check`: it opens the site at phone size and finds words covered, cut off or caught halfway. Fix what it finds, and look yourself at anything it says it couldn't tell. `verify` doesn't run it for you.
+
+Then run `node scripts/palate.mjs verify` with its input. It needs all of these on the current build:
 
 - `npm run check`, `npm run build` and `system check`.
 - `seo check`, which runs the whole site audit and says in plain words what to fix.

@@ -156,7 +156,7 @@ test('a finished site keeps the rules, and going live has one order', () => {
 
 // What a normal new build loads, held to a number. A rule added to one of these pages has to take
 // the place of another. The figures are words, and each has a little room and no more.
-const ROOM = { [entry]: 620, 'references/live-build.md': 1500, 'references/site-system.md': 800, 'references/critic-review.md': 650, 'agents/palate-critic.md': 850, 'references/local-grade.md': 420, 'references/release.md': 310 };
+const ROOM = { [entry]: 620, 'references/live-build.md': 1500, 'references/interactive-motion.md': 420, 'references/site-system.md': 700, 'references/critic-review.md': 650, 'agents/palate-critic.md': 850, 'references/local-grade.md': 420, 'references/release.md': 310 };
 test('the pages a new build reads stay short', () => {
   const words = file => read(file).split(/\s+/).filter(Boolean).length;
   for (const [file, most] of Object.entries(ROOM)) assert.ok(words(file) <= most, `${file} is ${words(file)} words and has room for ${most}: take something out before adding`);
