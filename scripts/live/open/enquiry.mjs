@@ -10,7 +10,7 @@ import { readPage, readSite, isLocal } from '../audit/site.mjs';
 import { boxesOf, enquiries, formsOf, liveAt, pressedOn, stamp, testsIn, toTheOwner, NOBODY, RECORD } from '../audit/enquiries.mjs';
 import { pressForms } from '../audit/forms.mjs';
 import { fillAndSend, listen, outcome } from './fill.mjs';
-import { openBrowser } from '../motion/browser.mjs';
+import { press, startBrowser } from '../audit/press.mjs';
 
 const SETTINGS = 'enquiries.json', ADDRESS = '/api/enquiry', TRIES = 5;
 const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>".]{2,}$/;
@@ -28,7 +28,7 @@ export async function reaching(project, { press = true } = {}) {
   const sent = formsOf(site), own = sent.some(form => form.to === ADDRESS) && Boolean(settings(project)); if (!sent.length) return { answer: 'no form', say: '', to, forms: 0, own };
   let found = enquiries(site);
   // Something that sends the form has changed. Press its button once, and remember what came of it.
-  if (press && found.press?.length) { const came = pressedOn(site, await pressForms(site, found.press)), open = readOpen(project); if (Object.keys(came).length) { saveOpen(project, { ...open, pressed: Object.fromEntries([...Object.entries(open.pressed || {}), ...Object.entries(came)].slice(-40)) }); found = enquiries(site); } }
+  if (press && found.press?.length) { const pressed = await pressForms(site, found.press), came = pressedOn(site, pressed.came), open = readOpen(project); if (pressed.silent) found = enquiries(site, { silent: true, pressed: came }); if (Object.keys(came).length) { saveOpen(project, { ...open, pressed: Object.fromEntries([...Object.entries(open.pressed || {}), ...Object.entries(came)].slice(-40)) }); found = enquiries(site, { silent: pressed.silent }); } }
   if (found.answer === 'yes') return { answer: 'yes', say: '', to: found.test.to || to, seenAt: found.test.at, forms: sent.length, own };
   // A form an older site sends somewhere else may have worked for years. All that's known is that nobody has checked.
   const say = found.why === 'nowhere' && own ? NOBODY : found.why === 'nowhere' && /nothing in this project answers/.test(found.say) ? found.say : found.say || (own ? NOBODY : UNCHECKED);
@@ -52,7 +52,7 @@ const on = page => (page === '/' ? 'the home page' : page), origin = url => { tr
 /** Our receiver says yes in these words, and only once the email service has the message. Any other answer is a no. */
 const accepted = ({ status, text }) => { if (status !== 200) return false; try { return JSON.parse(text).ok === true; } catch { return /your message has been sent/i.test(text); } }, answerIn = ({ text }) => { try { return String(JSON.parse(text).say || ''); } catch { return text.replace(/<title>[^]*?<\/title>|<style>[^]*?<\/style>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160); } };
 /** One message through one live form, after the owner's yes. The next one nobody has seen arrive, unless `form` says which. */
-export async function sendTest(project, input, { browse = openBrowser, patience = 60 } = {}) {
+export async function sendTest(project, input, { browse = startBrowser, patience = 60 } = {}) {
   if (typeof input.agreed !== 'string' || !input.agreed.trim()) fail('Ask the owner first: "Can I send one test message through your form, so we know it reaches you?" Then run this with {"agreed":"<what they said>"}.');
   const site = await readSite(project), { to = '' } = settings(project) || {}, release = site.state?.release, live = site.missing ? null : liveAt(site), address = input.url || release?.url || live?.address;
   if (!address) return { ok: false, say: ['The site isn\'t online yet, so there\'s no live form to try.'], next: 'Put it online first, record it with `release`, then try the form. `open` shows the steps.' };
@@ -69,14 +69,15 @@ export async function sendTest(project, input, { browse = openBrowser, patience 
   if (away && input.form !== item.to) return { ok: false, say: [`The form on ${on(item.page.address)} sends to ${away}, another company. Can I send one test message through it?`], next: `Only after a yes to that: {"agreed":"<what they said>","form":"${item.to}"}.` };
   const word = `${WORDS[crypto.randomInt(WORDS.length)]} ${WORDS[crypto.randomInt(WORDS.length)]}`, index = item.page.of('form').indexOf(item.form), ours = item.to === ADDRESS && Boolean(settings(project)); let browser, problem = '', said = null, heard = null;
   try {
-    browser = await browse(); const tab = await browser.newPage({ width: 1280, height: 900 });
+    try { browser = await browse(); } catch (error) { if (error.code !== 'SILENT') throw error; return { ok: false, sent: false, say: [`I couldn't try the form, because ${error.message}. Nothing was sent.`], next: 'Try once more. If it happens again, ask the owner to fill the form in themselves, and to say when the message arrives.' }; }
+    const tab = await browser.newPage({ width: 1280, height: 900 });
     try {
       await tab.goto(new URL(item.page.address, opened).href); await wait(patience * 42);
       const found = await tab.run(async () => ({ html: await fetch(location.href).then(reply => reply.text()), origin: location.origin })), bare = url => new URL(url).host.replace(/^www\./, '');
       const page = readPage(String(found.html), item.page.address), theirs = page.of('form')[index], uses = one => [...one.of('script').map(node => node.attrs.src), ...one.rel('stylesheet').map(node => node.attrs.href)].filter(Boolean);
       if (bare(found.origin) !== bare(opened)) problem = `${new URL(at).host} sends people on to ${new URL(found.origin).host}, so nothing was sent`;
       else if (!theirs || boxesOf(theirs) !== boxesOf(item.form) || uses(item.page).some(one => !uses(page).includes(one))) problem = 'the form on the live page isn\'t the one here, so nothing was sent. Publish the finished site, then try again';
-      else { await tab.run(listen, ADDRESS); problem = (await tab.run(fillAndSend, index, { email: to || 'test@example.com', words: `This is a test of your website's form, sent by Claude. The words are ${word}.` }).catch(() => ({}))).problem || ''; }
+      else { await tab.run(listen, ADDRESS); problem = (await tab.run(fillAndSend, index, { email: to || 'test@example.com', words: `This is a test of your website's form, sent by Claude. The words are ${word}.` }).catch(() => ({}))).problem || await press(tab); }
       for (let i = 0; i < patience && !heard && !(said && !said.sent) && !problem; i++) { await wait(250); const now = await tab.run(outcome, index, ADDRESS).catch(() => null); said = now?.said || said; heard = now?.heard || heard; }
     } finally { await tab.close(); }
   } finally { await browser?.close(); }

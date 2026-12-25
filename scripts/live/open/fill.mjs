@@ -17,7 +17,8 @@ export async function fillAndSend(index, said) {
   if (!typed) return { problem: 'none of its boxes can be seen' };
   const button = [...form.querySelectorAll('button:not([type="button"]):not([type="reset"]), input[type="submit"]')].filter(el => !el.disabled && seen(el)).at(-1);
   if (!form.checkValidity()) return { problem: 'it wouldn\'t take the answers the test gave. Try it by hand.' };
-  if (button) button.click(); else form.requestSubmit(); return {};
+  // Pressed from outside the page, with the pointer (audit/press.mjs).
+  if (button) window.__palateButton = button; else form.requestSubmit(); return {};
 }
 /** Runs in the live page before its form is sent: keeps every answer that comes back from `address`, whoever asked for it. */
 export function listen(address) {

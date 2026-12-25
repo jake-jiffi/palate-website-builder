@@ -7,7 +7,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { all, inside, words } from './html.mjs';
 import { samePage } from './site.mjs';
-import { findBrowser, openBrowser } from '../motion/browser.mjs';
+import { findBrowser } from '../motion/browser.mjs';
+import { press, startBrowser, SILENT } from './press.mjs';
 import { within } from '../guard.mjs';
 
 const MARK = 'palatecheck'; // typed into every box, and looked for in what leaves
@@ -99,7 +100,8 @@ async function fillAndPress(index, mark, round) {
   window.__palateBefore = [...form.elements].filter(seen); window.__palateBroke = false;
   // With no button, pressing return sends a form only when there's one box to press it in.
   const off = !button && form.querySelector('button:not([type="button"]):not([type="reset"]), input[type="submit"], input[type="image"]'), boxes = [...form.elements].filter(el => el.tagName === 'INPUT' && /^(?:text|search|url|tel|email|password|date|month|week|time|datetime-local|number)$/.test(el.type));
-  if (button) button.click(); else if (off || boxes.length !== 1) return { problem: "it has no button that can be pressed" }; else form.requestSubmit();
+  // It's pressed from outside the page, with the pointer.
+  window.__palateButton = button || null; if (button) { /* next */ } else if (off || boxes.length !== 1) return { problem: "it has no button that can be pressed" }; else form.requestSubmit();
   return { known: known.size };
 }
 /** In the page, a moment later: did it act as if it had sent, or is it still asking for something? */
@@ -138,6 +140,7 @@ async function attempt(browser, stand, page, index, nobody, given) {
       still();
       const pressed = await tab.run(fillAndPress, index, MARK, round).catch(error => { if (/did not answer/.test(error.message)) throw error; return {}; }); // sending can take the page away
       if (pressed.problem) return { why: pressed.problem };
+      const blocked = await press(tab); if (blocked) return { why: blocked };
       for (let i = 0; i < 10; i++) { const found = await outcome(); if (found && !found.first && (found.to || i > 5)) return found; await wait(200); }
       state = await tab.run(afterwards, index).catch(() => ({})); if (state.more && !state.acted) continue;
       if (state.acted && !state.asking) break;
@@ -157,7 +160,7 @@ const EACH = 30_000, ALL = 60_000, TOO_LONG = 'it took too long to answer';
  * `sent` [{ page, form, to }] is where each of the others sends. Whether anybody is there is enquiries.mjs's question.
  */
 export async function tryForms(site, { browse = true, limit = EACH } = {}) {
-  const dead = [], unproven = [], sent = [], trials = new Map();
+  const dead = [], unproven = [], sent = [], trials = new Map(); let silent = false;
   for (const page of site.pages.filter(one => !one.lost)) for (const form of written(page)) {
     // One form in a footer is the same form on every page.
     const like = JSON.stringify([form.attrs.action, form.attrs.id, form.attrs.class, all(form, 'input', 'textarea', 'select').map(field => field.attrs.name)]), read = reading(site, page, form);
@@ -173,28 +176,29 @@ export async function tryForms(site, { browse = true, limit = EACH } = {}) {
     stand = await standIn(site.root);
     while (waiting.length) {
       const time = Math.min(limit, ALL - (Date.now() - began)); if (time < 5000) { cannot(waiting, TOO_LONG); break; }
-      stand.got.length = 0; browser ||= await openBrowser(); const mine = browser, one = waiting.shift();
+      stand.got.length = 0; browser ||= await startBrowser(); const mine = browser, one = waiting.shift();
       // A page that never lets go takes its browser with it. The next form gets a new one.
       const given = { up: false }, result = await within(time, () => attempt(mine, stand, one.page, one.index, one.nobody, given).catch(error => ({ why: /did not answer/.test(error.message) ? TOO_LONG : `it couldn't be tried: ${error.message}` })), async () => { given.up = true; browser = null; await mine.close(); return { why: TOO_LONG }; });
       if (result.to) sent.push({ page: one.page, form: one.form, to: result.to }); else if (result.dead) dead.push([one.page, result.dead]); else unproven.push([one.page, result.why]);
     }
-  } catch (error) { cannot(waiting, `it couldn't be tried: ${error.message}`); } finally { stand?.close(); await browser?.close(); }
-  return { dead, unproven, sent };
+  } catch (error) { silent = error.code === 'SILENT'; cannot(waiting, silent ? SILENT : `it couldn't be tried: ${error.message}`); } finally { stand?.close(); await browser?.close(); }
+  return { dead, unproven, sent, silent };
 }
 
-/** Presses each of these forms once, as a visitor would, against a stand-in: [{ item, to } or { item, why }]. For a form that sent before, and has changed since. A few at a time, so a form on every page doesn't take all day. */
+/** Presses each of these forms once, as a visitor would, against a stand-in: { came: [{ item, to } or { item, why }], silent }. For a form that sent before, and has changed since. A few at a time, so a form on every page doesn't take all day. A browser that never answers gets 28 seconds in all. */
 export async function pressForms(site, items, limit = ALL) {
-  if (!items.length || !findBrowser()) return []; const out = [], waiting = [...items], began = Date.now(); let browser;
+  const came = [], waiting = [...items], began = Date.now(), spent = () => Date.now() - began; let browser, silent = false; if (!items.length || !findBrowser()) return { came, silent };
   try {
-    browser = await openBrowser();
+    browser = await startBrowser();
     await Promise.all(Array.from({ length: Math.min(4, items.length) }, async () => {
       const stand = await standIn(site.root); try {
-        while (waiting.length && limit - (Date.now() - began) > 8000) {
+        while (waiting.length && !silent && limit - spent() > 8000) {
           const item = waiting.shift(), given = { up: false }; stand.got.length = 0;
-          out.push({ item, ...await within(Math.min(EACH, limit - (Date.now() - began)), () => attempt(browser, stand, item.page, item.page.of('form').indexOf(item.form), false, given).catch(error => ({ why: error.message })), async () => { given.up = true; return { why: TOO_LONG }; }) });
+          const result = await within(Math.min(EACH, limit - spent(), came.length ? EACH : Math.max(28_000 - spent(), 1000)), () => attempt(browser, stand, item.page, item.page.of('form').indexOf(item.form), false, given).catch(error => { if (!/did not answer|browser closed/.test(error.message)) return { why: error.message }; silent = true; return null; }), async () => { given.up = true; silent = true; return null; });
+          if (result) came.push({ item, ...result });
         }
       } finally { stand.close(); }
     }));
-  } catch { /* whatever wasn't pressed is still unknown */ } finally { await browser?.close(); }
-  return out;
+  } catch (error) { silent = error.code === 'SILENT'; } finally { browser?.close(); }
+  return { came, silent };
 }

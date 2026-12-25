@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { execute } from '../live/cli.mjs';
 import { audit } from '../live/audit/index.mjs';
 import { readSite } from '../live/audit/site.mjs';
@@ -63,6 +64,22 @@ for (const [name, [turn, sends]] of Object.entries(MOVES)) test(`pressing the bu
   if (sends) return; assert.match(now.say, /the form on the home page.*then one more test/); assert.match([...audited.tell, ...audited.findings.map(item => item.code)].join(' '), /then one more test|form_goes_nowhere|nothing in this project answers there/); const [open] = await guide(project); assert.equal(open, false); assert.doesNotMatch(read(project, 'GUIDE.md'), /You're open|A test enquiry reached/);
   const began = Date.now(); assert.notEqual((await reaching(project)).answer, 'yes'); assert.ok(Date.now() - began < 1500, 'pressed once, and remembered'); write(project, 'dist/index.html', html(body)); assert.equal((await reaching(project)).answer, 'yes', 'put back, it is the form that was proven');
 });
+// The form still sends. Nobody can reach it.
+const COVERS = {
+  'a cover over the whole screen': body => `<style>.cover { position: fixed; inset: 0; z-index: 9; background: white }</style>${body}<div class="cover"></div>`, 'a cover written on the element': body => `${body}<div style="position:fixed;inset:0;z-index:9"></div>`, 'a sticky bar that fills the screen': body => `${body}<nav style="position:sticky;bottom:0;height:100vh;margin-top:-100vh;z-index:9;background:white">Menu</nav>`,
+  'a button that ignores the pointer': body => `<style>button { pointer-events: none }</style>${body}`, 'a page that takes no input': body => body.replace('<form', '<form inert'),
+};
+for (const [name, turn] of Object.entries(COVERS)) test(`a real press is where the button is: ${name}`, { skip: !findBrowser() && 'no browser on this computer' }, async t => {
+  const body = form() + SENDER, project = await site(t, { '/': body }); release(project, LIVE); await prove(project); assert.equal((await reaching(project)).answer, 'yes'); write(project, 'dist/index.html', html(turn(body)));
+  const now = await reaching(project), audited = await audit(project); assert.equal(now.answer, 'not proven', now.say); assert.match(now.say, /something is in the way of its button|none of its boxes can be seen/); assert.notEqual(audited.enquiries, 'yes');
+});
+test('a browser that starts and never answers is given up on, and never counts as a pass', async t => {
+  const body = form() + SENDER, project = await site(t, { '/': body }); release(project, LIVE); await prove(project); write(project, 'dist/index.html', html(`<style>form { color: red }</style>${body}`));
+  const dead = path.join(path.dirname(project), 'browser.mjs'); fs.writeFileSync(dead, `#!${process.execPath}\nimport net from 'node:net'; const server = net.createServer(() => {}); server.listen(0, '127.0.0.1', () => process.stderr.write('DevTools listening on ws://127.0.0.1:' + server.address().port + '/x\\n')); setTimeout(() => process.exit(), 120000);\n`, { mode: 0o755 });
+  const palate = path.resolve(import.meta.dirname, '../palate.mjs'), cli = (...args) => { const began = Date.now(), run = spawnSync(process.execPath, [palate, ...args, '--project', project], { encoding: 'utf8', timeout: 100_000, env: { ...process.env, PALATE_BROWSER: dead } }); return { said: run.stdout, took: Date.now() - began, signal: run.signal }; };
+  const open = cli('open'); assert.equal(open.signal, null); assert.ok(open.took < 34_000, `${open.took}ms`); const told = JSON.parse(open.said); assert.equal(told.open, false); assert.match(told.enquiries, /I couldn't check that .* still sends, because the browser on this computer didn't answer/); assert.match(read(project, 'GUIDE.md'), /couldn't check/); assert.doesNotMatch(read(project, 'GUIDE.md'), /You're open/);
+  const audited = cli('audit'); assert.equal(audited.signal, null); assert.ok(audited.took < 34_000, `${audited.took}ms`); assert.match(audited.said, /couldn't check|didn't answer/);
+});
 test('a form hidden on one page only is found, and one nobody could press isn\'t called proven', { skip: !findBrowser() && 'no browser on this computer' }, async t => {
   const body = form() + SENDER, project = await site(t, { '/': body, '/contact/': body }); release(project, LIVE); await prove(project); assert.equal((await reaching(project)).answer, 'yes'); write(project, 'dist/contact/index.html', html(`<style>main { visibility: hidden }</style>${body}`)); const now = await reaching(project, { press: false }); assert.equal(now.answer, 'not proven'); assert.match(now.say, /has changed since the last test, and nobody has pressed its button/);
   const pressed = await reaching(project); assert.equal(pressed.answer, 'not proven'); assert.match(pressed.say, /the form on \/contact\//);
@@ -90,7 +107,7 @@ test('a form that only its script can send is never left out beside one that wor
 });
 
 /** A browser that isn't one: it hands back the live page and says what the form said. */
-const browserFor = (live, { said = { sent: true, text: '' }, heard = { status: 200, text: '{"ok":true}' }, lands = null, log = [] } = {}) => async () => ({ close() {}, newPage: async () => { let at = ''; return { goto: async url => { at = url; log.push(url); }, close() {}, run: async (work, ...given) => { const text = String(work); if (/outside\.open|fetch\(location/.test(text)) return { html: live(new URL(at).pathname), origin: lands || new URL(at).origin }; if (/dataset\.result/.test(text)) return { said, heard }; if (/window\.fetch = /.test(text)) return null; log.push(given[1].words); return {}; } }; } });
+const browserFor = (live, { said = { sent: true, text: '' }, heard = { status: 200, text: '{"ok":true}' }, lands = null, log = [] } = {}) => async () => ({ close() {}, newPage: async () => { let at = ''; return { goto: async url => { at = url; log.push(url); }, close() {}, run: async (work, ...given) => { const text = String(work); if (/outside\.open|fetch\(location/.test(text)) return { html: live(new URL(at).pathname), origin: lands || new URL(at).origin }; if (/dataset\.result/.test(text)) return { said, heard }; if (/window\.fetch = |__palateButton; window/.test(text)) return null; log.push(given[1].words); return {}; } }; } });
 const wordIn = log => /The words are ([A-Z ]+)\./.exec(log.findLast(line => /The words are/.test(line)))[1];
 test('one test goes through one form, and never to another company unasked', async t => {
   const news = '<form action="https://news.example/join" method="post"><input type="email" name="email"></form>', project = await site(t, { '/': news + form() }), log = []; release(project, LIVE);

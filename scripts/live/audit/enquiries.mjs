@@ -11,6 +11,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { samePage } from './site.mjs';
 import { walk } from './html.mjs';
+import { SILENT } from './press.mjs';
 
 export const RECORD = '.palate/open.json';
 const RECEIVER = '/api/enquiry', BEHIND = ['src/launch/enquiry.mjs', 'src/launch/Enquiry.astro', 'api/enquiry.js', 'functions/api/enquiry.js', 'netlify/functions/enquiry.mjs'];
@@ -45,11 +46,11 @@ const print = value => createHash('sha256').update(typeof value === 'string' ? v
 const boxes = form => [...walk(form)].filter(item => ['input', 'textarea', 'select'].includes(item.tag) && item.attrs.name);
 /** A form's boxes, as whoever receives it sees them. Its words can change and it's the same form. */
 export const boxesOf = form => print([...new Set(boxes(form).map(({ tag, attrs }) => JSON.stringify([tag, (attrs.type || '').toLowerCase(), attrs.name, 'required' in attrs, 'disabled' in attrs, attrs.pattern || '', attrs.minlength || '', attrs.maxlength || '', attrs.type === 'hidden' ? attrs.value || '' : ''])))].sort().concat((form.attrs.method || '').toLowerCase(), 'data-enquiry' in form.attrs ? 'ours' : ''));
-const WORDED = /^(?:data-sent|data-other|placeholder|title|aria-label|alt)$/, tagOf = node => [node.tag, Object.entries(node.attrs).filter(([name]) => !WORDED.test(name)).sort()];
-/** Everything that decides whether pressing its button sends it: its markup and what it sits in, and the page's scripts and styles. Words can change. */
+const WORDED = /^(?:data-sent|data-other|data-hours[\w-]*|placeholder|title|aria-label|alt|href|src|srcset|content|datetime)$/, tagOf = node => [node.tag, Object.entries(node.attrs).filter(([name]) => !WORDED.test(name)).sort()];
+/** Everything that decides whether a person can press its button and send it: what the page is made of, since anything on it can sit in the way, and its scripts and styles. Words can change. */
 export function sendsBy(site, { page, form }) {
-  const file = href => (href && !/^(?:https?:)?\/\//.test(href) ? site.text(href.split(/[?#]/)[0]) : null) ?? href ?? '', above = []; for (let up = form.parent; up?.tag; up = up.parent) above.push(tagOf(up));
-  return print([[...walk(form)].filter(node => node.tag && node.tag !== 'option').map(tagOf), above, page.of('script').filter(node => !/json/.test(node.attrs.type || '')).map(node => (node.attrs.src ? file(node.attrs.src) : node.raw || '')), page.rel('stylesheet').map(node => file(node.attrs.href)), page.of('style').map(node => node.raw || '')]);
+  const file = href => (href && !/^(?:https?:)?\/\//.test(href) ? site.text(href.split(/[?#]/)[0]) : null) ?? href ?? '', made = page.elements.filter(node => !['option', 'script', 'style', 'meta', 'link', 'title'].includes(node.tag)).map(tagOf);
+  return print([page.of('form').indexOf(form), made, page.of('script').filter(node => !/json/.test(node.attrs.type || '')).map(node => (node.attrs.src ? file(node.attrs.src) : node.raw || '')), page.rel('stylesheet').map(node => file(node.attrs.href)), page.of('style').map(node => node.raw || '')]);
 }
 /** A form with a sender of its own depends on the page's scripts as well. */
 const sender = ({ page, form }) => ('data-enquiry' in form.attrs ? '' : print(page.of('script').filter(item => !/json/.test(item.attrs.type || '')).map(item => item.attrs.src || item.raw || '')));
@@ -82,7 +83,7 @@ const wentHome = ({ item, to }) => { if (!to) return false; const key = formKey(
 /** What came of pressing the forms that have changed since they were proven, by what sends them: { [sendsBy]: '' or why not }. */
 export const pressedOn = (site, results) => Object.fromEntries(results.map(one => [sendsBy(site, one.item), wentHome(one) ? '' : one.dead ? 'nothing was sent' : one.to ? 'it went somewhere else' : one.why?.startsWith('I pressed') ? 'nothing happened' : one.why || 'nothing happened']));
 /** Is this form's proof still about this site? { proven } or { why, say }. */
-function judge(site, item, kinds, pressed) {
+function judge(site, item, kinds, pressed, silent) {
   const now = stamp(site, item), tests = testsIn(site.project).filter(one => one.form === now.form), same = one => one.boxes === now.boxes && one.sender === now.sender, mine = tests.filter(same), live = liveAt(site);
   const test = mine.findLast(one => one.inbox === now.inbox && one.receiver === now.receiver && one.address === live?.address && one.production) || mine.at(-1), again = 'so it needs one more test.';
   if (!test) {
@@ -94,7 +95,7 @@ function judge(site, item, kinds, pressed) {
   const say = test.inbox !== now.inbox ? ['inbox', 'The inbox has changed since the last test'] : test.receiver !== now.receiver ? ['receiver', 'What receives your form has changed since the last test'] : !live ? ['offline'] : !test.production ? ['preview', 'The last test went through a preview and not your live site'] : test.address !== live.address ? ['address', `The last test was at ${hostName(test.address)}, and your site is at ${hostName(live.address)} now`] : hostKey(test.host) !== hostKey(live.host) ? ['host', `Your site has moved to ${({ vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare' })[hostKey(live.host)] || live.host || 'another host'} since the last test`] : null;
   if (!say) for (const each of item.all) {
     const by = sendsBy(site, each), came = pressed[by]; if (test.sends?.includes(by) || came === '') continue; const where = `the form on ${place(each.page)}`;
-    return came === undefined ? { why: 'unpressed', test, press: item.all.filter(one => one.form && ![...(test.sends || []), ...Object.keys(pressed)].includes(sendsBy(site, one))), say: `What sends ${where} has changed since the last test, and nobody has pressed its button to see. It needs that, or one more test.` } : { why: 'pressed', test, say: `I pressed the button on ${where} and it didn't send: ${came}. It needs putting right, then one more test.` };
+    return came === undefined ? { why: 'unpressed', test, press: item.all.filter(one => one.form && ![...(test.sends || []), ...Object.keys(pressed)].includes(sendsBy(site, one))), say: silent ? `I couldn't check that ${where} still sends, because ${SILENT}. Its page has changed since the last test, so it needs one more.` : `The page with ${where} has changed since the last test, and nobody has pressed its button to see. It needs that, or one more test.` } : { why: 'pressed', test, say: `I pressed the button on ${where} and it didn't send: ${came}. It needs putting right, then one more test.` };
   }
   return say ? { why: say[0], test, say: say[0] === 'offline' ? 'Your site isn\'t online yet. Once it is, it needs one more test.' : `${say[1]}, ${again}` } : { proven: true, test };
 }
@@ -103,7 +104,7 @@ const refused = (site, { form, to }) => to === RECEIVER && Boolean(form) && fs.e
 export const REFUSED = 'it has no box for an email address or a phone number, so it turns every message away';
 
 /** `sent`: what each form was seen to do, as [{ page, form, to }]. `to` is an address, or 'netlify' for a form the host collects. */
-export function enquiries(site, { sent = [], dead = [], unproven = [], pressed = {} } = {}) {
+export function enquiries(site, { sent = [], dead = [], unproven = [], pressed = {}, silent = false } = {}) {
   const known = { ...(json(path.join(site.project, RECORD))?.pressed || {}), ...pressed };
   const kinds = toTheOwner(site, sent), lost = [], never = kinds.filter(item => refused(site, item));
   for (const { page, to } of kinds) {
@@ -111,7 +112,7 @@ export function enquiries(site, { sent = [], dead = [], unproven = [], pressed =
   }
   if (dead.length || lost.length) return { answer: 'no', why: 'nowhere', kinds, say: lost.length ? `${NOBODY} ${[...new Set(lost.map(item => item.say))].slice(0, 2).join(' ')} Want me to connect it to your inbox?` : NOBODY };
   if (never.length) return { answer: 'no', why: 'refused', kinds, refused: never.map(item => item.page), say: `The form on ${place(never[0].page)} has a fault: ${REFUSED}. Want me to add one?` };
-  const judged = kinds.map(item => ({ item, ...judge(site, item, kinds, known) })), open = judged.filter(one => !one.proven), worst = open.find(one => one.why === 'lost') || open.find(one => one.say) || open[0], some = judged.some(one => one.proven);
+  const judged = kinds.map(item => ({ item, ...judge(site, item, kinds, known, silent) })), open = judged.filter(one => !one.proven), worst = open.find(one => one.why === 'lost') || open.find(one => one.say) || open[0], some = judged.some(one => one.proven);
   if (!judged.length) return { answer: 'not proven', why: 'untried', kinds, say: '' };
   if (!worst) { const last = judged.map(one => one.test).sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1); return unproven.every(([page]) => kinds.some(item => item.page === page)) ? { answer: 'yes', kinds, say: '', test: last } : { answer: 'not proven', why: 'untried', kinds, say: '' }; }
   return { answer: worst.why === 'lost' ? 'no' : 'not proven', why: worst.why, kinds, next: worst.item, test: worst.test, press: judged.flatMap(one => one.press || []), say: worst.say || (some ? `Nobody has seen an enquiry arrive from the form on ${place(worst.item.page)} yet.` : '') };

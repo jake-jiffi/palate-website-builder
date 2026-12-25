@@ -41,7 +41,7 @@ export async function audit(project, { preview = false, now = Date.now(), detail
     const site = await readSite(project);
     result = site.missing ? { found: [{ code: site.missing, page: null, detail: '' }], notes: [], pages: 0 } : check(site, { preview });
     if (!site.missing) {
-      const forms = await tryForms(site, { browse }); let reached = enquiries(site, forms); if (browse && reached.press?.length) reached = enquiries(site, { ...forms, pressed: pressedOn(site, await pressForms(site, reached.press)) });
+      const forms = await tryForms(site, { browse }); let reached = enquiries(site, forms); if (browse && reached.press?.length) { const { came, silent } = forms.silent ? { came: [], silent: true } : await pressForms(site, reached.press); reached = enquiries(site, { ...forms, silent, pressed: pressedOn(site, came) }); }
       const secrets = privateIn(site.root).filter(item => item.level === 'unsure');
       result.found.push(...forms.dead.map(([page, detail]) => ({ code: 'form_goes_nowhere', page: page.address, detail })));
       result.found.push(...(reached.refused || []).map(page => ({ code: 'form_goes_nowhere', page: page.address, detail: REFUSED })));
