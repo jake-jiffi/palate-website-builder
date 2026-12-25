@@ -28,7 +28,7 @@ Options explore freely. The system starts at the pick: codify it before building
 
 - **First:** `node scripts/palate.mjs system guide` prints what the site is made of. A new page matches the middle of its siblings and has a scene of its own; `system compare --page <route>` measures that.
 - **A new part:** put it in the style guide with every state, then use it.
-- **A new colour or size:** `system add` names it, checks it can be read and shows it in the guide. A value for one place only is added with `"once":"<why>"`. A comment beside a literal excuses nothing.
+- **A new colour or size:** `system add` names it, checks it can be read and shows it in the guide. A value for one place only is added with `"once":"<why>"`.
 - **A different value:** change the token. Every page follows.
 - **When you finish:** `node scripts/palate.mjs keep --event edit`, and `--event publish` before it goes live. It writes only in CSS and lists the rest. Keep what the owner asked for, by the route it names; quietly match what you chose.
 

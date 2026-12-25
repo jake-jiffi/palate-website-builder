@@ -53,11 +53,11 @@ for (const [ask, css, kept] of [
 });
 test('bold stays bold, and a soft black shadow is a shadow', async t => {
   const project = await site(t); style(project, 'strong { font-weight: 900; } .card { box-shadow: 0 2px 8px rgba(0,0,0,.2); }'); const answer = await editDone(project);
-  assert.match(read(project, about), /strong \{ font-weight: var\(--weight-strong\); \}.*rgba|strong \{ font-weight: var\(--weight-strong\); \} \.card \{ box-shadow: 0 2px 8px color-mix/s); assert.deepEqual(answer.say, []);
+  assert.match(read(project, about), /strong \{ font-weight: var\(--weight-strong\); \}.*rgba|strong \{ font-weight: var\(--weight-strong\); \} \.card \{ box-shadow: 0 2px 8px color-mix/s); assert.deepEqual([answer.say, answer.left], [[], []]);
 });
 test('print, high contrast and system colours are left to the people who need them', async t => {
   const project = await site(t); style(project, '@media print { body { background: #fff; color: #000; font-size: 11pt; } h1 { font-size: 16pt; } } @media (prefers-contrast: more) { p { color: #000; background: #fff; } } @media (forced-colors: active) { a { color: red; } }');
-  const before = read(project, about); assert.deepEqual((await editDone(project)).say, []); assert.equal(read(project, about), before);
+  const before = read(project, about); const answer = await editDone(project); assert.deepEqual([answer.ok, answer.say, answer.left], [true, [], []]); assert.equal(read(project, about), before);
 });
 
 test('a fix never changes a word people read', async t => {
