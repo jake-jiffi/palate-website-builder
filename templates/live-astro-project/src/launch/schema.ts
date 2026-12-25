@@ -1,6 +1,7 @@
 // Structured data built only from facts the client gave. Each helper drops what is blank, so a
 // missing fact is missing and never guessed. Pass the result to BaseLayout's jsonLd.
 import { site } from '../site';
+import { special } from './hours.mjs';
 
 type Node = Record<string, unknown>;
 const empty = (value: unknown): boolean => value === undefined || value === null || value === '' || value === false
@@ -17,12 +18,16 @@ const maker = () => ({ '@id': businessId() });
 /** A price as search engines read it: '$1,200' becomes 1200. */
 const amount = (price?: string | number) => (price === undefined || price === '' ? undefined : Number(String(price).replace(/[^\d.]/g, '')) || undefined);
 
+const hhmm = (at: number) => `${String(Math.floor((at % 1440) / 60)).padStart(2, '0')}:${String(at % 60).padStart(2, '0')}`;
+/** A day that is different. Closed all day is written as opening and closing at midnight, as Google reads it. */
+const oneDay = ({ date, times }: { date: string; times: [number, number][] }) => ({ '@type': 'OpeningHoursSpecification', validFrom: date, validThrough: date, opens: hhmm(times[0]?.[0] ?? 0), closes: hhmm(times[times.length - 1]?.[1] ?? 0) });
+
 export function business(): Node {
   const { business: b } = site, a = b.address;
   const place = clean({ '@type': 'PostalAddress', streetAddress: a.street, addressLocality: a.suburb, addressRegion: a.state, postalCode: a.postcode, addressCountry: a.country });
   // A street address makes it a place people can go. Nothing else does.
   const type = b.type === 'Organization' && a.street ? 'LocalBusiness' : b.type;
-  return clean({ '@type': type, '@id': businessId(), name: site.name, url: at('/'), description: site.summary || site.description, telephone: b.telephone, email: b.email, address: Object.keys(place).length > 1 ? place : undefined, areaServed: b.areas, openingHours: type === 'Organization' ? undefined : b.hours, sameAs: b.profiles });
+  return clean({ '@type': type, '@id': businessId(), name: site.name, url: at('/'), description: site.summary || site.description, telephone: b.telephone, email: b.email, address: Object.keys(place).length > 1 ? place : undefined, areaServed: b.areas, openingHours: type === 'Organization' ? undefined : b.hours, specialOpeningHoursSpecification: type === 'Organization' ? undefined : special(b.otherDays ?? []).map(oneDay), sameAs: b.profiles });
 }
 interface Offered { name: string; description?: string; price?: string | number; from?: boolean; currency?: string }
 const offer = ({ price, from, currency = 'AUD' }: Offered, more: Node = {}) => {
