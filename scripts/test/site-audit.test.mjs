@@ -13,6 +13,7 @@ import { questions, check } from '../live/audit/checks.mjs';
 import { allowed, readSitemap, policyAllows, everyPageHeaders } from '../live/audit/rules.mjs';
 import { audit, EXCEPTIONS } from '../live/audit/index.mjs';
 import { WORDS } from '../live/audit/words.mjs';
+import { auditFinished } from '../live/audit/publish.mjs';
 import { probeRelease, factsCheck } from '../live/gates.mjs';
 import { environment } from '../../templates/live-astro-project/src/launch/environment.mjs';
 import { createMeasurement } from '../../templates/live-astro-project/src/launch/measurement.mjs';
@@ -37,6 +38,9 @@ test('the finished fixture passes, and every finding has all three sentences', a
   const said = Object.values(WORDS).flatMap(words => [words.wrong, words.why, words.fix]).join(' ');
   assert.doesNotMatch(said, /\b(?:canonical|robots\.txt|sitemap|noindex|schema|json|csp|token|gate|exit|dist|html|css|url|meta|h1|viewport|lazy)\b/i);
   assert.doesNotMatch(said, /—/);
+});
+test('an older site with nothing new to hear passes in the usual words', async t => {
+  const answer = await auditFinished(finished(t), { asLive: true, address: 'https://www.harbourdrainco.example' }); assert.equal(answer.ok, true); assert.match(answer.output, /^Site audit passed\. 1 page checked/);
 });
 test('a check that breaks or finds nothing to read never passes', async t => {
   const crash = finished(t); fs.chmodSync(path.join(crash, 'dist/index.html'), 0); const stopped = await audit(crash); fs.chmodSync(path.join(crash, 'dist/index.html'), 0o644);

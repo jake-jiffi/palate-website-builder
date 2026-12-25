@@ -35,6 +35,7 @@ const listed = (items, result, head) => say({ ...result, left: items, excused: [
 /** `audit` on a finished site that came from an older copy: the same words, with what stops it first. */
 export async function auditFinished(project, options) {
   const { result, stops, newer, unsure } = await judge(project, options), parts = [];
+  if (!stops.length && !newer.length && !unsure) return { ...result, newer };
   parts.push(stops.length ? listed(stops, result, 'This has to be fixed before the site goes live.') : 'Nothing here stops this site going live.');
   if (newer.length) parts.push(listed(newer, result, 'Palate checks for more than it did when this site was made. None of these stop it going live. Offer to fix them.'));
   if (unsure) parts.push("Couldn't tell from this build whether search engines can find the site. Publishing checks that.");
