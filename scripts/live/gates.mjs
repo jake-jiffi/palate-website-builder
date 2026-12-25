@@ -85,7 +85,7 @@ export function factsCheck(project) {
   const { opening } = evidence || {}, given = key => typeof opening?.[key] === 'string' && opening[key].trim().length > 2;
   if (!opening) {
     let live = false; try { live = Boolean(json(path.join(project, 'palate.project.json')).release); } catch { /* not a live project yet */ }
-    if (!live) problems.push('Say which fact matters most, the one a rival could not claim: "opening":{"fact":"...","source":"<where the client says it>","words":"<the words in the home page headline, or the line under it, that say it>"}.');
+    if (!live) problems.push('Say which fact matters most: "opening":{"fact":"...","source":"<where the client says it>","words":"<the words in the home page headline, or the line under it, that say it>"}.');
   } else if (!['fact', 'source', 'words'].every(given)) problems.push('"opening" needs the fact, its source and the words on the home page that say it.');
   else {
     const html = builtPage(project, '/') || '', from = html.search(/<h1[\s>]/i);

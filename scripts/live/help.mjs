@@ -22,7 +22,7 @@ ${run} system fix      corrects what has one right answer, lists the rest`],
   [['seo', 'audit'], `${run} seo check       the search files, then the whole site audit
 ${run} audit           the site audit alone; "audit details" names every page and what an exception needs`],
   [['facts'], `${run} facts check     reads .palate/evidence/facts.json:
-{"claims":[{"page":"/about/","quote":"verbatim from the page","source":"client URL or profile fact","verdict":"supported"}],"opening":{"fact":"the one a rival could not claim","source":"client URL or profile fact","words":"verbatim from the home page headline or the line under it"}}
+{"claims":[{"page":"/about/","quote":"verbatim from the page","source":"client URL or profile fact","verdict":"supported"}],"opening":{"fact":"the strongest one","source":"client URL or profile fact","words":"verbatim from the home page headline or the line under it"}}
 Where the site gives two values for one thing, fix it or explain it under "disagreements".`],
   [['look'], `${run} look    pictures of every stop on every built page, on a computer and two phones. --page takes one page, or a preview's address`],
   [['motion'], `${run} motion check    the built site in a real browser, about three minutes. Exit 2: it couldn't tell, so look at its pictures. --page /repairs/ checks one, which isn't a pass for the site`],

@@ -38,7 +38,7 @@ people who ask for less movement get one made for them. A new check opens the si
 finds words that get covered, cut off or caught halfway. Another photographs every page all the way down,
 on a computer and two sizes of phone, so whoever builds or reviews your site sees it the way you will.
 
-**It leads with your strongest fact.** The one thing a rival couldn't say has to be in the headline or
+**It leads with your strongest fact.** It has to be in the headline or
 the line under it. The first thing to press on the home page has to be the way to reach you, the button in
 the header has to ask for the same thing, and every button is called by the words on it, so people who
 steer by voice can use it.
