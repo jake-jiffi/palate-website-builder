@@ -135,6 +135,17 @@ test('commands send people to where the commands are', () => {
   assert.match(read('commands/preview.md'), /npm run preview:live/); assert.match(read('commands/publish.md'), /references\/release\.md/);
 });
 
+// Codex copies a command as it is written: it never fills in ${CLAUDE_PLUGIN_ROOT}, and it leaves out
+// any command that is over about 3,500 characters or uses $ARGUMENTS (seen in codex-cli 0.167).
+test('page and edit work in Codex as well as in Claude Code', () => {
+  for (const name of ['page', 'edit']) {
+    const text = read(`commands/${name}.md`), older = read(`references/older-sites/${name}.md`);
+    assert.ok(text.length < 3000, `${name} is ${text.length} characters`); assert.doesNotMatch(text, /\$ARGUMENTS|!`/, name);
+    assert.match(text, /If that's a name and not a path, it's the nearest folder above this file that holds `scripts\/`/); assert.equal(text.split('CLAUDE_PLUGIN_ROOT').length, 2, 'named once, where the way round it is');
+    assert.match(text, new RegExp(`references/older-sites/${name}\\.md`)); assert.doesNotMatch(older, /CLAUDE_PLUGIN_ROOT|\$ARGUMENTS/, 'nothing fills those in there'); assert.match(older, /<package>/);
+  }
+});
+
 // What a normal new build loads, held to a number. A rule added to one of these pages has to take
 // the place of another. The figures are words, and each has a little room and no more.
 const ROOM = { [entry]: 620, 'references/live-build.md': 1500, 'references/site-system.md': 800, 'references/critic-review.md': 650, 'agents/palate-critic.md': 850, 'references/local-grade.md': 420, 'references/release.md': 260 };
