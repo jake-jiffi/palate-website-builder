@@ -1,15 +1,19 @@
 // Do enquiries reach the owner? One question with one answer, for everything that wants to know: 'yes',
 // 'no' or 'not proven'. A form can send perfectly and still reach nobody.
 //
-// Only a message somebody saw arrive makes it 'yes'. Whatever connects an inbox and sends a test records
-// it in RECORD, as {"enquiry":{"seen":true,"form":["/api/enquiry"], ...}}: `seen` is the owner's answer
-// (true, false, or null while nobody has said), and `form` is each address the test went through, so
-// a form added later doesn't inherit an old proof. This only reads it.
+// Only a message somebody saw arrive makes it 'yes', and only while the site is the one it was sent through.
+// Whatever sends a test records it in RECORD, as {"enquiries":[{ ...stamp(site, item), address, host,
+// production, seen }]}: `seen` is the owner's answer (true, false, or null while nobody has said), `address`
+// and `host` are the live site it went through, and `stamp` is the form, its boxes, the inbox and what answers
+// it. Change any of those and the proof has ended. This only reads it, and everything that asks gets this answer.
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { samePage } from './site.mjs';
+import { walk } from './html.mjs';
 
 export const RECORD = '.palate/open.json';
+const RECEIVER = '/api/enquiry', BEHIND = ['src/launch/enquiry.mjs', 'src/launch/Enquiry.astro', 'api/enquiry.js', 'functions/api/enquiry.js', 'netlify/functions/enquiry.mjs'];
 export const NOBODY = "Enquiries aren't reaching anyone yet.";
 const UNFINISHED = /your[-_ ]?(?:form|id|key|endpoint)|form[-_]?id\b|x{4,}|placeholder|changeme|^https?:\/\/(?:www\.)?example\.(?:com|org|net)\b|[{}<>]|%7b/i;
 const names = root => { try { return fs.readdirSync(root, { recursive: true }).map(name => String(name).split(path.sep).join('/')); } catch { return []; } };
@@ -37,15 +41,60 @@ function answers(site, to) {
 /** Netlify collects these by itself, and no other host does. */
 const elsewhere = site => /vercel|cloudflare|pages\.dev/i.test(`${site.state?.release?.host || ''} ${site.state?.release?.url || ''}`) || (site.onVercel && !fs.existsSync(path.join(site.project, 'netlify.toml')));
 
-/** `sent`: what each form was seen to do, as [{ page, to }]. `to` is an address, or 'netlify' for a form the host collects. */
-export function enquiries(site, { sent = [], dead = [], unproven = [] }) {
-  let test = null; try { test = JSON.parse(fs.readFileSync(path.join(site.project, RECORD), 'utf8')).enquiry; } catch { /* nobody has sent one */ }
-  const place = page => (page.address === '/' ? 'the home page' : page.address), lost = [];
-  for (const { page, to } of sent) {
+const print = value => createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value)).digest('hex').slice(0, 24), json = file => { try { return JSON.parse(read(file)); } catch { return null; } };
+const boxes = form => [...walk(form)].filter(item => ['input', 'textarea', 'select'].includes(item.tag) && item.attrs.name);
+/** A form's boxes, as whoever receives it sees them. Its words can change and it's the same form. */
+export const boxesOf = form => print([...new Set(boxes(form).map(({ tag, attrs }) => JSON.stringify([tag, (attrs.type || '').toLowerCase(), attrs.name, 'required' in attrs, 'disabled' in attrs, attrs.pattern || '', attrs.minlength || '', attrs.maxlength || '', attrs.type === 'hidden' ? attrs.value || '' : ''])))].sort().concat((form.attrs.method || '').toLowerCase(), 'data-enquiry' in form.attrs ? 'ours' : ''));
+/** A form with a sender of its own depends on the page's scripts as well. */
+const sender = ({ page, form }) => ('data-enquiry' in form.attrs ? '' : print(page.of('script').filter(item => !/json/.test(item.attrs.type || '')).map(item => item.attrs.src || item.raw || '')));
+const formKey = ({ form, to }) => (form && !form.attrs.action && to !== 'netlify' ? 'script' : to);
+/** Everything about a form that its proof rests on. */
+export function stamp(site, item) { const file = name => path.join(site.project, name); return { form: formKey(item), page: item.page.address, boxes: item.form ? boxesOf(item.form) : '', sender: item.form ? sender(item) : '', inbox: print(json(file('enquiries.json')) || ''), receiver: print(BEHIND.map(name => read(file(name)))) }; }
+const personal = form => [...walk(form)].some(item => item.tag === 'textarea' || (item.tag === 'input' && /^(?:email|tel)$/i.test(item.attrs.type || '')));
+/** Where the finished pages' forms go, by reading them: [{ page, form, to }]. `to` is 'script' when only the page's script knows. */
+export function formsOf(site) {
+  return site.pages.filter(page => !page.lost).sort((a, b) => a.address.length - b.address.length).flatMap(page => page.of('form').filter(form => form.attrs.role !== 'search' && (form.attrs.action ? !/^get$/i.test(form.attrs.method || 'get') : personal(form))).map(form => ({ page, form, to: !form.attrs.action ? 'script' : /^(?:https?:|mailto:)/i.test(form.attrs.action) ? form.attrs.action : new URL(form.attrs.action, `https://x.invalid${page.address}`).pathname })));
+}
+/** Only an email address to leave, and it goes to another company: a newsletter, not a message to the owner. */
+const signUp = ({ form, to }) => Boolean(form) && to !== RECEIVER && !boxes(form).some(item => item.tag === 'textarea' || /^(?:tel)$/i.test(item.attrs.type || '') || /message|enquir|inquir|phone|mobile/i.test(item.attrs.name));
+/** The forms people write to the owner with, each kind once. */
+export function toTheOwner(site, sent = []) {
+  const all = [...sent, ...formsOf(site).filter(item => !sent.some(one => one.form === item.form))], kinds = new Map(); for (const item of all.some(one => !signUp(one)) ? all.filter(one => !signUp(one)) : all) { const { form, boxes, sender } = stamp(site, item), key = JSON.stringify([form, boxes, sender]); if (!kinds.has(key)) kinds.set(key, item); }
+  return [...kinds.values()];
+}
+const origin = url => { try { return new URL(url).origin; } catch { return ''; } }, hostName = url => { try { return new URL(url).host; } catch { return url; } }, hostKey = text => /vercel|netlify|cloudflare/i.exec(text || '')?.[0].toLowerCase() || String(text || '').trim().toLowerCase();
+/** The site customers open: { address, host }, or null while there isn't one. A preview isn't it. */
+export function liveAt({ state, facts }) { const { release, online } = state || {}; return release && release.production !== false ? { address: origin(release.url), host: release.host || '' } : online?.yes && facts?.url ? { address: origin(facts.url), host: '' } : null; }
+export const testsIn = project => { const { enquiries } = json(path.join(project, RECORD)) || {}; return Array.isArray(enquiries) ? enquiries.filter(one => one && typeof one === 'object') : []; };
+const place = page => (page.address === '/' ? 'the home page' : page.address);
+
+/** Is this form's proof still about this site? { proven } or { why, say }. */
+function judge(site, item, kinds) {
+  const now = stamp(site, item), tests = testsIn(site.project).filter(one => one.form === now.form), same = one => one.boxes === now.boxes && one.sender === now.sender, mine = tests.filter(same), live = liveAt(site);
+  const test = mine.findLast(one => one.inbox === now.inbox && one.receiver === now.receiver && one.address === live?.address && one.production) || mine.at(-1), again = 'so it needs one more test.';
+  if (!test) {
+    const others = kinds.filter(one => one !== item).map(one => stamp(site, one)), gone = tests.some(one => one.seen === true && !others.some(other => other.form === one.form && other.boxes === one.boxes && other.sender === one.sender));
+    return gone ? { why: 'form', say: `That form has changed since the last test, ${again}` } : { why: 'untried', say: '' };
+  }
+  if (test.seen === false) return { why: 'lost', test, say: `${NOBODY} A test was sent and it didn't arrive. Want me to find out why?` };
+  if (test.seen !== true) return { why: 'waiting', test, say: '' };
+  const say = test.inbox !== now.inbox ? ['inbox', 'The inbox has changed since the last test'] : test.receiver !== now.receiver ? ['receiver', 'What receives your form has changed since the last test'] : !live ? ['offline', 'Your site isn\'t online'] : !test.production ? ['preview', 'The last test went through a preview and not your live site'] : test.address !== live.address ? ['address', `The last test was at ${hostName(test.address)}, and your site is at ${hostName(live.address)} now`] : hostKey(test.host) !== hostKey(live.host) ? ['host', `Your site has moved to ${live.host || 'another host'} since the last test`] : null;
+  return say ? { why: say[0], test, say: `${say[1]}, ${again}` } : { proven: true, test };
+}
+/** Our receiver turns away a message with no way to answer it, so a form with no box for one can never send. */
+const refused = (site, { form, to }) => to === RECEIVER && Boolean(form) && fs.existsSync(path.join(site.project, BEHIND[0])) && !boxes(form).some(item => /e-?mail|phone|mobile|tel/i.test(item.attrs.name));
+export const REFUSED = 'it has no box for an email address or a phone number, so it turns every message away';
+
+/** `sent`: what each form was seen to do, as [{ page, form, to }]. `to` is an address, or 'netlify' for a form the host collects. */
+export function enquiries(site, { sent = [], dead = [], unproven = [] } = {}) {
+  const kinds = toTheOwner(site, sent), lost = [], never = kinds.filter(item => refused(site, item));
+  for (const { page, to } of kinds) {
     if (to === 'netlify' ? elsewhere(site) : /^https?:/i.test(to) ? UNFINISHED.test(to) : /^\//.test(to) && !answers(site, to)) lost.push({ page, say: to === 'netlify' ? `The form on ${place(page)} is set up for Netlify to collect, and this site is somewhere else.` : /^https?:/i.test(to) ? `The form on ${place(page)} still sends to a stand-in address.` : `The form on ${place(page)} sends to ${samePage(to)}, and nothing in this project answers there.` });
   }
-  if (dead.length || lost.length) return { answer: 'no', say: lost.length ? `${NOBODY} ${[...new Set(lost.map(item => item.say))].slice(0, 2).join(' ')} Want me to connect it to your inbox?` : NOBODY };
-  if (test?.seen === false) return { answer: 'no', say: `${NOBODY} A test was sent and it didn't arrive. Want me to find out why?` };
-  const proved = test?.seen === true && Array.isArray(test.form) && !unproven.length && sent.length > 0 && sent.every(({ to }) => test.form.includes(to));
-  return { answer: proved ? 'yes' : 'not proven', say: '' };
+  if (dead.length || lost.length) return { answer: 'no', why: 'nowhere', kinds, say: lost.length ? `${NOBODY} ${[...new Set(lost.map(item => item.say))].slice(0, 2).join(' ')} Want me to connect it to your inbox?` : NOBODY };
+  if (never.length) return { answer: 'no', why: 'refused', kinds, refused: never.map(item => item.page), say: `The form on ${place(never[0].page)} has a fault: ${REFUSED}. Want me to add one?` };
+  const judged = kinds.map(item => ({ item, ...judge(site, item, kinds) })), open = judged.filter(one => !one.proven), worst = open.find(one => one.why === 'lost') || open.find(one => one.say) || open[0], some = judged.some(one => one.proven);
+  if (!judged.length) return { answer: 'not proven', why: 'untried', kinds, say: '' };
+  if (!worst) { const last = judged.map(one => one.test).sort((a, b) => String(a.at).localeCompare(String(b.at))).at(-1); return unproven.every(([page]) => kinds.some(item => item.page === page)) ? { answer: 'yes', kinds, say: '', test: last } : { answer: 'not proven', why: 'untried', kinds, say: '' }; }
+  return { answer: worst.why === 'lost' ? 'no' : 'not proven', why: worst.why, kinds, next: worst.item, test: worst.test, say: worst.say || (some ? `Nobody has seen an enquiry arrive from the form on ${place(worst.item.page)} yet.` : '') };
 }

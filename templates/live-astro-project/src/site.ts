@@ -27,7 +27,7 @@ export const site = {
     hours: [] as string[],
     /** Days that are different, like '2026-12-24 07:00-12:00 Christmas Eve' or '2026-12-25 closed Christmas Day'. */
     otherDays: [] as string[],
-    /** Only when the state above doesn't settle it, like 'Pacific/Auckland'. "Open now" needs it. */
+    /** Anywhere but an Australian state, like 'Pacific/Auckland'. "Open now" needs it. */
     timeZone: '',
     /** Prices as the client gave them, like 'Blocked drain from $180'. */
     prices: [] as string[],

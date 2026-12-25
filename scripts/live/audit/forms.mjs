@@ -152,18 +152,18 @@ async function attempt(browser, stand, page, index, nobody, given) {
 const EACH = 30_000, ALL = 60_000, TOO_LONG = 'it took too long to answer';
 /**
  * What the site's forms do: `dead` [[page, why]] is certain, `unproven` [[page, why]] couldn't be told, and
- * `sent` [{ page, to }] is where each of the others sends. Whether anybody is there is enquiries.mjs's question.
+ * `sent` [{ page, form, to }] is where each of the others sends. Whether anybody is there is enquiries.mjs's question.
  */
 export async function tryForms(site, { browse = true, limit = EACH } = {}) {
   const dead = [], unproven = [], sent = [], trials = new Map();
   for (const page of site.pages.filter(one => !one.lost)) for (const form of written(page)) {
     // One form in a footer is the same form on every page.
     const like = JSON.stringify([form.attrs.action, form.attrs.id, form.attrs.class, all(form, 'input', 'textarea', 'select').map(field => field.attrs.name)]), read = reading(site, page, form);
-    if (read.dead) dead.push([page, '']); else if (read.to && !trials.has(like)) { trials.set(like, null); sent.push({ page, to: read.to }); } else if (read.try && !trials.has(like)) trials.set(like, { page, index: page.of('form').indexOf(form), nobody: read.nobody, address: read.address });
+    if (read.dead) dead.push([page, '']); else if (read.to && !trials.has(like)) { trials.set(like, null); sent.push({ page, form, to: read.to }); } else if (read.try && !trials.has(like)) trials.set(like, { page, form, index: page.of('form').indexOf(form), nobody: read.nobody, address: read.address });
   }
   const list = [...trials.values()].filter(Boolean);
   // Untried, a form with a real address of its own is taken at its word.
-  const cannot = (some, why) => { for (const { page, address } of some) if (address) sent.push({ page, to: address }); else unproven.push([page, why]); };
+  const cannot = (some, why) => { for (const { page, form, address } of some) if (address) sent.push({ page, form, to: address }); else unproven.push([page, why]); };
   if (!list.length || !browse) return { dead, unproven, sent };
   if (!findBrowser()) { cannot(list, 'there is no Chrome, Edge or Brave on this computer to try it in'); return { dead, unproven, sent }; }
   let browser = null, stand; const began = Date.now(), waiting = [...list];
@@ -174,7 +174,7 @@ export async function tryForms(site, { browse = true, limit = EACH } = {}) {
       stand.got.length = 0; browser ||= await openBrowser(); const mine = browser, one = waiting.shift();
       // A page that never lets go takes its browser with it. The next form gets a new one.
       const given = { up: false }, result = await within(time, () => attempt(mine, stand, one.page, one.index, one.nobody, given).catch(error => ({ why: /did not answer/.test(error.message) ? TOO_LONG : `it couldn't be tried: ${error.message}` })), async () => { given.up = true; browser = null; await mine.close(); return { why: TOO_LONG }; });
-      if (result.to) sent.push({ page: one.page, to: result.to }); else if (result.dead) dead.push([one.page, result.dead]); else unproven.push([one.page, result.why]);
+      if (result.to) sent.push({ page: one.page, form: one.form, to: result.to }); else if (result.dead) dead.push([one.page, result.dead]); else unproven.push([one.page, result.why]);
     }
   } catch (error) { cannot(waiting, `it couldn't be tried: ${error.message}`); } finally { stand?.close(); await browser?.close(); }
   return { dead, unproven, sent };

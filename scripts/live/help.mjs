@@ -36,16 +36,16 @@ const MORE = [
   [['system'], `${run} system guide    what the site is made of: read it before adding a page, section or part
 ${run} system compare    what the finished pages have, before adding one; --page /weddings/ holds a new page against them
 ${run} system add --input FILE    {"name":"Red","colour":"#c8102e"} or {"name":"Poster","size":"8rem","once":"why"}`],
-  [['fact'], `${run} fact --input FILE    one fact, every place, and it says which places changed
+  [['fact'], `${run} fact --input FILE    one fact, every place that can only be the business's own. "ask" lists the lines left for the owner
 {"from":"02 5550 0100","to":"02 5550 0199"}    a phone number, an address, a name; no "to" only looks
 {"hours":["Mo-Th 07:00-17:00","Fr 07:00-15:00"]}    the whole week as it is now
-{"day":"2026-12-24 07:00-12:00 Christmas Eve"}    one day that differs: "closed" for closed, "usual" to put it back
+{"day":"Thu 2026-12-24 07:00-12:00 Christmas Eve"}    one day that differs: "closed" for closed, "usual" to put it back
 {"price":"Blocked drain","to":"$195"}`],
   [['open'], `From a finished site to one a business can run on. Each answer has "say", for the owner in those words, and what you do.
 ${run} open    where it stands, the next step with its clicks, and GUIDE.html for the owner
 ${run} open inbox --input FILE    {"to":"hello@example.com"}: where enquiries go. "from" once their own domain sends
-${run} open test --input FILE    {"agreed":"<the owner's yes>"}: one marked message through the live form
-${run} open arrived --input FILE    {"word":"<the word they read in it>"} or {"arrived":false}
+${run} open test --input FILE    {"agreed":"<the owner's yes>"}: one marked message through one live form. "form" names another, such as another company's
+${run} open arrived --input FILE    {"word":"<the two words they read in it>"} or {"arrived":false}
 ${run} open done --input FILE    {"step":"google","said":"<their words>"}, or "phone"
 ${run} open guide    writes GUIDE.md and GUIDE.html again`],
   [['old-site'], `${run} old-site --input FILE    a rebuild: {"url":"https://old.example"} reads its pages and forwards each to the nearest new one

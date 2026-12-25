@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fail } from '../project.mjs';
 import { readSource, lineAt } from '../drift/parse.mjs';
-import { DAYS, week, special, sentence, sayDays } from './hours.mjs';
+import { DAYS, week, special, sentence, sayDays, today } from './hours.mjs';
 import { RECORD, readRecord, setRecord } from './record.mjs';
 import { TIME, inShape, minutesOf, pageFiles, swapTyped, timesIn } from './wording.mjs';
 import { MONEY, passages, thingOf } from './whose.mjs';
@@ -92,17 +92,18 @@ export async function changeHours(project, hours) {
 
 const usual = /^(\d{4}-\d\d-\d\d)\s+(?:usual|normal)\b/;
 export async function changeDay(project, given) {
-  const days = [given].flat().map(String), today = new Date().toISOString().slice(0, 10), back = days.map(day => usual.exec(day)?.[1]).filter(Boolean);
+  // A day of the week in front of the date is checked against it: the likeliest slip is the wrong date for "Friday".
+  const days = [given].flat().map(one => { const [, name, rest] = /^\s*(?:([a-z]{3,9}),?\s+)?(\d{4}-.*)$/i.exec(one) || [, '', String(one)]; if (name) { const is = special([`${rest.slice(0, 10)} closed`])[0].day; if (!is.toLowerCase().startsWith(name.toLowerCase())) fail(`${rest.slice(0, 10)} is a ${is.split(' ')[0]}, not a ${name}. No change was made.`); } return rest.trim(); }), back = days.map(day => usual.exec(day)?.[1]).filter(Boolean);
   let added; try { added = special(days.filter(day => !usual.test(day))); } catch (error) { fail(error.message); }
-  const old = added.find(day => day.date < today); if (old) fail(`${old.day} has already been. No change was made.`);
-  const site = await readRecord(project), now = site.business?.otherDays;
+  const site = await readRecord(project), now = site.business?.otherDays, from = today(site.business || {}), old = added.find(day => day.date < from); if (old) fail(`${old.day} has already been. No change was made.`);
   if (!Array.isArray(now)) fail('This site was made before one-off days had a place of their own. Say it on the page that shows the hours, and take it down afterwards.');
-  const finish = around(project), dates = [...back, ...added.map(day => day.date)], keep = now.filter(day => day.slice(0, 10) >= today && !dates.includes(day.slice(0, 10)));
+  const finish = around(project), dates = [...back, ...added.map(day => day.date)], keep = now.filter(day => day.slice(0, 10) >= from && !dates.includes(day.slice(0, 10)));
   setRecord(project, 'otherDays', [...keep, ...days.filter(day => !usual.test(day))].sort());
-  const shown = pageFiles(project).some(file => /launch\/Hours\.astro|hours\.otherDays/.test(fs.readFileSync(path.join(project, file), 'utf8')));
-  const say = [...added.map(day => `${day.day} is now ${day.time === 'closed' ? 'closed' : day.time}${day.why ? ` (${day.why})` : ''}. Every other day stays the same, and it comes down by itself afterwards.`), ...back.map(date => `${special([`${date} closed`])[0].day} is back to your usual hours.`)];
-  if (!shown) say.push('Search engines have been told, but no page on your site shows it yet.');
-  return report(project, finish, say, { hint: `${shown ? '' : 'Put <Hours /> from src/launch/Hours.astro on the page with the hours, then build. '}Remind the owner to add the day to their Google Business Profile too.` });
+  // <Hours /> takes a day down by itself. A page that lists the days its own way keeps it until the next build.
+  const pages = pageFiles(project).map(file => fs.readFileSync(path.join(project, file), 'utf8')), byItself = pages.some(text => /launch\/Hours\.astro/.test(text) && [...text.matchAll(/<Hours\b[^>]*>/g)].some(([tag]) => !/only=.?.?now/.test(tag))), byHand = pages.some(text => /hours\.otherDays/.test(text)), shown = byItself || byHand;
+  const say = [...added.map(day => `${day.day} is now ${day.time === 'closed' ? 'closed' : day.time}${day.why ? ` (${day.why})` : ''}. Every other day stays the same${byItself && !byHand ? ', and it comes down by itself afterwards' : ''}.`), ...back.map(date => `${special([`${date} closed`])[0].day} is back to your usual hours.`)];
+  if (!shown) say.push('Search engines will be told, but no page on your site lists it yet.'); else if (byHand && added.length) say.push('It has to be taken down afterwards. Shall I remind you?');
+  return report(project, finish, say, { hint: `${added.length ? `Read the day back to the owner before you publish: ${added.map(day => day.day).join(', ')}. ` : ''}${shown ? '' : 'Put <Hours /> from src/launch/Hours.astro on the page with the hours, then build. '}Remind the owner to add the day to their Google Business Profile too.` });
 }
 
 export async function changePrice(project, thing, to) {

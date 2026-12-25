@@ -39,6 +39,24 @@ test('a one-off day wins over the usual rule, and a holiday is skipped to the ne
   assert.deepEqual(hours.special(days).map(day => `${day.day}: ${day.time} ${day.why}`), ['Thursday 24 December: 7am to 12pm Christmas Eve', 'Friday 25 December: closed Christmas Day', 'Monday 28 December: closed ']);
 });
 
+test('a day more than six off is given its date, so nobody comes a week early', () => {
+  const shut = ['2026-12-28 closed', ...Array.from({ length: 14 }, (_, n) => `${n < 3 ? `2026-12-${29 + n}` : `2027-01-${String(n - 2).padStart(2, '0')}`} closed`)], week = ['Mo-Su 09:00-17:00'];
+  assert.equal(at('2026-12-29T01:00:00Z', undefined, week, shut), 'Closed, opens 9am Tuesday 12 January'); assert.equal(at('2027-01-05T01:00:00Z', undefined, week, shut), 'Closed, opens 9am Tuesday 12 January', 'seven days off is the same weekday as today'); assert.equal(at('2027-01-06T01:00:00Z', undefined, week, shut), 'Closed, opens 9am Tuesday', 'six is not'); assert.equal(at('2027-01-11T01:00:00Z', undefined, week, shut), 'Closed, opens 9am tomorrow');
+  const long = Array.from({ length: 40 }, (_, n) => `${new Date(Date.UTC(2027, 0, 1 + n)).toISOString().slice(0, 10)} closed`); assert.equal(at('2027-01-02T01:00:00Z', undefined, week, long), 'Closed, opens 9am Wednesday 10 February');
+});
+test('the clocks changing never moves the hours or the day', () => {
+  // Sydney goes back at 3am on 4 April 2027 and forward at 2am on 3 October 2027.
+  assert.equal(at('2027-04-02T20:59:00Z', undefined, ['Sa-Su 08:00-12:00']), 'Opens at 8am'); assert.equal(at('2027-04-03T21:59:00Z', undefined, ['Sa-Su 08:00-12:00']), 'Opens at 8am'); assert.equal(at('2027-04-03T22:00:00Z', undefined, ['Sa-Su 08:00-12:00']), 'Open until 12pm');
+  assert.equal(at('2027-10-02T21:00:00Z', undefined, ['Sa-Su 08:00-12:00']), 'Open until 12pm'); assert.equal(at('2027-03-14T15:00:00Z', 'America/Vancouver', ['Su 08:00-12:00']), 'Open until 12pm');
+  assert.equal(hours.today({ timeZone: 'America/Vancouver' }, new Date('2026-12-31T01:00:00Z')), '2026-12-30'); assert.equal(hours.today({ timeZone: 'Pacific/Kiritimati' }, new Date('2026-12-30T11:00:00Z')), '2026-12-31'); assert.equal(hours.today({ address: { state: 'WA', country: 'Australia' } }, new Date('2026-12-30T16:30:00Z')), '2026-12-31');
+});
+test('a state shared with another country says nothing about the time by itself', () => {
+  const zone = (address, more = {}) => hours.zoneOf({ address, ...more });
+  assert.equal(zone({ state: 'WA', country: 'USA' }), ''); assert.equal(zone({ state: 'WA', country: 'United States' }), ''); assert.equal(zone({ state: 'WA', postcode: '98101' }), ''); assert.equal(zone({ state: 'WA' }), ''); assert.equal(zone({ state: 'NT', postcode: 'X1A 2N2' }), ''); assert.equal(zone({ state: 'WA' }, { telephone: '(206) 555-0142' }), ''); assert.equal(zone({ state: 'SA', country: 'South Africa' }), '');
+  for (const address of [{ state: 'WA', country: 'AU' }, { state: 'WA', country: 'australia' }, { state: 'wa', postcode: '6000' }]) assert.equal(zone(address), 'Australia/Perth'); assert.equal(zone({ state: 'WA' }, { telephone: '08 5550 0142' }), 'Australia/Perth'); assert.equal(zone({ state: 'WA', country: 'USA' }, { timeZone: 'America/Los_Angeles' }), 'America/Los_Angeles');
+  assert.equal(hours.zoneOf({ timeZone: 'Perth time', address: { state: 'VIC' } }), 'Australia/Melbourne', 'a zone nobody has heard of is not used'); assert.equal(hours.zoneOf({ timeZone: 'nonsense' }), ''); assert.equal(hours.dialled('(206) 555-0142', { state: 'WA', country: 'USA' }), '2065550142'); assert.equal(hours.dialled('08 5550 0142', { state: 'WA' }), '+61855500142');
+});
+
 test('open past midnight belongs to the night it started', () => {
   const late = ['Fr-Sa 18:00-02:00'];
   assert.equal(at('2026-12-18T14:30:00Z', undefined, late), 'Open until 2am'); // 1.30am Saturday

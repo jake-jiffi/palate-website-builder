@@ -12,6 +12,9 @@ import { finished, build, link, read, write, edit } from './lib/keep-site.mjs';
 
 const INBOX = 'nell@wattlestreet.example', root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'palate-open-')); let turn = 0, project, inbox, host;
 const run = (command, action, input) => { const args = { command, action, project }; if (input) { args.input = path.join(root, `in-${turn++}.json`); fs.writeFileSync(args.input, JSON.stringify(input)); } return execute(args); };
+const UP = 'https://wattle.vercel.app', LIVE = 'https://wattlestreet.example', wordIn = mail => /The word is ([A-Z]+ [A-Z]+)\./.exec(mail.text)[1];
+/** Publishes to a stand-in on this computer, which the test opens in place of the live address. */
+const publish = async (env = {}, at = project) => { await host?.close(); host = await standInHost(at, { env }); process.env.PALATE_STAND_IN = host.origin; }, KEY = { RESEND_API_KEY: 're_stand_in' };
 const state = change => { const file = path.join(project, 'palate.project.json'); fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), ...change })); };
 test.before(async () => {
   project = await finished(root); edit(project, 'src/site.ts', "state: ''", "state: 'NSW'"); edit(project, 'src/pages/index.astro', 'import Enquire', "import Enquiry from '../launch/Enquiry.astro';\nimport Enquire");
@@ -36,30 +39,44 @@ test('no test leaves before the owner says yes, or before there is a live site',
 });
 test('a form with no key behind it is never called proven', { skip: !findBrowser() && 'no browser on this computer' }, async () => {
   await assert.rejects(run('open', 'inbox', { to: 'nell' }), /isn't an email address/); await run('open', 'inbox', { to: INBOX });
-  host = await standInHost(project); state({ release: { url: host.origin, host: 'vercel', production: true, waitingFor: 'https://wattlestreet.example', at: new Date().toISOString() } });
-  const none = await run('open', 'test', { agreed: 'yes, go on' }); assert.equal(none.ok, false); assert.match(none.say.join(' '), /Enquiries aren't reaching anyone yet\..*isn't connected to an inbox yet/); assert.match(none.next, /the key/); assert.equal(inbox.length, 0); await host.close();
+  await publish(); state({ release: { url: UP, host: 'vercel', production: true, waitingFor: LIVE, at: new Date().toISOString() } });
+  const none = await run('open', 'test', { agreed: 'yes, go on' }); assert.equal(none.ok, false); assert.match(none.say.join(' '), /Enquiries aren't reaching anyone yet\..*isn't connected to an inbox yet/); assert.match(none.next, /the key/); assert.equal(inbox.length, 0);
 });
 test('the test goes through the live form, and only the word in the email proves it', { skip: !findBrowser() && 'no browser on this computer' }, async () => {
-  host = await standInHost(project, { env: { RESEND_API_KEY: 're_stand_in' } }); state({ release: { url: host.origin, host: 'vercel', production: true, waitingFor: 'https://wattlestreet.example', at: new Date().toISOString() } });
+  await publish(KEY);
   const sent = await run('open', 'test', { agreed: 'yes, go on' }); assert.equal(sent.ok, true, JSON.stringify(sent)); assert.equal(inbox.length, 1); assert.deepEqual(inbox[0].to, [INBOX]);
-  const word = /The word is ([A-Z]+)\./.exec(inbox[0].text)[1]; assert.equal(JSON.stringify(sent).includes(word) || read(project, '.palate/open.json').includes(word), false, 'whoever ran it can\'t read the word');
-  assert.equal((await run('open')).open, false); assert.match(read(project, 'GUIDE.md'), /Read out the word in it/);
+  const word = wordIn(inbox[0]); assert.equal(JSON.stringify(sent).includes(word) || read(project, '.palate/open.json').includes(word), false, 'whoever ran it can\'t read the word');
+  assert.equal((await run('open')).open, false); assert.match(read(project, 'GUIDE.md'), /Read out the two words in it/);
   assert.equal((await run('open', 'arrived', { word: 'yes' })).ok, false); assert.match((await run('open', 'arrived', { arrived: false })).say[0], /Enquiries aren't reaching anyone yet/);
-  await assert.rejects(run('open', 'arrived', {}), /Give the word/);
-  await run('open', 'test', { agreed: 'yes, try again' }); const again = /The word is ([A-Z]+)\./.exec(inbox.at(-1).text)[1], done = await run('open', 'arrived', { word: ` ${again.toLowerCase()} ` }); assert.equal(done.ok, true); assert.match(done.say.join(' '), /Enquiries reach you\. You saw one arrive at nell@.*Next: use your own web address/);
+  await assert.rejects(run('open', 'arrived', {}), /Give the two words/);
+  await run('open', 'test', { agreed: 'yes, try again' }); const again = wordIn(inbox.at(-1)), done = await run('open', 'arrived', { word: ` ${again.toLowerCase()} ` }); assert.equal(done.ok, true); assert.match(done.say.join(' '), /Enquiries reach you\. You saw one arrive at nell@.*Next: use your own web address/);
 });
-test('with the address connected, it says you\'re open, and what is proven and what isn\'t', { skip: !findBrowser() && 'no browser on this computer' }, async () => {
-  state({ stage: 'released', release: { url: 'https://wattlestreet.example/', host: 'vercel', production: true, at: new Date().toISOString() } });
+test('with the address connected, one more test comes through it, and then you\'re open', { skip: !findBrowser() && 'no browser on this computer' }, async () => {
+  state({ stage: 'released', release: { url: `${LIVE}/`, host: 'vercel', production: true, at: new Date().toISOString() } });
+  // The last test came in by the host's address. Customers come in by this one.
+  const asks = await run('open'); assert.equal(asks.open, false); assert.match(asks.say.join(' '), /The last test was at wattle\.vercel\.app, and your site is at wattlestreet\.example now, so it needs one more test.*See one more enquiry arrive|Next: see one more enquiry arrive/); assert.doesNotMatch(read(project, 'GUIDE.html'), /You’re open/);
+  await run('open', 'test', { agreed: 'yes, once more' }); const last = await run('open', 'arrived', { word: wordIn(inbox.at(-1)) }); assert.match(last.say.join(' '), /Enquiries reach you.*You're open\./);
   const told = await run('open'); assert.equal(told.open, true); assert.match(told.say[0], /You're open\. Wattle Street Upholstery is online at wattlestreet\.example, and enquiries reach you\./); assert.match(told.say.join(' '), /An enquiry reached nell@/);
   assert.doesNotMatch(read(project, 'GUIDE.md'), /Enquiries aren't reaching/); await assert.rejects(run('open', 'done', { step: 'google' }), /owner's words/); await assert.rejects(run('open', 'done', { step: 'inbox', said: 'done' }), /proven by the site itself/);
   await run('open', 'done', { step: 'google', said: 'all done' }); assert.match(read(project, 'GUIDE.md'), /You told Google on/);
   // A new inbox has proven nothing.
-  await run('open', 'inbox', { to: 'arlo@wattlestreet.example' }); assert.equal((await run('open')).open, false); assert.match(read(project, 'GUIDE.md'), /Enquiries aren't reaching anyone yet/);
+  await run('open', 'inbox', { to: 'arlo@wattlestreet.example' }); assert.equal((await run('open')).open, false); assert.match(read(project, 'GUIDE.md'), /The inbox has changed since the last test, so it needs one more test/);
+});
+test('a preview proves nothing about the live site, and neither does a form that has changed', { skip: !findBrowser() && 'no browser on this computer' }, async () => {
+  const fresh = await finished(fs.mkdtempSync(path.join(root, 'p-'))), was = project; try {
+    fs.cpSync(was, fresh, { recursive: true, force: true, verbatimSymlinks: true }); project = fresh; await run('open', 'inbox', { to: INBOX }); fs.rmSync(path.join(project, '.palate/open.json'), { force: true });
+    // Proven on a preview with the key. Then released to a live site without it.
+    await publish(KEY, fresh); state({ release: { url: 'https://wattle-git-draft.vercel.app', host: 'vercel', production: false, at: new Date().toISOString() } }); await run('open', 'test', { agreed: 'yes' }); const seen = await run('open', 'arrived', { word: wordIn(inbox.at(-1)) }); assert.equal(seen.open, false); assert.doesNotMatch(seen.say.join(' '), /Enquiries reach you/);
+    await publish({}, fresh); state({ stage: 'released', release: { url: `${LIVE}/`, host: 'vercel', production: true, at: new Date().toISOString() } }); const told = await run('open'); assert.equal(told.open, false); assert.match(told.say.join(' '), /through a preview and not your live site/); const none = await run('open', 'test', { agreed: 'yes' }); assert.equal(none.ok, false); assert.match(none.say.join(' '), /isn't connected to an inbox yet/);
+    // Proven live, then the box for a phone or an email is taken out.
+    await publish(KEY, fresh); await run('open', 'test', { agreed: 'yes' }); assert.match((await run('open', 'arrived', { word: wordIn(inbox.at(-1)) })).say.join(' '), /Enquiries reach you/); assert.equal((await run('open')).open, true);
+    edit(project, 'src/pages/index.astro', '<label>Email <input type="email" name="email" autocomplete="email" required /></label>', ''); build(project); const after = await run('open'); assert.equal(after.open, false); assert.match(after.say.join(' '), /no box for an email address or a phone number, so it turns every message away/); assert.match((await execute({ command: 'audit', project })).output, /no box for an email address or a phone number/);
+  } finally { project = was; }
 });
 test('a form that sends by script alone is never read as no form at all, and coming back says nobody has checked', async () => {
   const { reaching } = await import('../live/open/enquiry.mjs'), page = read(project, 'dist/index.html'); write(project, 'dist/index.html', page.replace(/<form action="[^"]*" method="post"/, '<form')); const found = await reaching(project); write(project, 'dist/index.html', page);
   assert.deepEqual([found.answer, found.say, found.own], ['not proven', 'Nobody has checked that enquiries reach you.', false]);
-  const status = await run('status'); assert.equal(status.enquiries, "Enquiries aren't reaching anyone yet."); const back = await execute({ command: 'keep', event: 'start', project }); assert.match(back.say.join(' '), /It's live at.*Enquiries aren't reaching anyone yet\./);
+  const status = await run('status'); assert.match(status.enquiries, /The inbox has changed since the last test/); const back = await execute({ command: 'keep', event: 'start', project }); assert.match(back.say.join(' '), /It's live at.*The inbox has changed since the last test/);
 });
 test('a CLAUDE.md somebody wrote is left alone', async () => { write(project, 'CLAUDE.md', 'mine'); await run('open', 'guide'); assert.equal(read(project, 'CLAUDE.md'), 'mine'); });
 test('the owner\'s page can be read in any site\'s colours', async () => {

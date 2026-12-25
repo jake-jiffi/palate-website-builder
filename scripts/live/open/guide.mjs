@@ -5,14 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { starter } from './hours.mjs';
-import { standing } from './state.mjs';
+import { NEEDED, standing } from './state.mjs';
 import { parseColour, contrast, distance, toHex, over } from '../drift/values.mjs';
 import { NOBODY } from '../audit/enquiries.mjs';
 
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven'];
 /** Everything the page says, once, whichever shape it is written in. */
 export function contents(site, folder) {
-  const left = site.steps.filter(step => !step.done), needed = left.filter(step => ['online', 'old', 'inbox', 'domain'].includes(step.key)), later = left.filter(step => !needed.includes(step)), waiting = [...needed, ...later], b = site.business;
+  const left = site.steps.filter(step => !step.done), needed = left.filter(step => NEEDED.includes(step.key)), later = left.filter(step => !needed.includes(step)), waiting = [...needed, ...later], b = site.business;
   const priced = (b.prices || [])[0]?.replace(/\s*(?:from|is|at|for)?\s*[$£€].*$/i, '').trim(), quote = text => `"${text}"`;
   const headline = site.isOpen ? "You're open" : 'Not open yet';
   const lead = site.isOpen ? `${site.name} is online at ${site.address}${site.enquiries.answer === 'no form' ? '' : ', and enquiries reach you'}.` : `${needed.length === 1 ? 'One thing is' : `${NUMBERS[needed.length] || needed.length} things are`} left before ${site.name} is open for business.`;
@@ -20,9 +20,9 @@ export function contents(site, folder) {
     name: site.name, folder, headline, lead, isOpen: site.isOpen, alarm: site.enquiries.say, first: needed, later,
     works: site.works, proven: site.proven, asked: site.asked, waiting, needed: needed.length,
     ask: [
-      site.hours && ['Change your hours', quote('We now close at 3pm on Fridays.'), 'Claude changes it once. Every page, the form and what Google reads follow, and you\'re shown each place that changed.'],
+      site.hours && ['Change your hours', quote('We now close at 3pm on Fridays.'), 'Claude changes it once, for your pages and for Google. You\'re shown each line that changed, and asked about any that could mean something else.'],
       site.hours && ['Close early for one day', quote('This Friday we\'re closing at 1pm.'), 'It shows for that day and comes down by itself.'],
-      priced ? ['Change a price', quote(`${priced} has gone up. The new price is ...`), 'Everywhere that shows it follows.'] : ['Change your phone number', quote('Our new number is ...'), 'Everywhere that shows it follows.'],
+      priced ? ['Change a price', quote(`${priced} has gone up. The new price is ...`), 'You\'re shown each line that changed, and asked about any that could be another price.'] : b.telephone && ['Change your phone number', quote('Our new number is ...'), 'Every page that shows it follows.'],
       ['Add a page', quote('Add a page about ... Here\'s what to say.'), 'It\'s built from the parts your site already has, so it matches.'],
       ['Undo a mistake', quote('Undo that.'), 'Your site goes back to how it was before the last change. Ask what else you can go back to for anything older.'],
       ['Put changes online', quote('Publish my changes.'), 'Nothing you change is public until you ask for this.'],
@@ -32,7 +32,7 @@ export function contents(site, folder) {
       ['Your site', site.online ? `${site.address || site.host.name}, on ${site.host.name}.${site.domain ? '' : ' Your own web address isn\'t connected yet.'}` : 'Only in the folder on this computer so far. Keep a copy of that folder somewhere safe.'],
       ['Your web address', site.url ? `${new URL(site.url).hostname.replace(/^www\./, '')}. Keep renewing it with the company you bought it from. If it lapses, your site and your email stop.` : 'None chosen yet.'],
       site.enquiries.answer !== 'no form' && ['Enquiries', site.enquiries.answer === 'yes' ? `Go to ${site.enquiries.to}.` : `${site.enquiries.say}${site.enquiries.to ? ` They're set to go to ${site.enquiries.to}.` : ''}`],
-      site.old && ['Your old site', `${site.old.count} old ${site.old.count === 1 ? 'address leads' : 'addresses lead'} to the new pages. ${site.old.host && site.url && site.old.host.replace(/^www\./, '') !== new URL(site.url).hostname.replace(/^www\./, '') ? `Keep paying for ${site.old.host.replace(/^www\./, '')} too, or they stop.` : 'They keep working for as long as your web address does.'}`],
+      site.old && ['Your old site', `${site.old.count} old ${site.old.count === 1 ? 'address leads' : 'addresses lead'} to the new pages.${site.old.nowhere ? ` ${site.old.nowhere} ${site.old.nowhere === 1 ? 'leads' : 'lead'} nowhere yet.` : ''} ${site.old.host && site.url && site.old.host.replace(/^www\./, '') !== new URL(site.url).hostname.replace(/^www\./, '') ? `Keep paying for ${site.old.host.replace(/^www\./, '')} too, or they stop.` : 'They work for as long as your web address does.'}`],
       ['Pages', `${site.pages.map(page => page.name).join(', ')}.`],
       site.hours && ['Hours', `${site.hours}.${site.days.length ? ` Different on ${site.days.map(one => `${one.day} (${one.time})`).join(', ')}.` : ''}`],
     ].filter(Boolean),
@@ -82,7 +82,8 @@ This is a Palate site (Astro). The commands below are \`node scripts/palate.mjs 
 `;
 }
 
-const esc = text => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** Words for a page: safe to put in one, with proper apostrophes. */
+const esc = text => String(text).replace(/'/g, '\u2019').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 /** The site's own colours, held to a contrast anybody can read: { ground, ink, band, onBand }. */
 export function colours(design) {
   const white = parseColour('#fff'), black = parseColour('#000'), solid = (value, on) => { const colour = value && parseColour(value); return colour && over(colour, on); };
@@ -100,7 +101,7 @@ async function brand(project) {
 }
 
 export function page(c, look) {
-  const steps = (list, open) => list.map((step, index) => `<li><h3>${esc(step.title)}</h3><p>${esc(step.why)}</p><details${index || !open ? '' : ' open'}><summary>Show me how</summary><ol>${step.clicks.map(click => `<li>${esc(click)}</li>`).join('')}</ol></details></li>`).join('');
+  const steps = (list, open) => list.map((step, index) => `<li><h3>${esc(step.title)}</h3><p>${esc(step.why)}</p><details${index || !open ? '' : ' open'}><summary>Show me how<span class="about"> to ${esc(step.title[0].toLowerCase() + step.title.slice(1))}</span></summary><ol>${step.clicks.map(click => `<li>${esc(click)}</li>`).join('')}</ol></details></li>`).join('');
   const rows = items => `<dl>${items.map(([a, z]) => `<div><dt>${esc(a)}</dt><dd>${esc(z)}</dd></div>`).join('')}</dl>`, lines = items => `<ul>${items.map(item => `<li>${esc(item)}</li>`).join('')}</ul>`;
   return `<!doctype html>
 <html lang="en-AU">
@@ -134,6 +135,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 details { margin-top: 0.75rem; }
 summary { display: inline-flex; align-items: center; min-height: 2.75rem; font-weight: 700; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
+.about { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 summary:hover { text-decoration-thickness: 0.15em; }
 details ol { max-width: 40rem; padding-left: 1.5rem; list-style: lower-alpha; }
 details ol li { padding: 0.375rem 0 0.375rem 0.25rem; }

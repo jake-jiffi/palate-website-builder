@@ -103,14 +103,30 @@ export function rightNow(rules, days, now, zone) {
   if (open && allDay(on(date))) return { open: true, text: 'Open 24 hours' };
   if (open) return { open: true, text: `Open until ${clock(open[1])}` };
   const later = on(date).find(([from]) => from > at); if (later) return { open: false, text: `Opens at ${clock(later[0])}` };
-  for (let step = 1; step < 15; step++) { const next = shift(date, step), [first] = on(next); if (first) return { open: false, text: `Closed, opens ${clock(first[0])} ${step === 1 ? 'tomorrow' : NAMES[(new Date(`${next}T00:00:00Z`).getUTCDay() + 6) % 7]}` }; }
+  for (let step = 1; step < 100; step++) {
+    const next = shift(date, step), [first] = on(next), day = new Date(`${next}T00:00:00Z`), name = NAMES[(day.getUTCDay() + 6) % 7];
+    // 'Monday' is the next one. Any later Monday needs its date.
+    if (first) return { open: false, text: `Closed, opens ${clock(first[0])} ${step === 1 ? 'tomorrow' : step < 7 ? name : `${name} ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]}`}` };
+  }
   return { open: false, text: 'Closed' };
 }
-/** The number a phone dials. An Australian one gets its country code, so it works from anywhere. Any other is dialled as it's written.
- * @param {string} text @param {{ state?: string, country?: string }} [address] */
-export function dialled(text, address = {}) {
-  const digits = text.replace(/[^\d+]/g, ''), here = /^(?:au|aus|australia)$/i.test(address.country || '') || (!address.country && (address.state || '').toUpperCase() in ZONES);
-  return here && digits.startsWith('0') ? `+61${digits.slice(1)}` : digits;
+/** Is the business in Australia? A state alone settles it only where no other country has one by that name: WA is
+ * Washington too, and NT is in Canada. @param {{ state?: string, country?: string, postcode?: string }} address @param {string} telephone */
+function australian({ state = '', country = '', postcode = '' }, telephone) {
+  if (country.trim()) return /^(?:au|aus|australia)$/i.test(country.trim());
+  if (!(state.toUpperCase() in ZONES) || (postcode && !/^\s*\d{4}\s*$/.test(postcode)) || /^\s*\+(?!\s*61)/.test(telephone)) return false;
+  return !/^(?:WA|NT)$/i.test(state) || Boolean(postcode) || /^(?:\+61|0)/.test(telephone.replace(/[^\d+]/g, ''));
 }
-/** @param {{ timeZone?: string, address?: { state?: string } }} business */
-export const zoneOf = business => business.timeZone || ZONES[(business.address?.state || '').toUpperCase()] || '';
+/** The number a phone dials. An Australian one gets its country code, so it works from anywhere. Any other is dialled as it's written.
+ * @param {string} text @param {{ state?: string, country?: string, postcode?: string }} [address] */
+export function dialled(text, address = {}) {
+  const digits = text.replace(/[^\d+]/g, '');
+  return digits.startsWith('0') && australian(address, text) ? `+61${digits.slice(1)}` : digits;
+}
+/** The time zone the business keeps, or '' when nobody has said. @param {{ timeZone?: string, telephone?: string, address?: { state?: string, country?: string, postcode?: string } }} business */
+export function zoneOf(business) {
+  try { if (business.timeZone) return new Intl.DateTimeFormat('en', { timeZone: business.timeZone }).resolvedOptions().timeZone && business.timeZone; } catch { /* not a time zone */ }
+  const address = business.address || {}; return australian(address, business.telephone || '') ? ZONES[(address.state || '').toUpperCase()] || '' : '';
+}
+/** Today's date where the business is, or on this computer when nobody has said where that is. @param {Parameters<typeof zoneOf>[0]} business */
+export const today = (business, now = new Date()) => there(now, zoneOf(business) || Intl.DateTimeFormat().resolvedOptions().timeZone).date;

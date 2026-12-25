@@ -15,7 +15,7 @@ export async function open(action, project, input) {
   if (!action) return openReport(project);
   if (action === 'done') return markDone(project, input, { readOpen, saveOpen });
   if (action === 'guide') { const { changed } = await writeGuide(project); return { ok: true, say: [changed.length ? 'Your guide is up to date.' : 'Your guide was already up to date.'], files: ['GUIDE.md', 'GUIDE.html'] }; }
-  const result = action === 'inbox' ? setInbox(project, input) : action === 'test' ? await sendTest(project, input) : action === 'arrived' ? arrived(project, input) : fail(`Use open, or open ${ACTIONS.join(', open ')}.`);
+  const result = action === 'inbox' ? setInbox(project, input) : action === 'test' ? await sendTest(project, input) : action === 'arrived' ? await arrived(project, input) : fail(`Use open, or open ${ACTIONS.join(', open ')}.`);
   const { contents } = await writeGuide(project), next = contents.waiting[0];
   return { ...result, ...(action === 'arrived' && result.ok && { open: contents.isOpen, say: [...result.say, ...(contents.isOpen ? [`${contents.headline}. ${contents.lead}`] : next ? [`Next: ${next.title.toLowerCase()}.`] : [])] }) };
 }
