@@ -9,17 +9,26 @@ async function aim() {
   const button = window.__palateButton; window.__palateButton = null; if (!button) return null;
   button.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); await new Promise(resolve => setTimeout(resolve, 200));
   const box = button.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2, top = document.elementFromPoint(x, y); if (top && button.contains(top)) return { x, y };
-  // A pop-up that opened with the page. A visitor would close it, with whatever on it says so.
+  // A pop-up that opened with the page. The button is remembered while that's closed.
   const seen = el => { const at = el.getBoundingClientRect(); return at.width > 2 && at.height > 2; }, pop = top?.closest('dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"], [popover]') || [...document.querySelectorAll('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]')].find(seen); if (!pop) return { covered: true };
-  const shut = [...pop.querySelectorAll('button, [role="button"], a')].filter(seen).find(el => /^\s*(?:close|dismiss|no,? thanks|not now|maybe later|skip|×|✕|✖|x)\s*$/i.test(el.getAttribute('aria-label') || el.textContent)); if (!shut) return { popup: true };
-  window.__palateButton = button; const at = shut.getBoundingClientRect(); return { popup: true, x: at.left + at.width / 2, y: at.top + at.height / 2 };
+  window.__palateButton = button; const said = el => (el.getAttribute('aria-label') || el.value || el.textContent || '').trim(), pressable = [...pop.querySelectorAll('button, [role="button"], input, a')].filter(seen);
+  // One that asks for a choice is the visitor's to answer, and even its close button can count as a yes.
+  if (/cookie|consent|privacy|tracking/i.test(`${pop.id} ${pop.className} ${pop.getAttribute('aria-label')} ${pop.textContent}`) || pressable.some(el => /\b(?:accept|agree|allow|got it|ok(?:ay)?|yes)\b/i.test(`${said(el)} ${el.textContent}`))) return { popup: true, choice: true };
+  // Only a button that says it closes, that can't send a form or go anywhere, and that is what the pointer would land on.
+  const middle = el => { const at = el.getBoundingClientRect(); return { x: at.left + at.width / 2, y: at.top + at.height / 2 }; }, safe = el => !el.closest('a') && (el.tagName === 'BUTTON' ? el.type === 'button' || !el.form : !el.closest('form')), reached = el => { const { x, y } = middle(el), hit = document.elementFromPoint(x, y); return Boolean(hit) && el.contains(hit); };
+  const shut = pressable.filter(el => el.matches('button, [role="button"]')).find(el => /^(?:close|dismiss|×|✕|✖|x)$/i.test(said(el)) && safe(el) && reached(el)); return { popup: true, ...(shut && middle(shut)) };
 }
-/** Presses it, closing a pop-up or two on the way. Says why when it can't be reached. */
+/** Presses it, closing a pop-up or two on the way: Escape first, then its close button. It closes them and nothing else. Says why when it can't be reached. */
 export async function press(tab) {
-  for (let turn = 0; turn < 3; turn++) {
-    const at = await tab.run(aim); if (!at) return ''; if (at.covered) return COVERED; if (at.x === undefined) return POPUP;
-    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await tab.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, ...(type !== 'mouseMoved' && { button: 'left', clickCount: 1 }) }).catch(() => {}); // sending can take the page away
-    if (!at.popup) return ''; await new Promise(resolve => setTimeout(resolve, 500));
+  for (let turn = 0, escaped = false; turn < 5; turn++) {
+    const at = await tab.run(aim); if (!at) return ''; if (at.covered) return COVERED; if (at.choice) return POPUP;
+    if (at.popup && !escaped) { escaped = true; for (const type of ['rawKeyDown', 'keyUp']) await tab.call('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); }
+    else {
+      if (at.x === undefined) return POPUP; escaped = false;
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await tab.call('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, ...(type !== 'mouseMoved' && { button: 'left', clickCount: 1 }) }).catch(() => {}); // sending can take the page away
+      if (!at.popup) return '';
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
   }
   return POPUP;
 }

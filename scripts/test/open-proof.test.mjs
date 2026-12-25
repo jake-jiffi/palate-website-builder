@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { execute } from '../live/cli.mjs';
@@ -10,7 +11,8 @@ import { audit } from '../live/audit/index.mjs';
 import { readSite } from '../live/audit/site.mjs';
 import { formsOf, sendsBy, stamp, toTheOwner } from '../live/audit/enquiries.mjs';
 import { arrived, reaching, sendTest, setInbox, saveOpen, readOpen } from '../live/open/enquiry.mjs';
-import { findBrowser } from '../live/motion/browser.mjs';
+import { findBrowser, openBrowser } from '../live/motion/browser.mjs';
+import { press } from '../live/audit/press.mjs';
 import { finished, room, edit, read, write } from './lib/keep-site.mjs';
 
 const LIVE = 'https://wattlestreet.example', UP = 'https://wattle.vercel.app', INBOX = 'nell@wattlestreet.example', AT = '2026-12-20T02:00:00.000Z';
@@ -73,9 +75,35 @@ for (const [name, turn] of Object.entries(COVERS)) test(`a real press is where t
   const body = form() + SENDER, project = await site(t, { '/': body }); release(project, LIVE); await prove(project); assert.equal((await reaching(project)).answer, 'yes'); write(project, 'dist/index.html', html(turn(body)));
   const now = await reaching(project), audited = await audit(project); assert.equal(now.answer, 'not proven', now.say); assert.match(now.say, /something is in the way of its button|none of its boxes can be seen/); assert.notEqual(audited.enquiries, 'yes');
 });
-test('a pop-up is closed as a visitor would, or said to be in the way', { skip: !findBrowser() && 'no browser on this computer' }, async t => {
-  const body = form() + SENDER, pop = inside => `${body}<dialog><p>Ten per cent off</p>${inside}</dialog><script>const box = document.querySelector('dialog'); box.showModal(); box.querySelector('button')?.addEventListener('click', () => box.close())</script>`, project = await site(t, { '/': body }); release(project, LIVE); await prove(project);
-  write(project, 'dist/index.html', html(pop('<button type="button" aria-label="Close">×</button>'))); const open = await reaching(project); assert.equal(open.answer, 'yes', open.say); write(project, 'dist/index.html', html(pop(''))); const shut = await reaching(project); assert.equal(shut.answer, 'not proven'); assert.match(shut.say, /a pop-up is in the way of its button/);
+// Each pop-up opens with the page and covers the form. Anything pressed on one that isn't its way out is written down,
+// and so is any form that's sent but ours. Closing it is all the test may do: it never answers for a visitor.
+const over = (inside, more = '') => `<div role="dialog" id="pop" style="position:fixed;inset:0;z-index:9;background:white">${inside}</div>${more}`, shuts = 'onclick="this.closest(\'[role=dialog]\').remove()"', wrong = 'onclick="fetch(\'/pressed\'); this.closest(\'[role=dialog]\').remove()"';
+const POPS = {
+  'a close button': [over(`<p>Ten per cent off</p><button type="button" aria-label="Close" ${shuts}>×</button>`), true],
+  'one that closes on Escape': [over('<p>Ten per cent off</p>') + "<script>addEventListener('keydown', event => event.key === 'Escape' && document.querySelector('#pop')?.remove())</script>", true],
+  'a dialog with nothing to press': ['<dialog><p>Ten per cent off</p></dialog><script>document.querySelector(\'dialog\').showModal()</script>', true],
+  'two of them': [over(`<p>One</p><button type="button" ${shuts}>Close</button>`) + over(`<p>Two</p><button type="button" ${shuts}>Close</button>`), true],
+  'no way out': [over('<p>Ten per cent off</p>'), false],
+  'a cookie notice': [over(`<p>We use cookies.</p><button type="button" ${wrong}>Accept cookies</button><button type="button" ${wrong}>Decline</button><button type="button" ${wrong}>×</button>`), false],
+  'a choice that doesn\'t say cookies': [over(`<p>We measure visits.</p><button type="button" ${wrong}>Agree</button><button type="button" ${wrong}>Close</button>`), false],
+  'an "Accept" labelled as the close button': [over(`<p>Hello</p><button type="button" aria-label="Close" ${wrong}>Accept all</button>`), false],
+  'a notice with only "Got it" and a close button': [over(`<p>We count visits.</p><button type="button" ${wrong}>Got it</button><button type="button" ${wrong}>×</button>`), false],
+  'a cookie bar over its close button': [over(`<button type="button" style="position:absolute;bottom:10px;left:10px" ${shuts}>Close</button>`, `<div style="position:fixed;bottom:0;left:0;right:0;height:80px;z-index:10"><button type="button" style="width:100%;height:100%" onclick="fetch('/pressed')">Accept cookies</button></div>`), false],
+  'a "No thanks" that sends its form': [over('<form action="/pressed" method="post"><input name="email"><button>Join</button><button>No thanks</button></form>'), false],
+  'a "Close" that sends its form': [over('<form action="/pressed" method="post"><input name="email"><button>Close</button></form>'), false],
+  'a "Close" that sends a form elsewhere on the page': [over('<button form="join">Close</button>', '<form id="join" action="/pressed" method="post"></form>'), false],
+  'a "Close" that goes somewhere': [over('<a href="/pressed">Close</a><a href="/pressed"><span role="button">Close</span></a>'), false],
+};
+test('a pop-up is closed and nothing else, or said to be in the way', { skip: !findBrowser() && 'no browser on this computer' }, async t => {
+  let shown = '', got = []; const server = http.createServer((request, response) => { if (request.url === '/') { response.setHeader('content-type', 'text/html; charset=utf-8'); response.end(shown); } else { got.push(request.url); response.end('ok'); } }); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => server.close());
+  const browser = await openBrowser(); t.after(() => browser.close());
+  for (const [name, [pop, closes]] of Object.entries(POPS)) await t.test(name, async () => {
+    shown = html(`<form action="/sent" method="post"><input name="name"><button id="send">Send</button></form>${pop}`); const tab = await browser.newPage(); await tab.goto(`http://127.0.0.1:${server.address().port}/`); got = []; await tab.run(() => { window.__palateButton = document.querySelector('#send'); });
+    const said = await press(tab); await new Promise(resolve => setTimeout(resolve, 300)); const reached = got.filter(url => url !== '/favicon.ico'); await tab.close(); assert.deepEqual([said, reached], closes ? ['', ['/sent']] : ['a pop-up is in the way of its button', []]);
+  });
+  // And the answer the owner gets.
+  const body = form() + SENDER, project = await site(t, { '/': body }); release(project, LIVE); await prove(project);
+  for (const [name, answer] of [['a close button', 'yes'], ['no way out', 'not proven']]) { write(project, 'dist/index.html', html(body + POPS[name][0])); const now = await reaching(project); assert.equal(now.answer, answer, now.say); if (answer !== 'yes') assert.match(now.say, /a pop-up is in the way of its button/); }
 });
 test('a browser that starts and never answers is given up on, and never counts as a pass', async t => {
   const body = form() + SENDER, project = await site(t, { '/': body }); release(project, LIVE); await prove(project); write(project, 'dist/index.html', html(`<style>form { color: red }</style>${body}`));
