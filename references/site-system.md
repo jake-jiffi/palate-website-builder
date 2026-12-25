@@ -26,14 +26,16 @@ Options explore freely. The system starts at the pick: codify it before building
 
 ## Adding to a finished site
 
-- **First:** `node scripts/palate.mjs system guide` prints what the site is made of. A new page matches the middle of its siblings and has a scene of its own; `system compare --page <route>` measures that.
+Run these as `node <package>/scripts/palate.mjs <command> --project <site>`. The site's own copy is as old as the site.
+
+- **First:** `system guide` prints what the site is made of. A new page matches the middle of its siblings and has a scene of its own; `system compare --page <route>` measures that.
 - **A new part:** put it in the style guide with every state, then use it.
 - **A new colour or size:** `system add` names it, checks it can be read and shows it in the guide. A value for one place only is added with `"once":"<why>"`.
 - **A different value:** change the token. Every page follows.
-- **When you finish:** `node scripts/palate.mjs keep --event edit`, and `--event publish` before it goes live. It writes only in CSS and lists the rest. Keep what the owner asked for, by the route it names; quietly match what you chose.
+- **When you finish:** `keep --event edit`, and `--event publish` before it goes live. It writes only in CSS and lists the rest. Keep what the owner asked for, by the route it names; quietly match what you chose.
 
 ## The check
 
 `system check` needs a fresh build. It fails on type or colour outside the system; a part missing from the guide or used nowhere; a page with no title, no sharing picture or no link to it; a picture with no size; a page that sits still while its siblings move; and anything it could not read. `verify` requires it: `{"scope":"system","argv":["node","scripts/palate.mjs","system","check"]}`.
 
-A project whose own copy lacks these commands uses `node <package>/scripts/palate.mjs ... --project <project>`. What was already on such a site is recorded once and not held against later edits.
+What was already on an older site is recorded once and not held against later edits.

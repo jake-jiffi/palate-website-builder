@@ -1,6 +1,6 @@
 # Put a site online
 
-Only when the person says so, and only the build that passed `verify`. A preview is not a release.
+Only when the person says so, and only the build that passed `verify`. After an edit to a finished site, run `verify` again ([what it needs](live-build.md#5-prove-it)), or step 4 will refuse it. A preview is not a release.
 
 1. **The address.** The site's real address is `url` in `src/site.ts`. A build that knows it is the real site and invites search engines. A host's preview build hides itself. On a host that doesn't say which is which, set `SITE_ENV` to `production` or `preview`. `SITE_URL` overrides the address when it has to.
 2. **What has to be live first:** the form's destination, a hosted CMS, Shopify access. Put their secrets in the host's settings, never in the code.

@@ -53,7 +53,7 @@ These give a machine-made page away: a small label above a heading, a heading in
 4. Finish all promised routes and journeys, with menus, focus, loading, empty, error and success states where they apply. Fill in `src/site.ts`, including the real address in `url`: every page, the labels for search engines and `/llms.txt` read it. Leave blank what the client hasn't given.
 5. A form needs a real destination, agreed before launch. Until then it says it's a demonstration.
 
-A later change to shared source makes the chosen option's record stale. Open it again and refresh it with `option`; the choice stands. For a different choice after the full site exists, make a `checkpoint` first.
+A later change to shared source or to the profile makes the chosen option's record stale. Open it again and refresh it with `option`; the choice stands. For a different choice after the full site exists, make a `checkpoint` first.
 
 ## 5. Prove it
 
