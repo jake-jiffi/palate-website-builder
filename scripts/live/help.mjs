@@ -52,7 +52,7 @@ ${run} open guide    writes GUIDE.md and GUIDE.html again`],
 {"send":{"/old/":"/new/"},"drop":["/gone/"]}    the owner's answers; {"pages":["/a/"]} adds some by hand; {"none":"<why>"} when there never was one
 Run it again with nothing once every page is built.`],
   [['undo'], `${run} undo    puts the site back to before the last change, in this folder. Run it again to undo that
-${run} undo --input FILE    {"look":true} lists what it can go back to; {"to":"<id>"} goes there`],
+${run} undo --input FILE    {"look":true} lists what it can go back to; {"to":"<id>"} goes there; {"only":["src/..."]} undoes one of several`],
   [['keep'], `${run} keep --event start|edit|publish    a finished site: where it's up to, after an edit, before going live. --anyway "<their reason>" records that the owner chose to publish with something left`],
   [['online'], `${run} online yes|no    the owner's answer, once, for an older site nobody recorded: is it already live?`],
   [['release'], `${run} release --input FILE --expect REVISION --op UNIQUE_ID    after deploying the verified build

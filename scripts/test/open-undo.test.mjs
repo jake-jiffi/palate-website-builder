@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { remember, undo, points } from '../live/open/undo.mjs';
 import { execute } from '../live/cli.mjs';
+import { fingerprint } from '../live/project.mjs';
 import { finished, room, edit, read, write } from './lib/keep-site.mjs';
 const about = 'src/pages/about/index.astro';
 
@@ -19,6 +20,17 @@ test('work nobody kept yet is kept before it is undone, and each step back can b
   const project = await finished(room(t)); remember(project); for (const n of [1, 2, 3]) { edit(project, about, n === 1 ? 'Nell cuts' : `v${n - 1} cuts`, `v${n} cuts`); if (n < 3) remember(project); }
   undo(project); assert.match(read(project, about), /v2 cuts/); const list = undo(project, { look: true }).points; assert.equal(list.length, 3);
   undo(project, { to: list.at(-1).id }); assert.match(read(project, about), /Nell cuts/); assert.throws(() => undo(project, { to: 'nope' }), /no kept version/);
+});
+test('two things changed since the last copy are never undone as one without asking', async t => {
+  const project = await finished(room(t)); remember(project); edit(project, about, 'Nell cuts', 'Nobody cuts'); write(project, 'public/img/new.jpg', 'x');
+  const asks = undo(project); assert.equal(asks.ok, false); assert.match(asks.say[0], /Two things have changed since the last copy I kept: the about page changed, and a picture or file changed\. Shall I undo both, or just one\?/); assert.match(read(project, about), /Nobody cuts/); assert.deepEqual(asks.changed, ['public/img/new.jpg', about]);
+  const one = undo(project, { only: [about] }); assert.equal(one.ok, true); assert.match(one.say[0], /before the about page changed\./); assert.match(read(project, about), /Nell cuts/); assert.equal(fs.existsSync(path.join(project, 'public/img/new.jpg')), true, 'the photo stays'); assert.throws(() => undo(project, { only: ['src/nope.astro'] }), /hasn't changed/);
+  undo(project); assert.match(read(project, about), /Nobody cuts/, 'and that can be undone'); assert.equal(undo(project, { all: true }).ok, true);
+});
+test('it says the live site still has a change only when it does', async t => {
+  const project = await finished(room(t)), file = path.join(project, 'palate.project.json'), publish = () => { const state = JSON.parse(fs.readFileSync(file, 'utf8')); fs.writeFileSync(file, JSON.stringify({ ...state, release: { url: 'https://wattlestreet.example/', host: 'vercel', production: true, at: new Date().toISOString(), sourceFingerprint: fingerprint(project) } })); };
+  remember(project); publish(); edit(project, about, 'Nell cuts', 'Nobody cuts'); assert.doesNotMatch(undo(project).say.join(' '), /still has/); assert.match(read(project, about), /Nell cuts/);
+  edit(project, about, 'Nell cuts', 'Everybody cuts'); publish(); assert.match(undo(project, { all: true }).say.join(' '), /The live site still has the change until this is published/);
 });
 test('a damaged copy changes nothing, and old copies are cleared away', async t => {
   const project = await finished(room(t)); remember(project); edit(project, about, 'Nell cuts', 'x1 cuts'); const before = read(project, about);

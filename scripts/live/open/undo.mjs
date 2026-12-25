@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { atomicJson, confined, fail, listFiles, readState, sha256, sourceFiles, stable } from '../project.mjs';
+import { atomicJson, confined, fail, fingerprint, listFiles, readState, sha256, sourceFiles, stable } from '../project.mjs';
 import { isPage, partName, routeOf, words } from '../drift/source.mjs';
 import { around, tell } from './shown.mjs';
 
@@ -25,14 +25,15 @@ export function remember(project, why = '') {
   return entry.id;
 }
 /** What changed between two of them, as the owner would put it. */
-function between(before, after) {
+function kinds(before, after) {
   const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(name => before[name] !== after[name]), page = name => { const route = routeOf(name); return route === '/' ? 'the home page' : `the ${words(route.split('/').filter(Boolean).at(-1))} page`; }, out = [];
   for (const name of names.filter(isPage)) out.push(!before[name] ? `${page(name)} was added` : !after[name] ? `${page(name)} was taken away` : `${page(name)} changed`);
   if (names.includes('src/site.ts')) out.push('a business fact changed'); if (names.some(name => /^src\/styles\//.test(name))) out.push('the colours or sizes changed'); if (names.some(name => /^public\//.test(name))) out.push('a picture or file changed');
   if (names.some(name => /^(?:\.palate\/old-site|src\/redirects)\.json$/.test(name))) out.push('where old links lead changed');
   const parts = names.filter(name => /^src\/(?:components|directions)\//.test(name) && /\.(?:astro|[jt]sx)$/.test(name)); if (parts.length && out.length < 3) out.push(parts.length === 1 ? `the "${words(partName(parts[0]))}" part changed` : `${parts.length} parts changed`);
-  return out.length ? out.slice(0, 3).join(', ') + (out.length > 3 ? ` and ${out.length - 3} more` : '') : 'something behind the scenes changed';
+  return out.length ? out : ['something behind the scenes changed'];
 }
+const between = (before, after) => { const out = kinds(before, after); return out.slice(0, 3).join(', ') + (out.length > 3 ? ` and ${out.length - 3} more` : ''); };
 const when = at => new Date(at).toLocaleString('en-AU', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
 /** The kept copies that differ from now, newest first, each with what has changed since. */
 export function points(project) { const now = site(project), list = readList(project); return list.map((entry, index) => ({ id: entry.id, at: when(entry.at), before: between(entry.files, list[index + 1]?.files || now), same: stable(entry.files) === stable(now) })).reverse().filter(entry => !entry.same).map(({ same, ...entry }) => entry); }
@@ -44,9 +45,13 @@ export function undo(project, input = {}) {
   if (!target || stable(target.files) === stable(now)) return { ok: false, say: ['There\'s nothing to undo: no earlier version is kept, or your site is already the same as it.'] };
   const store = path.join(project, FOLDER, 'files'), missing = Object.values(target.files).find(hash => !fs.existsSync(path.join(store, hash)) || sha256(fs.readFileSync(path.join(store, hash))) !== hash);
   if (missing) fail('That kept version is damaged, so nothing was changed. Try an earlier one: `undo` with {"look":true} lists them.');
-  const said = between(target.files, now), finish = around(project); remember(project, 'just before undoing');
-  for (const [name, hash] of Object.entries(target.files)) if (now[name] !== hash) { const at = confined(project, name); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.copyFileSync(path.join(store, hash), at); }
-  for (const name of Object.keys(now)) if (!(name in target.files)) fs.rmSync(confined(project, name));
-  const built = finish(), live = readState(project).release; let shows; if (built?.shows) shows = tell(project, built.shows);
-  return { ok: !built?.failed, say: [`Your site is back to how it was on ${when(target.at)}, before ${said}.`, ...(live && live.production !== false ? ['The live site still has the change until this is published.'] : [])], ...(shows && { shows }), earlier: points(project).slice(0, 6), next: `${built?.failed ? `The site didn't build: ${built.failed} ` : built ? '' : 'Build the site. '}Show the owner the page. To go back further, run it with {"to":"<id>"} from "earlier". To undo the undo, run it again.` };
+  // Changes made since the last copy can't be told apart by when they were made, so nobody guesses which one was meant.
+  const names = [...new Set([...Object.keys(target.files), ...Object.keys(now)])].filter(name => target.files[name] !== now[name]), loose = kinds(target.files, now); if (input.only) for (const name of input.only) if (!names.includes(name)) fail(`${name} hasn't changed since then, so there's nothing to undo in it.`);
+  if (!input.to && !input.all && !input.only && loose.length > 1 && !list.some(entry => stable(entry.files) === stable(now))) return { ok: false, say: [`${['Two', 'Three', 'Four', 'Five'][loose.length - 2] || loose.length} things have changed since the last copy I kept: ${loose.slice(0, -1).join(', ')}, and ${loose.at(-1)}. Shall I undo ${loose.length === 2 ? 'both' : 'them all'}, or just one?`], changed: names.sort(), next: 'Ask the owner. Then run it with {"all":true}, or with {"only":[...]} and the files in "changed" that belong to the one they mean.' };
+  const back = input.only ? { ...now, ...Object.fromEntries(input.only.filter(name => name in target.files).map(name => [name, target.files[name]])) } : target.files; for (const name of input.only || []) if (!(name in target.files)) delete back[name];
+  const live = readState(project).release, wasLive = live && live.production !== false && live.sourceFingerprint === fingerprint(project), said = between(back, now), finish = around(project); remember(project, 'just before undoing');
+  for (const [name, hash] of Object.entries(back)) if (now[name] !== hash) { const at = confined(project, name); fs.mkdirSync(path.dirname(at), { recursive: true }); fs.copyFileSync(path.join(store, hash), at); }
+  for (const name of Object.keys(now)) if (!(name in back)) fs.rmSync(confined(project, name));
+  const built = finish(); let shows; if (built?.shows) shows = tell(project, built.shows);
+  return { ok: !built?.failed, say: [input.only ? `That part is back to how it was on ${when(target.at)}, before ${said}. Nothing else moved.` : `Your site is back to how it was on ${when(target.at)}, before ${said}.`, ...(wasLive ? ['The live site still has the change until this is published.'] : [])], ...(shows && { shows }), earlier: points(project).slice(0, 6), next: `${built?.failed ? `The site didn't build: ${built.failed} ` : built ? '' : 'Build the site. '}Show the owner the page. To go back further, run it with {"to":"<id>"} from "earlier". To undo the undo, run it again.` };
 }
