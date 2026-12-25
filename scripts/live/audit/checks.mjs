@@ -15,6 +15,9 @@ const CALLED = /(?:\+\d{1,3}[\s-]?)?(?:\(0\d\)|\b0\d)[\s-]?\d{4}[\s-]?\d{4}\b|(?
 const ARTICLE = ['Article', 'BlogPosting', 'NewsArticle', 'TechArticle'], PRODUCT = ['Product', 'ProductGroup'], APP = ['SoftwareApplication', 'WebApplication', 'MobileApplication', 'VideoGame'];
 const NOT_BUSINESS = new Set(['WebSite', 'WebPage', 'BreadcrumbList', 'FAQPage', 'Service', 'ItemList', 'ImageObject', 'VideoObject', 'Person', 'Event', 'Offer', 'Review', 'AboutPage', 'ContactPage', 'CollectionPage', 'HowTo', 'Recipe', 'Question', 'JobPosting', 'Course', 'CreativeWork', 'Place', 'Brand', 'OfferCatalog', 'ItemPage', 'Blog', ...ARTICLE, ...PRODUCT, ...APP]);
 const plain = text => String(text ?? '').toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/\s+/g, ' ').trim();
+/** The words alone, for comparing what a control says with what it is called. */
+const bare = text => plain(text).replace(/&\w+;/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const withoutHidden = node => ({ ...node, children: node.children?.filter(item => item.attrs?.['aria-hidden'] !== 'true').map(withoutHidden) });
 const digits = text => String(text ?? '').replace(/\D/g, '');
 /** The last eight digits, so +61 2 5550 1234 and (02) 5550 1234 match. */
 const phone = text => digits(text).slice(-8);
@@ -144,8 +147,16 @@ export function check(site, { preview = false } = {}) {
     if (twice.size) add('duplicate_id', page, [...twice].slice(0, 5).join(', '));
     const quiet = page.of('a', 'button').filter(item => (item.tag === 'button' || 'href' in item.attrs) && item.attrs['aria-hidden'] !== 'true' && !('hidden' in item.attrs) && !inside(item, one => one.attrs['aria-hidden'] === 'true' || 'hidden' in one.attrs) && !page.name(item));
     if (quiet.length) add('link_unnamed', page, `${quiet.length} of them`);
-    const bare = page.of('input', 'select', 'textarea').filter(item => !['hidden', 'submit', 'button', 'reset', 'image'].includes((item.attrs.type || '').toLowerCase()) && !item.attrs['aria-label']?.trim() && !item.attrs['aria-labelledby'] && !item.attrs.title && item.attrs['aria-hidden'] !== 'true' && item.attrs.tabindex !== '-1' && !inside(item, one => one.tag === 'label') && !page.of('label').some(one => one.attrs.for && one.attrs.for === item.attrs.id));
-    if (bare.length) add('input_unlabelled', page, bare.map(item => item.attrs.name || item.attrs.type || item.tag).slice(0, 5).join(', '));
+    const unlabelled = page.of('input', 'select', 'textarea').filter(item => !['hidden', 'submit', 'button', 'reset', 'image'].includes((item.attrs.type || '').toLowerCase()) && !item.attrs['aria-label']?.trim() && !item.attrs['aria-labelledby'] && !item.attrs.title && item.attrs['aria-hidden'] !== 'true' && item.attrs.tabindex !== '-1' && !inside(item, one => one.tag === 'label') && !page.of('label').some(one => one.attrs.for && one.attrs.for === item.attrs.id));
+    if (unlabelled.length) add('input_unlabelled', page, unlabelled.map(item => item.attrs.name || item.attrs.type || item.tag).slice(0, 5).join(', '));
+    // A control that shows words has to be called by them, or someone who says what they see gets nothing.
+    const misnamed = page.of('a', 'button').filter(item => item.attrs['aria-label'] || item.attrs['aria-labelledby']).map(item => {
+      const name = bare(page.name(item)), seen = bare(words(withoutHidden(item))) || bare(words(item));
+      if (!seen || name.includes(seen) || (name && !seen.split(name).join('').trim())) return null;
+      const joined = name.replaceAll(' ', '').includes(seen.replaceAll(' ', ''));
+      return `it shows "${words(item).slice(0, 60)}" and is called "${page.name(item).slice(0, 60)}"${joined ? ' (two words have run together: they need a space between them)' : ''}`;
+    }).filter(Boolean);
+    if (misnamed.length) add('name_differs', page, [...new Set(misnamed)].slice(0, 5).join('; '));
     if (page.of('iframe').some(item => !item.attrs.title?.trim() && !item.attrs['aria-label'])) add('frame_unnamed', page);
 
     const code = page.of('script').some(item => !/json/.test(item.attrs.type || ''));
@@ -279,6 +290,25 @@ export function check(site, { preview = false } = {}) {
   if (kind === 'service' && !siteTypes.has('Service')) add('schema_service_missing');
   if (kind === 'commerce' && !PRODUCT.some(type => siteTypes.has(type))) add('schema_product_missing');
   if (kind === 'saas-marketing' && !APP.some(type => siteTypes.has(type))) add('schema_software_missing');
+
+  // ---------------------------------------------------------------- the main action
+  // Only where the site is there to be contacted or tried. The opening is everything above the
+  // first heading after the main one, and buttons that run a demonstration are not counted.
+  if (home?.main && ['service', 'hybrid', 'saas-marketing'].includes(kind)) {
+    const asks = node => all(node, 'form').some(form => form.attrs.role !== 'search' && all(form, 'input', 'textarea', 'select').some(field => !['hidden', 'submit', 'search'].includes(field.attrs.type)));
+    const parts = [...walk(home.main)], top = parts.findIndex(item => item.tag === 'h1'), next = parts.findIndex((item, index) => index > top && item.tag === 'h2');
+    const opening = next < 0 ? parts : parts.slice(0, next);
+    const reaches = href => {
+      if (/^(?:tel|mailto|sms):/i.test(href)) return true;
+      const url = local(href, home); if (!url) return /^https?:/i.test(href);
+      const target = keys.get(samePage(url.pathname)), spot = url.hash.length > 1 && target?.byId.get(safeDecode(url.hash.slice(1)));
+      if (url.hash.length > 1 && target === home) return Boolean(spot && (spot.tag === 'form' || asks(spot) || inside(spot, item => item.tag === 'form')));
+      return Boolean(target && asks(target.tree));
+    };
+    const presses = opening.filter(item => item.tag === 'a' && item.attrs.href?.trim() && !('hidden' in item.attrs) && home.name(item));
+    const possible = live.some(page => asks(page.tree) || page.of('a').some(item => /^(?:tel|mailto):/i.test(item.attrs.href || '')));
+    if ((possible || presses.length) && !opening.some(item => item.tag === 'form' && asks({ children: [item] })) && !(presses[0] && reaches(presses[0].attrs.href.trim()))) add('action_not_first', home, presses[0] ? `the first one is "${home.name(presses[0]).slice(0, 60)}"` : 'there is nothing to press');
+  }
 
   // ---------------------------------------------------------------- short answers in plain sight
   function answers(page) {

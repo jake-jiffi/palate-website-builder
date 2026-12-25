@@ -78,6 +78,18 @@ export function factsCheck(project) {
     if (html === null) problems.push(`${at}: ${claim.page} is not a built page.`);
     else if (!visibleText(html).includes(visibleText(claim.quote))) problems.push(`${at}: "${claim.quote}" does not appear on ${claim.page}; quote the page exactly.`);
   }
+  // A headline that leaves out the strongest thing the client told us passes every other check. The
+  // builder names that fact, and its words have to be in the headline or straight after it.
+  const { opening } = evidence || {}, given = key => typeof opening?.[key] === 'string' && opening[key].trim().length > 2;
+  if (!opening) {
+    let live = false; try { live = Boolean(json(path.join(project, 'palate.project.json')).release); } catch { /* not a live project yet */ }
+    if (!live) problems.push('Say which fact matters most, the one a rival could not claim: "opening":{"fact":"...","source":"<where the client says it>","words":"<the words in the home page headline, or the line under it, that say it>"}.');
+  } else if (!['fact', 'source', 'words'].every(given)) problems.push('"opening" needs the fact, its source and the words on the home page that say it.');
+  else {
+    const html = builtPage(project, '/') || '', from = html.search(/<h1[\s>]/i);
+    const top = from < 0 ? '' : visibleText(html.slice(from)).split(' ').slice(0, 60).join(' ');
+    if (!top.includes(visibleText(opening.words))) problems.push(`The home page's headline doesn't say "${opening.words}", and neither does the line under it. That is the fact you called the strongest: ${opening.fact}`);
+  }
   // gate-facts prints each disagreement as "  [label] N values across ...". Each one is either
   // fixed or explained; a site saying 41 reviews here and 42 there is not left to chance.
   const explained = new Set((Array.isArray(evidence?.disagreements) ? evidence.disagreements : []).filter(d => d && typeof d.reason === 'string' && d.reason.trim()).map(d => d.label));

@@ -38,7 +38,7 @@ async function verifiable(t) {
   const astro = write(project, 'node_modules/.bin/astro', '#!/bin/sh\ncase "$1" in check) exit 0;; build) rm -rf dist && cp -R .stub-dist dist;; *) exit 1;; esac\n');
   fs.chmodSync(astro, 0o755); fs.cpSync(liveDist, path.join(project, '.stub-dist'), { recursive: true });
   write(project, '.palate/evidence/browser.json', { cases: [{ name: 'enquiry journey', result: 'passed' }] });
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
   write(project, '.palate/grade/local-grade.json', { ladder: { applicable: true, rung: 'comparable' }, flattery: { risk: false } });
   write(project, 'src/styles/system.css', 'h1{font-size:var(--h1)}h2{font-size:var(--h2)}h3{font-size:var(--h3)}h4{font-size:var(--h4)}h5{font-size:var(--h5)}h6{font-size:var(--h6)}.padding-global{}.container-large{}.padding-section-large{}.heading-style-h1{}.heading-style-h2{}.heading-style-h3{}.heading-style-h4{}.heading-style-h5{}.heading-style-h6{}.text-size-regular{}'); await ready(project);
   return fixture;
@@ -284,22 +284,22 @@ test('seo, facts and taste bind verification, and release needs a verified build
   write(project, '.stub-dist/index.html', clean.replace(/<link rel="canonical"[^>]*>/, '')); await failed('seo');
   write(project, '.stub-dist/index.html', clean);
   // Facts: an unsupported claim, a quote the page does not carry, and an unexplained disagreement each fail.
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'nothing says so', verdict: 'unsupported' }] }); await failed('facts', /unsupported/);
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Family owned since 1990', source: 'profile', verdict: 'supported' }] }); await failed('facts', /does not appear/);
-  write(project, '.palate/evidence/facts.json', { claims: [] }); await failed('facts', /noClaims/);
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'nothing says so', verdict: 'unsupported' }] }); await failed('facts', /unsupported/);
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Family owned since 1990', source: 'profile', verdict: 'supported' }] }); await failed('facts', /does not appear/);
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [] }); await failed('facts', /noClaims/);
   fs.rmSync(path.join(project, '.palate/evidence/facts.json')); await failed('facts', /facts\.json/);
   write(project, '.stub-dist/about/index.html', clean.replace('<body>', '<body><p>We are rated 4.9 stars across 42 reviews.</p>'));
   write(project, '.stub-dist/contact/index.html', clean.replace('<body>', '<body><p>We are rated 4.8 stars across 41 reviews.</p>'));
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
   assert.equal(spawnSync('npm', ['run', 'build'], { cwd: project }).status, 0);
   const factsCheck = () => spawnSync(process.execPath, [path.join(project, 'scripts/palate.mjs'), 'facts', 'check'], { cwd: project, encoding: 'utf8' });
   const disagree = factsCheck(); assert.equal(disagree.status, 1); assert.match(disagree.stdout, /two values for \\"rating\\"/); assert.match(disagree.stdout, /two values for \\"reviews\\"/);
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }], disagreements: [{ label: 'rating', reason: 'Two branches, rated separately.' }] });
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }], disagreements: [{ label: 'rating', reason: 'Two branches, rated separately.' }] });
   assert.equal(factsCheck().status, 1, 'one explained disagreement does not excuse the other');
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }], disagreements: [{ label: 'rating', reason: 'Two branches, rated separately.' }, { label: 'reviews', reason: 'Two branches, rated separately.' }] });
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }], disagreements: [{ label: 'rating', reason: 'Two branches, rated separately.' }, { label: 'reviews', reason: 'Two branches, rated separately.' }] });
   assert.equal(factsCheck().status, 0, factsCheck().stdout);
   fs.rmSync(path.join(project, '.stub-dist/about'), { recursive: true }); fs.rmSync(path.join(project, '.stub-dist/contact'), { recursive: true });
-  write(project, '.palate/evidence/facts.json', { claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
+  write(project, '.palate/evidence/facts.json', { opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' }, claims: [{ page: '/', quote: 'Harbour Drain Co clears blocked drains in Newcastle, seven days a week.', source: 'profile', verdict: 'supported' }] });
   // Taste: a worse rung or flattery risk cannot be marked passed; a ladder that did not run must say why.
   assert.equal((await mutate(project, 'verify', { ...verifyInput, reviews: [verifyInput.reviews[0]] })).verification.result, 'failed', 'taste is required');
   assert.equal((await mutate(project, 'verify', { ...verifyInput, commands: verifyInput.commands.slice(0, 4) })).verification.result, 'failed', 'facts is required');

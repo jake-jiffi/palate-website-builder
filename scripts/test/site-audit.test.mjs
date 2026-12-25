@@ -190,10 +190,54 @@ test('a site waiting for its domain, a sign-in preview and a bare address are ea
   await assert.rejects(release(`${at}/`, serve(['www.harbourdrainco.example'], { 'sitemap-0.xml': more, 'prices/': hiddenPage })), error => /\/prices\//.test(error.message) && !/as a preview/.test(error.message));
   await assert.rejects(release(`${at}/`, serve(['www.harbourdrainco.example'], { 'sitemap-0.xml': files('sitemap-0.xml').replace(`${at}/`, '/') })), /can't be read/);
 });
+test('a button is called what it says', async t => {
+  const link = (inner, name) => project => edit(project, 'dist/index.html', html => html.replace('</main>', `<p><a href="tel:0255500142" aria-label="${name}">${inner}</a></p></main>`));
+  const cases = [
+    ['other words', link('Ring us', 'Telephone the office'), true],
+    ['two words run together', link('<span>Harbour</span><span>Drain Co</span>', 'Harbour Drain Co, home'), true],
+    ['letters set one by one and hidden, under another name', link('<span aria-hidden="true">Book a visit</span>', 'Start'), true],
+    ['the words, then more', link('Harbour Drain Co', 'Harbour Drain Co, home'), false],
+    ['an arrow and a line break', link('Book a<br>visit <span aria-hidden="true">→</span>', 'Book a visit'), false],
+    ['the same words twice, for an effect', link('<span aria-hidden="true">Book</span><span aria-hidden="true"> Book</span>', 'Book'), false],
+    ['a plus sign', link('+', 'One more'), false],
+  ];
+  for (const [name, change, wrong] of cases) { const project = finished(t); change(project); assert.equal(codes(await audit(project)).includes('name_differs'), wrong, name); }
+});
+test('the first thing to press on the home page is the way to get in touch', async t => {
+  const form = '<form action="/api/enquiry" method="post"><label for="e">Email</label><input id="e" name="email" type="email"><button>Send</button></form>';
+  const shop = (opening, { kind = 'service', extra = '' } = {}) => {
+    const project = finished(t); fs.writeFileSync(path.join(project, 'palate.project.json'), JSON.stringify({ profile: { productKind: kind } }));
+    const html = fs.readFileSync(path.join(project, 'dist/index.html'), 'utf8').replace(/<p>Call <a[\s\S]*?<\/p>/, '');
+    for (const [name, body] of [['enquire', form], ['story', '<p>Our story.</p>']]) { fs.mkdirSync(path.join(project, 'dist', name)); fs.writeFileSync(path.join(project, 'dist', name, 'index.html'), html.replace('</main>', `${body}</main>`)); }
+    fs.writeFileSync(path.join(project, 'dist/index.html'), html.replace('</main>', `${opening}<h2>More</h2><a href="/enquire/">Enquire</a>${extra}</main>`)); return project;
+  };
+  const says = async project => codes(await audit(project)).includes('action_not_first');
+  assert.equal(await says(shop('<a href="/story/">Our story</a><a href="/enquire/">Book a visit</a>')), true, 'the second thing');
+  assert.equal(await says(shop('<p>Nothing to press.</p>')), true, 'nothing at all');
+  assert.equal(await says(shop('<a href="#more">Look down</a><a href="/enquire/">Book a visit</a>')), true, 'a link down the page first');
+  assert.equal(await says(shop('<a href="/enquire/">Book a visit</a><a href="/story/">Our story</a>')), false);
+  assert.equal(await says(shop('<a href="tel:0255500142">Call us</a>')), false);
+  assert.equal(await says(shop('<a href="#form">Book a visit</a>', { extra: `<section id="form">${form}</section>` })), false, 'the form is on this page');
+  assert.equal(await says(shop(form)), false, 'the form is the opening');
+  assert.equal(await says(shop('<a href="https://app.drains.example/start">Start a trial</a>', { kind: 'saas-marketing' })), false);
+  assert.equal(await says(shop('<a href="/story/">Our story</a>', { kind: 'editorial' })), false, 'a magazine has no such action');
+});
+test('the headline carries the fact that matters most', async t => {
+  const project = finished(t); fs.writeFileSync(path.join(project, 'package.json'), '{}'); fs.mkdirSync(path.join(project, '.palate/evidence'), { recursive: true });
+  const say = opening => { fs.writeFileSync(path.join(project, '.palate/evidence/facts.json'), JSON.stringify({ claims: [], noClaims: 'One page with no figures.', opening })); return factsCheck(project); };
+  const fact = { fact: 'They come seven days a week', source: 'client brief' };
+  assert.match(say(undefined).problems.join(), /which fact matters most/);
+  assert.equal(say({ ...fact, words: 'seven days a week' }).ok, true);
+  assert.match(say({ ...fact, words: 'open every weekend' }).problems.join(), /headline/);
+  edit(project, 'dist/index.html', html => html.replace('<p>Harbour Drain Co clears', `<p>${'Word '.repeat(60)}</p><p>Harbour Drain Co clears`));
+  assert.match(say({ ...fact, words: 'seven days a week' }).problems.join(), /headline/, 'said further down is not said in the opening');
+  fs.writeFileSync(path.join(project, 'palate.project.json'), JSON.stringify({ release: { url: 'https://www.harbourdrainco.example/' } }));
+  assert.equal(say(undefined).ok, true, 'a site already live is not held up over it');
+});
 test('"nothing to check" is refused on a site that states figures', async t => {
   const project = finished(t); fs.writeFileSync(path.join(project, 'package.json'), '{}'); fs.mkdirSync(path.join(project, '.palate/evidence'), { recursive: true });
   const claims = value => { fs.writeFileSync(path.join(project, '.palate/evidence/facts.json'), JSON.stringify(value)); return factsCheck(project); };
-  assert.equal(claims({ claims: [], noClaims: 'One page with no figures.' }).ok, true);
+  assert.equal(claims({ claims: [], noClaims: 'One page with no figures.', opening: { fact: 'Seven days a week', source: 'client brief', words: 'seven days a week' } }).ok, true);
   edit(project, 'dist/index.html', html => html.replace('</main>', '<p>Trusted since 1998 by 400+ customers, from $180.</p></main>'));
   const result = claims({ claims: [], noClaims: 'Nothing to check.' }); assert.equal(result.ok, false); assert.match(result.problems.join(), /\$180/);
 });

@@ -142,6 +142,8 @@ const FAULTS = [
   ['a link to a missing part of a page', 'anchor_missing', '/about/', () => about('<p><a href="/services/#prices">Prices</a></p>'), {}],
   ['a button with only a picture in it', 'link_unnamed', '/about/', () => about('<button><svg viewBox="0 0 1 1"><path d="M0 0h1v1z" /></svg></button>'), {}],
   ['a broken email link', 'contact_link_broken', '/about/', () => about('<p><a href="mailto:hello">Email</a></p>'), {}],
+  ['a button called something it does not say', 'name_differs', '/about/', () => about('<a href="/contact/" aria-label="Contact us">Book a visit</a>'), {}],
+  ['the way to get in touch comes second', 'action_not_first', '/', () => swap('src/pages/index.astro', '<a class="button" href="/contact/">', '<a class="button" href="/about/">About us</a> <a class="button" href="/contact/">'), {}],
   ['a field with no label', 'input_unlabelled', '/contact/', () => swap('src/pages/contact.astro', '<label for="name">Your name</label>', ''), {}],
   ['a form that sends nothing anywhere', 'form_goes_nowhere', '/contact/', () => swap('src/pages/contact.astro', ' action="/api/enquiry"', ''), {}],
   ['two things with one name', 'duplicate_id', '/contact/', () => swap('src/pages/contact.astro', 'id="phone"', 'id="name"'), {}],
