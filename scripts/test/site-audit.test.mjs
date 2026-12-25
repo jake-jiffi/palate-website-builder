@@ -230,7 +230,7 @@ test('the first thing to press on the home page is the way to get in touch', asy
 test('the button in the header and the one in the opening go to the same place', async t => {
   const page = (header, opening, more = {}) => {
     const project = finished(t); fs.writeFileSync(path.join(project, 'palate.project.json'), JSON.stringify({ profile: { productKind: 'service' }, ...more }));
-    const html = fs.readFileSync(path.join(project, 'dist/index.html'), 'utf8').replace(/<p>Call <a[\s\S]*?<\/p>/, '').replace(/<main/, `<header>${header}</header><main`);
+    const html = fs.readFileSync(path.join(project, 'dist/index.html'), 'utf8').replace(/<p>Call <a[\s\S]*?<\/p>/, '').replace(/<main/, `<header>${header}</header><main`).replace('</head>', '<style>.button{display:inline-block;padding:1rem;background:#123}</style></head>');
     fs.writeFileSync(path.join(project, 'dist/index.html'), html.replace('</main>', `${opening}<h2>More</h2></main>`)); return project;
   };
   const says = async (...of) => codes(await audit(page(...of))).includes('action_split');
@@ -243,6 +243,19 @@ test('the button in the header and the one in the opening go to the same place',
   assert.equal(await says(`${write}${ring}`, ring), false, 'the header offers both');
   assert.equal(await says('<a href="/about/">About</a>', write), false, 'plain links in the header are a menu');
   assert.equal(await says(ring, '<a href="/about/">About</a>'), false, 'no button in the opening to disagree');
+  // What counts is what is drawn: a filled or outlined box, whatever it's called and wherever the style is written.
+  const styled = async (css, call, mail) => { const project = page(`<a ${call}>Ring</a>`.replace('<a ', '<a href="tel:0255500142" '), `<div class="acts"><a href="tel:0255500142">02 5550 0142</a><a href="mailto:hello@harbourdrainco.example" ${mail}>Write</a></div>`); edit(project, 'dist/index.html', html => html.replace('</head>', `<style>${css}</style></head>`)); return codes(await audit(project)).includes('action_split'); };
+  assert.equal(await styled('.ring{background:#123;padding:1rem}.write{background:var(--ink);padding:1rem}:root{--ink:#000}', 'class="ring"', 'class="write"'), true, 'names we have never heard of');
+  assert.equal(await styled('header>a{border:2px solid #123;padding:1rem}.acts a[href^="mailto"]{background-color:#000;padding-inline:1rem}', '', ''), true, 'styled by where they sit');
+  assert.equal(await styled('.ring{background:#123;padding:1rem}.write{border-bottom:2px solid;padding:1rem 0}', 'class="ring"', 'class="write"'), false, 'an underline is not a box');
+  assert.equal(await styled('.ring{background:#123;padding:1rem}.write{background:#000;padding:1rem}.acts .write{background:none}', 'class="ring"', 'class="write"'), false, 'the stronger rule wins');
+  assert.equal(await styled('.ring{background:#123;padding:1rem}.write:hover{background:#000}.write{padding:1rem;background:var(--none)}:root{--none:transparent}', 'class="ring"', 'class="write"'), false, 'only filled under a mouse');
+  const line = 'background:linear-gradient(red,red) 0 100% / 0 3px no-repeat;padding:1rem';
+  assert.equal(await styled(`.ring{${line}}.write{background:#000;padding:1rem}`, 'class="ring"', 'class="write"'), false, 'an underline drawn as a thin background');
+  assert.equal(await styled(`.ring{${line} #123}.write{background:linear-gradient(red,blue);padding:1rem}`.replace('padding:1rem #123', 'padding:1rem;background-color:#123'), 'class="ring"', 'class="write"'), true, 'a colour under the line, and a gradient that fills');
+  assert.equal(await styled('*{border-width:0;border-style:solid}.p{padding:1rem}.b{border-width:1px}', 'class="p b"', 'class="p b"'), true, 'utility classes');
+  assert.equal(await styled('.button.plain{padding:0;background:none}', 'class="button"', 'class="button plain"'), false, 'called a button and drawn as plain words');
+  assert.equal(await styled('.ring{background:#123;padding:1rem}@media (min-width:60rem){.write{background:#000;padding:1rem}}', 'class="ring"', 'class="write"'), true, 'drawn only on a wide screen');
   assert.equal(await says(ring, write, { release: { url: 'https://www.harbourdrainco.example/' } }), false, 'a site already live keeps what its owner chose');
 });
 test('the headline carries the fact that matters most', async t => {

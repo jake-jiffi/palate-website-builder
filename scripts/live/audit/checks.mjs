@@ -4,6 +4,7 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { all, walk, words, inside } from './html.mjs';
 import { samePage, isLocal, sha } from './site.mjs';
+import { drawnAsButton } from './drawn.mjs';
 import { allowed, readSitemap, everyPageHeaders, policyAllows, forwards } from './rules.mjs';
 
 const TAGS = [/googletagmanager\.com\/gt(?:ag|m)/i, /\bgtag\s*\(/, /google-analytics\.com/i, /connect\.facebook\.net|\bfbq\s*\(/i, /clarity\.ms\/tag/i, /snap\.licdn\.com/i, /bat\.bing\.com/i, /analytics\.tiktok\.com/i, /static\.hotjar\.com/i, /plausible\.io\/js/i, /cdn\.segment\.com/i];
@@ -312,10 +313,13 @@ export function check(site, { preview = false } = {}) {
     const possible = live.some(page => asks(page.tree) || page.of('a').some(item => /^(?:tel|mailto):/i.test(item.attrs.href || '')));
     if ((possible || presses.length) && !opening.some(item => item.tag === 'form' && asks({ children: [item] })) && !(presses[0] && reaches(presses[0].attrs.href.trim()))) add('action_not_first', home, presses[0] ? `the first one is "${home.name(presses[0]).slice(0, 60)}"` : 'there is nothing to press');
     // What looks like a button says what the site wants. A big phone number can come first in the code and
-    // still not look like something to press, so compare the buttons: the header's, and the opening's first.
-    const looksPressed = item => (item.attrs.class || '').split(/\s+/).some(name => /^(?:btn|button|cta)(?:$|[-_])/i.test(name));
+    // still not look like something to press, so compare what is drawn as one: the header's, and the opening's first.
+    const pressed = item => !all(item, 'h1', 'h2', 'h3', 'h4', 'p', 'img').length && drawnAsButton(home, item);
     const place = item => { const href = item.attrs.href.trim(); if (/^(?:tel|sms):/i.test(href)) return href.replace(/\D/g, ''); const url = local(href, home); return url ? samePage(url.pathname) + url.hash : href.split('?')[0].toLowerCase(); };
-    const button = presses.find(looksPressed), header = home.of('header').filter(item => !inside(item, up => up.tag === 'main')).flatMap(item => all(item, 'a')).filter(item => item.attrs.href?.trim() && looksPressed(item) && reaches(item.attrs.href.trim()));
+    const button = presses.find(pressed), menu = item => inside(item, up => up.tag === 'nav');
+    const boxed = home.of('header').filter(item => !inside(item, up => up.tag === 'main')).flatMap(item => all(item, 'a')).filter(item => item.attrs.href?.trim() && !('hidden' in item.attrs) && pressed(item));
+    // A menu whose every link sits in a box is a menu.
+    const header = boxed.filter(item => { const nav = menu(item), links = nav ? all(nav, 'a') : []; return reaches(item.attrs.href.trim()) && !(links.length > 2 && links.every(link => boxed.includes(link))); });
     if (button && header.length && !header.some(item => place(item) === place(button))) add('action_split', home, `"${home.name(header[0]).slice(0, 60)}" in the header, "${home.name(button).slice(0, 60)}" in the opening`);
   }
 
