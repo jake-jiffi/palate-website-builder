@@ -5,7 +5,9 @@ import path from 'node:path';
 import { RULES } from './secret-rules.mjs';
 
 const OWN = [
-  ['a Sanity token', /sk[A-Za-z0-9]{100,}(?![A-Za-z0-9+/=_-])/g], ['a Supabase key', /sb_secret_[\w-]{20,}/g], ['a Stripe key', /whsec_[A-Za-z0-9+/=]{24,}/g], ['a Google key', /GOCSPX-[\w-]{28}/g], ['a Google key', /ya29\.[\w-]{60,}/g],
+  // Sanity's say nothing about themselves but `sk` and their length, so it has to be a whole value: some
+  // libraries pack their code into long strings that hold anything.
+  ['a Sanity token', /(?<=^|["'`\s=>(,/]|["']?\w["']?\s?:\s?["'])sk[A-Za-z0-9]{100,250}(?=$|["'`\s<),;&\\}\]])/g], ['a Supabase key', /sb_secret_[\w-]{20,}/g], ['a Stripe key', /whsec_[A-Za-z0-9+/=]{24,}/g], ['a Google key', /GOCSPX-[\w-]{28}/g], ['a Google key', /ya29\.[\w-]{60,}/g],
   ['a Shopify key', /shp(?:ua|tka|rt)_[a-fA-F0-9]{32}/g], ['a Resend key', /re_[A-Za-z0-9]{8,}_[A-Za-z0-9]{12,}/g], ['an Anthropic key', /sk-ant-[\w-]{40,}/g], ['an OpenAI key', /sk-(?:proj|svcacct|admin)-[\w-]{60,}/g],
   ["a server's key", /-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----(?=[\s\S]{0,400}?[A-Za-z0-9+/]{40})/g],
 ];
