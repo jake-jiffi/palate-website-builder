@@ -13,7 +13,7 @@ import { seoCheck, factsCheck, tasteEvidence, probeRelease } from './gates.mjs';
 import { audit } from './audit/index.mjs';
 import { auditFinished, heldToIt } from './audit/publish.mjs';
 import { isFinished, recordOnline, unrecorded } from './drift/check.mjs';
-import { reasonGiven, wayPast, within } from './guard.mjs';
+import { gaveUp, reasonGiven, wayPast, within } from './guard.mjs';
 import { palette } from './palette/index.mjs';
 import { motionCheck } from './motion/check.mjs';
 import { look } from './look.mjs';
@@ -393,6 +393,6 @@ export async function main(argv = process.argv.slice(2)) {
     if (result.verification?.result === 'failed' || result.ok === false) process.exitCode = 1;
     else if (result.ok === null) process.exitCode = 2; // it couldn't tell, which isn't a pass
     // Whatever it was waiting for is still going. Let the answer out first, then stop.
-    if (result.gaveUp) process.stdout.write('', () => process.exit());
+    if (gaveUp) process.stdout.write('', () => process.exit());
   } catch (error) { process.stderr.write(`${JSON.stringify({ ok: false, code: error.code || 'ERROR', message: error.message })}\n`); process.exitCode = 1; }
 }
