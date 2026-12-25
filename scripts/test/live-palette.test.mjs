@@ -124,6 +124,7 @@ test('the command writes a page to choose from and a stylesheet per palette', as
   const result = await run({ name: '<script>alert(1)</script>', brand: ['#00B2A9'], object: 'cut.png', seed: 3 });
   const html = fs.readFileSync(path.join(project, result.page), 'utf8');
   assert.ok(!html.includes('<script'), 'a name is text, never code');
+  assert.doesNotMatch(html.replace(/<style[\s\S]*?<\/style>/g, ''), /fibonacci|degrees|saturation|golden|60\/30|hue\b/i, 'the page talks to someone who has never made a website');
   assert.ok(!/#[0-9a-f]{6}/i.test(html.replace(/<style[\s\S]*?<\/style>|style="[^"]*"|<svg[\s\S]*?<\/svg>/g, '')), 'no codes shown to the person');
   for (const item of result.candidates) {
     const css = fs.readFileSync(path.join(project, item.css), 'utf8');

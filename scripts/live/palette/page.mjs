@@ -1,19 +1,10 @@
 // The page a person chooses from: the same small website in every palette, at the proportions it would
 // really have, so colour is the only thing that changes. No swatches, no codes.
-import { lchOf, labOf, distance } from './colour.mjs';
+import { lchOf, distance } from './colour.mjs';
 import { atLightness } from './methods.mjs';
-import { WORDS } from './words.mjs';
+import { nameOf } from './names.mjs';
 
 const escape = text => String(text).replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
-/** A colour's name in ordinary words. */
-export function nameOf(hex) {
-  const { l, c } = lchOf(hex);
-  if (c < 0.012) return l > 0.97 ? 'white' : l < 0.25 ? 'black' : 'grey';
-  // Hue counts for more than lightness: a very dark green is a green, not coal.
-  const [x, y, z] = labOf(hex), gap = word => { const [l2, a2, b2] = labOf(WORDS[word]); return Math.hypot((x - l2) * 0.45, (y - a2) * 1.6, (z - b2) * 1.6); };
-  const name = Object.keys(WORDS).reduce((best, word) => (gap(word) < gap(best) ? word : best)), step = l - lchOf(WORDS[name]).l;
-  return step < -0.1 ? `deep ${name}` : step > 0.1 ? `pale ${name}` : name;
-}
 const variables = theme => Object.entries(theme).map(([role, hex]) => `--${role}:${hex}`).join(';');
 
 // Drawn when there is no photograph to cut out: a jug and two pears, lit from the left, in the palette's own shades.
@@ -56,8 +47,8 @@ export const titleOf = theme => { const [a, b, c] = [theme.ground, theme.panel, 
 export function page(result, copy, image) {
   const sections = result.candidates.map(item => {
     const own = item.themes[item.native], other = item.themes[item.native === 'light' ? 'dark' : 'light'];
-    const notes = [item.why, item.added.length && `${item.added.length > 1 ? 'These were added and are' : 'This was added and is'} not from your brand: ${item.added.map(nameOf).join(' and ')}.`, item.ownLooks.length && 'A lot of AI-made sites look like this. It is also your real brand, so it stays.'].filter(Boolean).join(' ');
-    return `<section id="${item.id}"><header><h2>${item.id.toUpperCase()}. ${titleOf(own)}</h2><p>${escape(notes)}${item.id === result.pick.id ? ` <strong>This one scores best on the numbers. ${escape(result.pick.why)}</strong>` : ''}</p></header>
+    const notes = [item.why, item.added.length && `The ${item.added.map(nameOf).join(' and the ')} ${item.added.length > 1 ? 'were' : 'was'} added. ${item.added.length > 1 ? "They aren't" : "It isn't"} one of the colours you gave.`, item.ownLooks.length && 'A lot of AI-made sites look like this. It is also your real brand, so it stays.'].filter(Boolean).join(' ');
+    return `<section id="${item.id}"><header><h2>${item.id.toUpperCase()}. ${titleOf(own)}</h2><p>${escape(notes)}${item.id === result.pick.id ? ` <strong>Start by looking at this one. ${escape(result.pick.why)}</strong>` : ''}</p></header>
     ${opening(own, copy, image)}
     <div class="under">${reading(own, copy)}<div class="small">${opening(other, copy, image)}</div></div></section>`;
   }).join('\n');

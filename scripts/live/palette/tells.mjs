@@ -3,16 +3,20 @@
 import { lchOf } from './colour.mjs';
 
 const between = (value, low, high) => value >= low && value <= high;
-const violet = c => c.c > 0.07 && between(c.h, 272, 322);
+const violet = c => c.c > 0.065 && between(c.h, 266, 327);
+export const isPurple = hex => violet(lchOf(hex));
+/** A start that is itself purple, however dark: a plum brand is a purple brand. */
+export const bringsPurple = hex => { const { c, h } = lchOf(hex); return c > 0.045 && between(h, 266, 327); };
 const neighbour = c => c.c > 0.07 && between(c.h, 235, 360);
-const plain = c => c.c < 0.035;
+const plain = c => c.c < 0.065; // pale pink and pale lilac count: indigo on either is the same look
 /** Each rule returns the roles that cause the look, or nothing. */
 export const RULES = {
   'purple-indigo': {
     says: 'purple or indigo carrying the page on white or black, or fading into blue or pink',
     causes: roles => {
-      const names = Object.keys(roles), purple = names.filter(name => violet(roles[name]));
-      return purple.length && (plain(roles.ground) || names.filter(name => neighbour(roles[name])).length > 1) ? purple : [];
+      const names = Object.keys(roles), purple = names.filter(name => violet(roles[name])), beside = names.filter(name => neighbour(roles[name]));
+      // Beside a client's real purple, a pink or a blue of ours is still the look, so those count as causes too.
+      return !purple.length ? [] : beside.length > 1 ? [...new Set([...purple, ...beside])] : plain(roles.ground) ? purple : [];
     },
   },
   'cream-rust': {

@@ -34,9 +34,11 @@ export function labOf(hex) {
   const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
   return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
 }
+const known = new Map(); // the same few hundred colours are measured thousands of times in a run
 export function lchOf(hex) {
-  const [l, a, b] = labOf(hex), c = Math.hypot(a, b);
-  return { l, c, h: c < 0.002 ? 0 : mod((Math.atan2(b, a) * 180) / Math.PI, 360) };
+  let found = known.get(hex);
+  if (!found) { const [l, a, b] = labOf(hex), c = Math.hypot(a, b); found = Object.freeze({ l, c, h: c < 0.002 ? 0 : mod((Math.atan2(b, a) * 180) / Math.PI, 360) }); if (known.size > 20000) known.clear(); known.set(hex, found); }
+  return found;
 }
 function lchToLinear({ l, c, h }) {
   const a = c * Math.cos((h * Math.PI) / 180), b = c * Math.sin((h * Math.PI) / 180);

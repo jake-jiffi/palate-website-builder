@@ -3,12 +3,15 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { fail, confined, atomicJson } from '../project.mjs';
 import { parseHex } from './colour.mjs';
 import { lookup } from './words.mjs';
 import { candidates } from './candidates.mjs';
 import { pixels, mainColours } from './photo.mjs';
-import { page, nameOf, titleOf } from './page.mjs';
+import { page, titleOf } from './page.mjs';
+import { findBrowser, openBrowser } from '../motion/browser.mjs';
+import { nameOf } from './names.mjs';
 
 const OUT = '.palate/palette';
 const list = (value, what) => { if (value !== undefined && !Array.isArray(value)) fail(`${what} must be a list.`); return value || []; };
@@ -27,7 +30,7 @@ export function stylesheet(item) {
   const other = item.native === 'light' ? 'dark' : 'light', first = block(item.native), second = block(other);
   return `/* Shares: ground 60, panel 30, accent 10. The site starts ${item.native}. Put data-theme="${other}" on <html>, or on one section, for the other. */
 :root {
-${[...raw].map(([value, key]) => `  --color-${key}: ${value};`).join('\n')}
+${[...raw].map(([value, key]) => `  --color-${key}: ${value};`).join('\n')}${(item.unused || []).map((value, index) => `\n  --color-brand-${index + 1}: ${value}; /* the client's own, not used by a role */`).join('')}
 }
 :root, [data-theme="${item.native}"] {
 ${first}
@@ -38,6 +41,19 @@ ${second}
 `;
 }
 
+/** A picture of the page, so it can be looked at without anyone opening a browser. The page is still there without it. */
+async function picture(folder) {
+  if (!findBrowser()) return false;
+  let browser;
+  try {
+    browser = await openBrowser(); const view = await browser.newPage({ width: 1280, height: 800 });
+    await view.goto(pathToFileURL(path.join(folder, 'index.html')).href);
+    const tall = () => view.run(() => document.documentElement.scrollHeight); let height = Math.min(await tall(), 9000);
+    await view.call('Emulation.setDeviceMetricsOverride', { width: 1280, height, deviceScaleFactor: 1, mobile: false }); await new Promise(resolve => setTimeout(resolve, 300)); height = Math.min(await tall(), 9000);
+    fs.writeFileSync(path.join(folder, 'look.png'), await view.shot({ x: 0, y: 0, width: 1280, height, scale: 0.5 }));
+    return true;
+  } catch { return false; } finally { await browser?.close(); }
+}
 export async function palette(project, input) {
   const brand = list(input.brand, 'brand').map(item => hex(item, 'brand')), notes = [];
   const colours = list(input.subject, 'subject').map(item => { const value = hex(item?.hex, 'subject'); return { name: String(item.name || nameOf(value)), hex: value }; });
@@ -66,15 +82,16 @@ export async function palette(project, input) {
   const folder = confined(project, OUT), shown = input.object ? local(input.object) : photo, ending = shown && path.extname(shown).toLowerCase();
   if (shown && !/^\.(?:png|jpe?g|webp|svg)$/.test(ending)) fail('The picture needs to be a JPG, PNG, WebP or SVG.');
   fs.mkdirSync(folder, { recursive: true });
-  for (const file of fs.readdirSync(folder)) if (/^(?:[a-z]\.css|picture\.\w+)$/.test(file)) fs.unlinkSync(path.join(folder, file));
+  for (const file of fs.readdirSync(folder)) if (/^(?:[a-z]\.css|picture\.\w+|look\.png)$/.test(file)) fs.unlinkSync(path.join(folder, file));
   if (shown) fs.copyFileSync(shown, path.join(folder, `picture${ending}`));
   const image = shown && { src: `picture${ending}`, cut: Boolean(input.object) };
   fs.writeFileSync(path.join(folder, 'index.html'), page(result, copy, image));
   for (const item of result.candidates) fs.writeFileSync(path.join(folder, `${item.id}.css`), stylesheet(item));
   atomicJson(path.join(folder, 'palette.json'), { schema: 1, brand, colours, ...result });
+  const seen = await picture(folder);
   return {
-    ok: true, page: `${OUT}/index.html`, seed, pick: result.pick, notes, rejected: result.rejected,
-    candidates: result.candidates.map(item => { const { ground, panel, accent } = item.themes[item.native]; return { id: item.id, name: titleOf(item.themes[item.native]), idea: item.title, starts: item.native, ground, panel, accent, why: item.why, added: item.added, css: `${OUT}/${item.id}.css` }; }),
-    next: 'Open the page and look at every one before you say anything. The pick is only the best on the numbers: they know what is readable and distinct, not what suits this business. Say which you would choose and why. Give each design option its own palette, copy that CSS file into it (after the choice it belongs in src/styles/system/, so the style guide shows it), and hold the shares, photographs included: ground 60, panel 30, accent 10. Run it again for other answers, or with the same "seed" for these.',
+    ok: true, look: seen ? `${OUT}/look.png` : null, page: `${OUT}/index.html`, seed, pick: result.pick, notes, rejected: result.rejected,
+    candidates: result.candidates.map(item => { return { id: item.id, name: titleOf(item.themes[item.native]), idea: item.title, starts: item.native, why: item.why, how: item.how, added: item.added, unused: item.unused, css: `${OUT}/${item.id}.css` }; }),
+    next: `${seen ? `Open ${OUT}/look.png now` : 'Open the page in a browser now'} and look at every one before you choose. The codes aren't listed here on purpose: a colour can't be judged from its code.`+' The pick is only where to start: the numbers know what is readable and distinct, not what suits this business. Say which you would choose and why. Give each design option its own palette, copy that CSS file into it (after the choice it belongs in src/styles/system/, so the style guide shows it), and hold the shares, photographs included: ground 60, panel 30, accent 10. Run it again for other answers, or with the same "seed" for these.',
   };
 }
