@@ -52,6 +52,11 @@ export function timesIn(text, hours) {
   }
   return out;
 }
+/** Whole lines of hours that don't match the record: 'Monday to Friday 9am to 5pm' when Friday closes at 3. */
+export function otherHours(text, hours) {
+  if (!hours.length || !week) return []; let all; try { all = week(hours); } catch { return []; }
+  return [...new Set([...text.matchAll(new RegExp(`(${SPAN})[\\s,:]*(?:from\\s+)?(${TIME})\\s*(?:to|until|till|-|–)\\s*(${TIME})(?!\\s*\\()`, 'gi'))].filter(([, days, opens, closes]) => daysSaid(days).some(day => !all[day].some(([from, to]) => from % 1440 === minutesOf(opens) % 1440 && to % 1440 === minutesOf(closes) % 1440))).map(([line]) => line.replace(/\s+/g, ' ').trim()))];
+}
 /** 'Mo-Fr' for a run, 'Mo,We' otherwise. */
 export function shortDays(days) {
   const at = DAYS.map((day, index) => (days.includes(day) ? index : -1)).filter(index => index >= 0);

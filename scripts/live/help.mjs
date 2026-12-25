@@ -13,7 +13,7 @@ productKind: service, portfolio, editorial, saas-marketing, commerce, hybrid or 
   [['option'], `option: "status" is pending, ready or failed, and only ready needs a file.
 {"id":"a","label":"Coastal architecture","status":"ready","entry":"src/directions/a/index.astro","rationale":"Why it suits this business","previewUrl":"http://127.0.0.1:4321/_palate/directions/a","referenceDecisions":[{"slug":"linear","observed":"Sticky product stage","uses":"Pinned hero that changes as the visitor scrolls"}]}
 Ready needs a reference this project really read, or "ungrounded":"<reason>" when the library couldn't be reached. Where no record of reads can exist, add "readsUnchecked":"<reason>". Optional "thumbnail": {"path":".palate/previews/a.png"}.
-Open and refresh the option again after changing shared files.`],
+Open and refresh it again after changing shared files.`],
   [['select'], `select: {"optionId":"a"}, or a mix: {"optionId":"a","combine":["b"],"instructions":"What to bring across"}`],
   [['palette'], `${run} palette --input FILE    colours to choose from, as pages
 {"brand":["#00B2A9"]} or {"photo":"src/shop.jpg"} or {"word":"waratah"} or {"subject":[{"name":"hammer felt","hex":"#C81E3A"}]} or nothing. Add "name", "line", "action", "items", "count", "seed", or "object" (a cut-out).`],
@@ -78,5 +78,5 @@ const about = topic => [...PARTS, ...MORE].filter(([names]) => names.includes(to
 export function help(topic) {
   const only = topic ? about(topic) : [];
   if (only.length) return `${only.join('\n')}\n`;
-  return `${PARTS.map(([, text]) => text).join('\n\n')}\n\nAdd --help to one for its own part. For later: system guide, open, undo, fact, keep, release, media.\n`;
+  return `${PARTS.map(([, text]) => text).join('\n\n')}\n\nAdd --help to one for its own part. For later: system guide, open, old-site, undo, fact, keep, release, checkpoint, media.\n`;
 }

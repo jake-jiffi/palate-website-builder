@@ -18,7 +18,7 @@ const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'palate-audi
 const project = path.join(root, 'site'), saved = path.join(root, 'saved');
 const bare = { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: os.tmpdir(), ...(process.env.npm_config_cache ? { npm_config_cache: process.env.npm_config_cache } : {}) };
 const run = (command, args, env = {}) => spawnSync(command, args, { cwd: project, encoding: 'utf8', env: { ...bare, ...env }, maxBuffer: 1 << 26 });
-const PARTS = ['src', 'public', 'dist', '.palate/audit-exceptions.json', 'vercel.json', 'palate.project.json'];
+const PARTS = ['src', 'public', 'dist', '.palate/audit-exceptions.json', '.palate/old-site.json', 'vercel.json', 'palate.project.json'];
 const copy = (from, to) => { for (const name of PARTS) { fs.rmSync(path.join(to, name), { recursive: true, force: true }); if (fs.existsSync(path.join(from, name))) fs.cpSync(path.join(from, name), path.join(to, name), { recursive: true, preserveTimestamps: true }); } };
 const at = name => path.join(project, name);
 const read = name => fs.readFileSync(at(name), 'utf8');
@@ -153,6 +153,8 @@ const FAULTS = [
   ['a page nothing links to', 'no_inbound_in_export', '/rates/', () => page('rates', '<p>From $180.</p>'), {}],
   ['no page for mistyped addresses', 'not_found_missing', null, () => fs.rmSync(at('src/pages/404.astro')), {}],
   ['a not-found page with no way out', 'not_found_stranded', '/404.html', () => swap('src/pages/404.astro', '<p><a href="/">Go to the home page</a></p>', ''), {}],
+  ['a rebuild where nobody read the old site', 'old_site_unread', null, () => profile({ productKind: 'service', platform: 'wordpress' }), false],
+  ['an old page with no match that nobody decided about', 'old_address_undecided', null, () => write('.palate/old-site.json', JSON.stringify({ url: 'https://old-drains.example', pages: [{ from: '/raffle', title: 'Raffle', to: null, how: 'nowhere' }] })), false],
   ['an old page that was forgotten in the rebuild', 'old_address_lost', null, () => profile({ productKind: 'service', platform: 'wordpress', routes: ['/', 'https://old-drains.example/hot-water-repairs/'] }), false],
   ['an old address that leads to a dead end', 'redirect_broken', null, () => write('src/redirects.json', '{ "/our-services": "/drain-services/" }'), {}],
   ['an old address on a live page', 'redirect_shadowed', null, () => write('src/redirects.json', '{ "/about": "/contact/" }'), {}],
@@ -220,6 +222,7 @@ const FAULTS = [
   ['labels that name no type', 'schema_shape_review', '/about/', () => swap('dist/about/index.html', '"@type":"BreadcrumbList"', '"kind":"BreadcrumbList"'), false],
   ['a label with nothing in it', 'schema_fields_review', '/about/', () => swap(ABOUT, '<Page ', "<Page jsonLd={{ '@type': 'Service', name: 'Drains' }} "), {}],
   ['a short answer as long as a page', 'answer_length', '/', () => swap('src/site.ts', 'from $180.', `from $180. ${'We turn up when we say we will. '.repeat(12)}`), {}],
+  ['many pictures that are each allowed, and far too much together', 'page_weight', '/about/', () => { for (let n = 0; n < 16; n++) write(`dist/img/p${n}.jpg`, Buffer.alloc(390000, n)); swap('dist/about/index.html', '</main>', `${Array.from({ length: 16 }, (_, n) => `<img src="/img/p${n}.jpg" alt="Van ${n} at work" width="800" height="600" loading="lazy">`).join('')}</main>`); }, false],
   ['a page with a picture pasted into its code', 'page_heavy', '/about/', () => { let seed = 1, code = ''; while (code.length < 300000) code += (seed = (seed * 48271) % 2147483647).toString(36); swap('dist/about/index.html', '</main>', `<!-- ${code} --></main>`); }, false],
   ['every weight of a font', 'fonts_heavy', '/', () => { write('public/all.woff2', Buffer.alloc(400000)); swap('src/styles/system.css', ':root', "@font-face { font-family: Face; src: url('/all.woff2') format('woff2'); font-display: swap; }\n:root"); }, {}],
   ['a preview that invites Google in', 'preview_index_review', '/', () => {}, false, 'preview'],

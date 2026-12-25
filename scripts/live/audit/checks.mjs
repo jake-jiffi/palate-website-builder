@@ -7,6 +7,9 @@ import { samePage, isLocal, sha } from './site.mjs';
 import { drawnAsButton } from './drawn.mjs';
 import { privateIn } from './secrets.mjs';
 import { isPlain } from '../drift/built.mjs';
+import { weigh, size as spoken } from './weight.mjs';
+import { oldSiteGaps, readList } from '../open/old-site.mjs';
+import { otherHours } from '../open/wording.mjs';
 import { allowed, readSitemap, everyPageHeaders, policyAllows, forwards } from './rules.mjs';
 
 const TAGS = [/googletagmanager\.com\/gt(?:ag|m)/i, /\bgtag\s*\(/, /google-analytics\.com/i, /connect\.facebook\.net|\bfbq\s*\(/i, /clarity\.ms\/tag/i, /snap\.licdn\.com/i, /bat\.bing\.com/i, /analytics\.tiktok\.com/i, /static\.hotjar\.com/i, /plausible\.io\/js/i, /cdn\.segment\.com/i];
@@ -40,7 +43,7 @@ const noindex = text => { const words = text.toLowerCase().replace(/max-image-pr
 export function check(site, { preview = false } = {}) {
   const found = [], notes = [];
   const add = (code, page = null, detail = '', about, form) => found.push({ code, page: page?.address ?? page, detail: String(detail), ...(about ? { about } : {}), ...(form ? { form } : {}) });
-  const { facts, pages, keys, has } = site;
+  const { facts, pages, keys, has } = site, heaviest = [];
   const business = facts.business || {}, home = keys.get('/');
   const live = pages.filter(page => !page.lost);
   const redirects = new Map(site.redirects.map(item => [item.from, item.to]));
@@ -395,8 +398,11 @@ export function check(site, { preview = false } = {}) {
     const addresses = page.key === '/' ? ['/'] : [page.key, `${page.key}/`], away = everyForward.find(rule => addresses.some(address => rule.test.test(address)) && samePage((rule.to.startsWith(origin) ? rule.to.slice(origin.length) : rule.to) || '/') !== page.key);
     if (away) add('page_forwarded', page, `forwards to ${away.to}`);
   }
+  // The old site's addresses have a list of their own. Without one, the routes in the profile are all there is.
+  const gaps = oldSiteGaps(site.project, site.state), listed = Boolean(readList(site.project));
+  if (gaps.unread) add('old_site_unread'); for (const from of gaps.nowhere) if (!keys.has(from) && !moved.has(from)) add('old_address_undecided', null, from);
   const platform = String(site.state?.profile?.platform || '');
-  if (platform && !/^(?:unknown|none|new|n\/?a|no website|nothing|greenfield)\b/i.test(platform)) for (const route of site.state.profile.routes || []) {
+  if (!listed && platform && !/^(?:unknown|none|new|n\/?a|no website|nothing|greenfield)\b/i.test(platform)) for (const route of site.state.profile.routes || []) {
     if (route && typeof route === 'object' && /proposed/i.test(route.status || '')) continue;
     const value = typeof route === 'string' ? route : route?.path || route?.url || route?.value; if (typeof value !== 'string' || !/^(?:https?:\/\/\S+|\/\S*)$/.test(value) || /[*[\]]/.test(value)) continue;
     const key = samePage(new URL(value, 'https://old.invalid').pathname); if (!keys.has(key) && !moved.has(key) && !has.has(key) && !served(key)) add('old_address_lost', null, key);
@@ -431,6 +437,8 @@ export function check(site, { preview = false } = {}) {
     if (video.some(item => weight(item) > 5_000_000 || !item.attrs.poster)) add('video_heavy', page);
     const script = scriptsOf(page).reduce((sum, name) => sum + gzipSync(site.bytes(name)).length, 0) + page.of('script').filter(item => !item.attrs.src && !/json/.test(item.attrs.type || '')).reduce((sum, item) => sum + gzipSync(item.raw).length, 0);
     if (script > 250_000) add('script_heavy', page, `${Math.round(script / 1000)} KB`);
+    const whole = weigh(site, page, { file: href => { const url = local(href, page), name = url && safeDecode(url.pathname); return name && has.has(name) ? name : null; }, scripts: scriptsOf(page) });
+    if (whole.over) add('page_weight', page, `about ${spoken(whole.total)}. The biggest: ${whole.biggest.join(', ')}`); else if (whole.heavy) heaviest.push([whole.total, page, whole.biggest]);
     if (gzipSync(page.html).length > 150_000) add('page_heavy', page, `${Math.round(gzipSync(page.html).length / 1000)} KB`);
     const faces = page.styles.flatMap(css => [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map(match => match[1])), odd = new Set(), slow = new Set(); let fonts = 0; const counted = new Set();
     for (const face of faces) {
@@ -442,6 +450,9 @@ export function check(site, { preview = false } = {}) {
     if (odd.size) add('font_format', page, [...odd].join(', ')); if (slow.size) add('font_display', page, [...slow].join(', ')); if (fonts > 300_000) add('fonts_heavy', page, `${Math.round(fonts / 1000)} KB`);
     if (page.rel('stylesheet').some(item => /fonts\.(?:googleapis|gstatic)|use\.typekit|fonts\.bunny/i.test(item.attrs.href || '')) || page.styles.some(css => /@import[^;]*(?:fonts\.googleapis|typekit)/i.test(css))) add('font_outside', page);
   }
+  heaviest.sort((a, b) => b[0] - a[0]); if (heaviest.length) notes.push(`${heaviest.length === 1 ? 'One page is' : `${heaviest.length} pages are`} heavier than they should be on a phone. ${heaviest[0][1] === home ? 'The home page' : heaviest[0][1].address} is about ${spoken(heaviest[0][0])}, and the aim is under 1.6 MB. The biggest: ${heaviest[0][2].join(', ')}. Shrink those first.`);
+  // A page can give other hours for a good reason, such as the phone line, so this asks and never stops anything.
+  const differ = live.flatMap(page => otherHours(page.text, list(business.hours)).map(said => [page, said])); if (differ.length) notes.push(`${differ[0][0] === home ? 'The home page' : differ[0][0].address} says "${differ[0][1]}", and the recorded opening hours don't.${differ.length > 1 ? ` So do ${differ.length - 1} other places.` : ''} If that's a mistake, change it with \`fact\`. If it's something else, such as the phone line, leave it.`);
   return { found, notes, pages: live.length, origin };
 }
 

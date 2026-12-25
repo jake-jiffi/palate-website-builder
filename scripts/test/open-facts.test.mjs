@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { timesIn, inShape, minutesOf, daysSaid, swapTyped, typed } from '../live/open/wording.mjs';
+import { otherHours, timesIn, inShape, minutesOf, daysSaid, swapTyped, typed } from '../live/open/wording.mjs';
 import { execute } from '../live/cli.mjs';
 import { finished, room, edit, read, write, build, copy, link } from './lib/keep-site.mjs';
 
@@ -22,6 +22,10 @@ test('a time is only an opening or closing time when it is said as one', () => {
 test('a time keeps the shape it was written in', () => {
   for (const [like, want] of [['5pm', '4pm'], ['5 pm', '4 pm'], ['5:00pm', '4:00pm'], ['5.00 p.m.', '4.00 p.m.'], ['17:00', '16:00'], ['5PM', '4PM']]) { assert.equal(inShape(960, like), want); assert.equal(minutesOf(like), 1020); }
   assert.equal(inShape(990, '5pm'), '4:30pm'); assert.deepEqual(daysSaid('Mon to Thu'), ['Mo', 'Tu', 'We', 'Th']); assert.deepEqual(daysSaid('Tuesday and Friday'), ['Tu', 'Fr']);
+});
+test('a page that gives other hours than the record is noticed, and the record\'s own wording isn\'t', () => {
+  const early = ['Mo-Th 08:00-17:00', 'Fr 08:00-15:00']; assert.deepEqual(otherHours('Open Monday to Friday, 8am to 5pm. Friday 8am to 3pm.', early), ['Monday to Friday, 8am to 5pm']);
+  assert.deepEqual(otherHours('Monday to Friday, 8am to 5pm (3pm Friday). Monday to Thursday 8am to 5pm', early), []); assert.deepEqual(otherHours('Thursday 24 December, Christmas Eve 8am to 12pm. Classes 6pm to 7pm.', early), []); assert.deepEqual(otherHours('Monday 9am to 5pm', []), []);
 });
 test('a typed fact is swapped wherever the page would read exactly the same, however it was written', async t => {
   const project = await finished(room(t));
