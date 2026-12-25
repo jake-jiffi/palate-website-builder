@@ -1,4 +1,4 @@
-// The motion check against three small sites that are right and copies of them that are each wrong in
+// The motion check against five small sites that are right and copies of them that are each wrong in
 // one way. The sites use the real motion files from the live template, so those are under test too.
 import test from 'node:test';
 import assert from 'node:assert/strict';

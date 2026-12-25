@@ -3,6 +3,15 @@ description: Hold a post for a named instant, then publish it when that instant 
 argument-hint: "<post slug> <when, with an offset: 2026-09-01T09:00+10:00> | --due"
 ---
 
+For a project with `palate.project.json` (including a parent directory), use the live-design route below, then finish this command without executing the legacy instructions under it. If the marker is corrupt or unsupported, report it and leave state unchanged. `PALATE` stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs"`, and every command takes `--project <site>`. Speak to the owner in plain words: no file names, no token names.
+
+A post is held as a draft and published when somebody runs this command on or after the day. Nothing publishes itself, so say that first.
+- **To hold one:** it needs a date, a time and a time zone. Set `draft: true` on the post and add a line to `.palate/schedule.md` with the post, the moment (for example `2026-09-01T09:00+10:00`) and who asked. If the site has no posts yet, write one with `/palate-website-builder:post` first.
+- **To publish what is due (`--due`):** read `.palate/schedule.md`, list what is due, set `publishedAt` to that day and `draft: false`, build, run `PALATE keep --event publish`, then publish and mark the line done.
+- **To hold a page or a price:** leave the change unpublished and write it in the same file. Offer the owner a reminder in their own calendar.
+
+Projects without the new marker retain the following workflow.
+
 # /palate-website-builder:schedule
 
 Scheduling here is `draft: true` plus a merge when it is due. That is the whole mechanism, and it

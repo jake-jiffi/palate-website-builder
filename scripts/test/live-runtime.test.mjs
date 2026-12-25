@@ -177,7 +177,7 @@ test('verification distinguishes executed commands from reviews and expires afte
   assert.equal((await execute({ command: 'verify', project, check: true })).verified, true);
   write(project, '.palate/evidence/browser.json', { cases: [{ name: 'enquiry journey', result: 'passed' }], changed: true }); await assert.rejects(execute({ command: 'verify', project, check: true }), /No current/); await mutate(project, 'verify', input);
   write(project, 'dist/index.html', 'different build'); await assert.rejects(execute({ command: 'verify', project, check: true }), /No current/);
-  await mutate(project, 'verify', input); write(project, 'src/new.astro', '<p>new</p>'); await assert.rejects(execute({ command: 'verify', project, check: true }), /No current/);
+  await mutate(project, 'verify', input); write(project, 'src/new.txt', 'new'); await assert.rejects(execute({ command: 'verify', project, check: true }), /No current/);
   await assert.rejects(mutate(project, 'verify', { commands: [], reviews: [{ scope: 'check', path: '.palate/evidence/browser.json', result: 'passed' }] }), /cannot be a supplied review/);
   await assert.rejects(mutate(project, 'verify', { ...input, commands: [...input.commands, { scope: 'browser', argv: ['true'] }] }), /browser scope is the journeys/);
   write(project, '.palate/evidence/browser.json', { cases: [{ name: 'enquiry journey', result: 'failed' }] });
@@ -316,7 +316,7 @@ test('seo, facts and taste bind verification, and release needs a verified build
   const server = http.createServer((req, res) => { res.statusCode = req.url === '/' ? 200 : 404; res.end('ok'); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); t.after(() => server.close());
   const origin = `http://127.0.0.1:${server.address().port}`;
-  write(project, 'src/new.astro', '<p>new</p>');
+  write(project, 'src/new.txt', 'new');
   await assert.rejects(mutate(project, 'release', { url: `${origin}/`, host: 'vercel', production: false }), /current passing verification/);
   await ready(project); assert.equal((await mutate(project, 'verify', unjudged)).verification.result, 'passed');
   await assert.rejects(mutate(project, 'release', { url: `${origin}/missing`, host: 'vercel', production: false }), /answered 404/);

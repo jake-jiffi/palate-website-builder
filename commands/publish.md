@@ -94,7 +94,7 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/gate-mcp-depth.sh" <dir>/build-manifest.json
 ```
 
 Exit 3 is UNGROUNDED. It is a LABEL, never a block. Print it ONCE, with the recovery line
-`claude mcp add --scope user --transport http palate https://mcp.palatemcp.com/api/mcp`, and
+"In the Claude app: Plugins, open Palate, Connect. In a terminal: type /mcp, choose palate, then Authenticate.", and
 carry on. An ungrounded merge is a real state and saying so is the point.
 
 ## 5. Ask once

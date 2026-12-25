@@ -41,6 +41,24 @@ passes to you. The old fixed address and fixed allowance wording is gone from th
 The stop message no longer calls `refs_for_business` and `refs_match_brief` free: only the tools the
 refusal names as free are described that way, or `refs_search` alone.
 
+**Your site stays one site, however long you keep adding to it.** Palate now checks later edits
+against your site's own style guide, by itself, when an edit is finished and before anything goes live.
+It catches a colour, size or class from outside your design however it was written, a new piece missing
+from the style guide, a piece or page nobody can reach, a page with no title or sharing picture, a
+picture that makes the page jump, and a page that sits still when the others move. A near miss is
+matched to your design and you're told in a sentence. Anything further off is left as it is, and you're
+asked at most once whether to keep it. If you really want a new red, it is added to your colours by
+name, checked so people can read it, and used everywhere. Fixes are only made in the styling, and the
+words on every page are compared before anything goes live, and a photo you give stays a photo. A
+comment in the code no longer excuses anything. On a site you already have, what was there before is
+noted once and left alone.
+
+The style guide (`/_palate/style-guide` in the local preview) is now drawn from your live pages: your
+colours, type, buttons in every state, each piece as it looks on the page, and how your site talks.
+When you come back to a finished site, Palate says what is there and what is worth doing next. The
+commands for facts, posts, pictures, campaigns, scheduling, taking a page down, questions and reports
+now work on sites made with version 2.
+
 ## 2.0.0
 
 **New sites start with working design options.** Palate used to research, write concepts and build a

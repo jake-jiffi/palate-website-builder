@@ -3,6 +3,15 @@ description: Take one page off the live site, with the right status code and an 
 argument-hint: "<route or post slug> [--redirect /where-instead] [--dir <path>]"
 ---
 
+For a project with `palate.project.json` (including a parent directory), use the live-design route below, then finish this command without executing the legacy instructions under it. If the marker is corrupt or unsupported, report it and leave state unchanged. `PALATE` stands for `node "${CLAUDE_PLUGIN_ROOT}/scripts/palate.mjs"`, and every command takes `--project <site>`. Speak to the owner in plain words: no file names, no token names.
+
+1. Find the page: `PALATE system guide` lists every page and its file. If more than one matches, ask which.
+2. Ask what a visitor should find instead: another page, or a plain not-found page. Then remove the page's file (git keeps it) or, for a post, set `draft: true`. For another page, add the old address to `src/redirects.json` if the site has it, otherwise to `redirects` in `vercel.json`.
+3. Remove every link to it: search `src` for its address, menus and footer included.
+4. Build, then run `PALATE keep --event publish`. The page stays online until the site is published again, so say that, and offer to publish now with `/palate-website-builder:publish`.
+
+Projects without the new marker retain the following workflow.
+
 # /palate-website-builder:unpublish
 
 Take one page down. Say how long it takes before doing anything, because the answer is not

@@ -14,7 +14,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { invokedDirectly } from "../scripts/lib/invoked-directly.mjs";
-import { folderAfter, pathIn, siteNames, sitesIn } from "./live-site.mjs";
+import { folderAfter, ownProject, pathIn, siteNames, sitesIn, touchedSince, turnBegan } from "./live-site.mjs";
 
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -32,22 +32,28 @@ export function keep(event, project, timeout) {
 
 // A command that puts the site on the internet, at the start of a command or after ; & | or a new line.
 const RUNNER = String.raw`(?:(?:npx|bunx)\s+(?:-\S+\s+)*|(?:pnpm|yarn)\s+(?:dlx|exec)\s+|npm\s+exec\s+(?:--\s+)?)?`;
-const START = String.raw`(?:^|[;&|\n(]\s*)(?:\w+=\S*\s+)*`;
+const START = String.raw`(?:^|[;&|\n(]\s*|\b(?:ba|z)?sh\s+-\w*c\s+["'])(?:(?:time|env|nohup)\s+)?(?:\w+=\S*\s+)*`;
 const VERCEL = new RegExp(`${START}${RUNNER}vercel(?:@\\S+)?(?=\\s)([^;&|\\n)]*)`, "g");
-const SCRIPT = new RegExp(`${START}(?:(?:npm|pnpm|yarn|bun)\\s+run\\s+|(?:pnpm|yarn)\\s+)deploy(?=[\\s;&|)]|$)`, "g");
+const SCRIPT = new RegExp(`${START}(?:(?:npm|pnpm|yarn|bun)\\s+(?:(?:--prefix|--dir|--cwd|-C)[= ]\\s*(\"[^\"]*\"|'[^']*'|\\S+)\\s+)?run\\s+|(?:pnpm|yarn)\\s+)deploy(?=[\\s;&|)\"']|$)`, "g");
 /** The folder each command that goes live is run on, given where the whole line starts. */
 function goingLive(command, cwd) {
   const text = String(command || "").replace(/\\\r?\n/g, " ");
-  const folders = [...text.matchAll(SCRIPT)].map((m) => folderAfter(text.slice(0, m.index), cwd));
-  for (const { index, 1: rest } of text.matchAll(VERCEL)) if (/\s--prod(?:uction)?(?=\s|$)|\s--target[= ]production(?=\s|$)|^\s+(?:-\S+\s+)*promote(?=\s|$)/.test(rest)) {
+  const folders = [...text.matchAll(SCRIPT)].map((m) => { const at = folderAfter(text.slice(0, m.index), cwd); return m[1] ? pathIn(at, m[1]) : at; });
+  for (const { index, 1: tail } of text.matchAll(VERCEL)) {
+    const rest = (tail.match(/["']/g) || []).length % 2 ? tail.replace(/["']\s*$/, "") : tail; // the quote that closes `sh -c "..."`
+    if (/^\s+(?:-\S+\s+)*(?:ls|list|logs?|inspect|env|pull|domains|alias(?=\s+(?:ls|list|rm|remove)\b|\s*$)|whoami|link|project|teams|certs|dns)(?=\s|$)/.test(rest)) continue;
+    if (!/\s--prod(?:uction)?(?=\s|$)|\s--target[= ]production(?=\s|$)|^\s+(?:-\S+\s+)*(?:promote|alias)(?=\s|$)/.test(rest)) continue;
     const at = folderAfter(text.slice(0, index), cwd);
     const flag = /\s--cwd[= ]\s*("[^"]*"|'[^']*'|\S+)/.exec(rest)?.[1];
-    const named = (flag ? [flag] : (rest.match(/"[^"]*"|'[^']*'|\S+/g) || []).filter((w) => !/^(?:-.*|deploy|promote)$/.test(w))).map((w) => pathIn(at, w));
+    const named = (flag ? [flag] : (rest.match(/"[^"]*"|'[^']*'|\S+/g) || []).filter((w) => !/^(?:-.*|deploy|promote|alias|set)$/.test(w))).map((w) => pathIn(at, w));
     folders.push(named.find((f) => { try { return fs.statSync(f).isDirectory(); } catch { return false; } }) || at);
   }
   return folders;
 }
 export const goesLive = (command) => goingLive(command, process.cwd()).length > 0;
+
+const real = (at) => { try { return fs.realpathSync(at); } catch { return path.resolve(at); } };
+const contains = (root, folder) => { const way = path.relative(real(root), real(folder)); return !way.startsWith("..") && !path.isAbsolute(way); };
 
 function main() {
   let p; try { p = JSON.parse(fs.readFileSync(0, "utf8")); } catch { return; }
@@ -56,17 +62,20 @@ function main() {
   const cwd = p.cwd || process.cwd(), print = (value) => process.stdout.write(JSON.stringify(value) + "\n");
   if (event === "PreToolUse") {
     const deny = (why) => print({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } });
-    const each = goingLive(p.tool_input?.command, cwd).map((folder) => sitesIn(folder).filter((s) => !s.error));
+    // From a project of its own, what goes live is that project. A site inside it is not what is being published.
+    const each = goingLive(p.tool_input?.command, cwd).map((folder) => sitesIn(folder).filter((s) => !s.error && (!ownProject(folder) || contains(s.root, folder))));
     const unclear = each.find((sites) => sites.length > 1);
-    if (unclear) return deny(`There is more than one Palate site here (${siteNames(unclear)}), so nothing has been checked or put live. Run this from the folder of the one that's going live.`);
+    if (unclear) return deny(`There is more than one Palate site here (${siteNames(unclear)}), so nothing has been checked or put live. Ask which one is going live, then run it from that site's folder.`);
     const roots = [...new Set(each.flat().map((s) => s.root))];
     for (const root of roots) {
       const a = keep("publish", root, 180_000 / roots.length);
       if (a && !a.ok) return deny(a.do || "This site couldn't be checked, so it hasn't been put live. Nothing changed online. Run the check again, and say what stopped it if it fails twice.");
     }
   } else if (event === "Stop") {
-    // With two sites here, nothing says which one changed. Each is still checked before it goes live.
-    const sites = sitesIn(cwd).filter((s) => !s.error);
+    // From the folder above, a site is only checked when this turn changed it: the check also corrects
+    // files, and work on something else is no reason to. Every site is still checked before it goes live.
+    let sites = sitesIn(cwd).filter((s) => !s.error);
+    if (sites.length && !contains(sites[0].root, cwd)) { const began = turnBegan(p.transcript_path); sites = began === null ? [] : sites.filter((s) => touchedSince(s.root, began)); }
     if (sites.length !== 1) return;
     const a = keep("edit", sites[0].root, 20_000);
     if (!a || a.active === false) return;
