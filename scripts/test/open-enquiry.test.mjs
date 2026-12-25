@@ -65,9 +65,17 @@ test('the same message pressed twice arrives once', async () => {
 
 test('with no JavaScript it takes one more press, and still arrives', async () => {
   const { enquiry } = await handler(), { _took, ...bare } = person, nasty = { ...bare, message: '"><script>alert(1)</script>' };
-  const page = await (await enquiry(ask(nasty, { accept: 'text/html' }), HOST)).text(); assert.match(page, /One more press/); assert.doesNotMatch(page, /<script>/); assert.equal(inbox.length, 0);
+  const first = await enquiry(ask(nasty, { accept: 'text/html' }), HOST), page = await first.text(); assert.equal(first.ok, false, 'nothing has been sent yet'); assert.equal(first.status, 428); assert.match(page, /One more press/); assert.doesNotMatch(page, /<script>/); assert.equal(inbox.length, 0);
   const again = Object.fromEntries([...page.matchAll(/name="([^"]+)" value="([^"]*)"/g)].map(([, name, value]) => [name, value.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')]));
   const done = await enquiry(ask(again, { accept: 'text/html' }), HOST); assert.equal(done.status, 200); assert.match(await done.text(), /has been sent/); assert.match(inbox[0].text, /<script>alert/);
+});
+
+test('a page with a sender of its own is never told yes before the email service has it', async () => {
+  const { enquiry } = await handler(), { _took, ...bare } = person;
+  // fetch() sends "*/*" and a page's own code asks only whether the answer was ok.
+  for (const accept of ['*/*', 'text/html', 'application/json', '']) for (const body of [bare, { ...bare, _took: 'soon' }, { ...bare, message: '' , name: '', email: '' }, JSON.stringify(bare)]) {
+    const reply = await enquiry(ask(body, { accept, ...(typeof body === 'string' && { headers: { 'content-type': 'application/json' } }) }), HOST); assert.equal(reply.ok, false, `${accept} ${JSON.stringify(body)}`); assert.equal(inbox.length, 0);
+  }
 });
 
 test('hostile and broken messages are refused in plain words, never with a crash', async () => {

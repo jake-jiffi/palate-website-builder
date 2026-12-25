@@ -62,8 +62,9 @@ export async function enquiry(request, { key = '', who = '', preview = false, no
   const email = said.find(([name, text]) => /e-?mail/i.test(name) && EMAIL.test(text))?.[1], phone = said.some(([name, text]) => /phone|mobile|tel/i.test(name) && text.replace(/\D/g, '').length >= 6);
   if (!email && !phone) return answer(400, 'Add an email address or a phone number, so we can reply.');
   if (trap) return answer(422, 'We couldn\'t tell that a person wrote this, so it hasn\'t been sent.');
-  // Without the page's script nobody knows how long it took, so one more press settles it.
-  if (!took && !script) return answer(200, 'One more press to send your message', `<form method="post">${[...said, ['_took', String(QUICKEST)]].map(([name, text]) => `<input type="hidden" name="${safe(name)}" value="${safe(text)}">`).join('')}<p><button style="font:inherit;padding:.75em 1.5em">Send my message</button></p></form>`);
+  // Without the page's script nobody knows how long it took, so one more press settles it. Nothing has been
+  // sent, so it isn't a 200: a page with a sender of its own reads any 200 as "sent".
+  if (!took && !script) return answer(428, 'One more press to send your message', `<form method="post">${[...said, ['_took', String(QUICKEST)]].map(([name, text]) => `<input type="hidden" name="${safe(name)}" value="${safe(text)}">`).join('')}<p><button style="font:inherit;padding:.75em 1.5em">Send my message</button></p></form>`);
   if (!(Number(took) >= QUICKEST)) return answer(400, 'That was very quick. Press send once more.');
   if (tooMany(who, now)) return answer(429, 'You\'ve sent a few messages already, so this one hasn\'t been sent. Try again in ten minutes.');
   if (!key || !EMAIL.test(settings.to)) return answer(503, 'This form isn\'t connected to an inbox yet, so your message wasn\'t sent.');
