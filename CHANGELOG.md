@@ -6,58 +6,81 @@ In the Claude app, a plugin you added under Plugins updates itself. In a termina
 `claude plugin marketplace update palate`, then `claude plugin update palate-website-builder@palate`.
 Start a new session after either.
 
-## 2.2.0 (in progress)
+## 3.0.0
 
-**Set up without a terminal.** The plugin carries its own connection to the library again, so there is
-no command to paste and no token to copy. Add Palate under Plugins in the Claude app, click Connect,
-sign in and click Allow. That also makes your account. If you connected Palate before, nothing changes
-and you won't be asked to sign in again. `INSTALL.md` is rewritten around the app, with the terminal
-second.
+Setting up needs no terminal, a new site starts from an idea only that business could have, and you can
+keep adding to it without it coming apart. Sites you already have carry on as they are.
+
+### Setting up
+
+**No terminal.** Add Palate under Plugins in the Claude app, click Connect, sign in and click Allow. That
+also makes your account. There's no command to paste and no token to copy. If you connected Palate
+before, nothing changes and you won't be asked to sign in again.
 
 **It works however you connected.** Claude gives the same tool a different name depending on whether it
-came from the plugin, a command or a connector. The hooks only knew one of those names. Anyone connected
+came from the plugin, a command or a connector, and Palate only knew one of them. Anyone connected
 another way had no reads recorded, never saw the upgrade link, and could have Higgsfield credits spent
-without being asked. Every hook now knows them all, and the research and checking agents no longer lose
-the library.
+without being asked. It knows them all now.
 
-**A design option can't claim a reference nobody read.** If there is no record of a read, the option is
-refused, or marked as unchecked with the reason. Before, no record meant no check.
+**It says what's wrong.** If the library stops accepting your sign-in, you're told once, with the one
+thing to do. If your free reads run out, you always get the link to carry on, even when a research
+agent hit the limit and not the main conversation. Only a link on Palate's own site is ever shown.
 
-**A refused connection says so.** If the library stops accepting your sign-in, Palate tells you once, with
-the one thing to do.
+### A new site
 
-**The person always gets the upgrade link.** When Palate refuses a deep read because the free
-allowance is used up, the link to continue now reaches you whether the refusal happened in the
-main conversation or inside a research agent. Palate shows it to you itself, once, as a plain line
-at the end of the turn, instead of leaving it to the assistant to pass on. It only ever shows a link
-on Palate's own site.
+**Colour is chosen before anything is drawn.** Palate makes palettes from your own colours, a photo, or
+real things from your work, and looks at them first. Your brand's colour is in every one, and every
+pairing of words and background is checked so people can read it.
 
-Two fixes behind that. Claude Code now reports a refused tool call as a failure rather than a
-result, and the quota hook did not listen for failures, so it never fired. It does now, and still
-works on older clients. And the research agent's hand-off is back: a packet that opens with
-`QUOTA-EXCEEDED` and the refusal's own link, exactly as given, which the agent that receives it
-passes to you. The old fixed address and fixed allowance wording is gone from the guides.
+**One moment worth telling someone about.** Each design is built around something only your business
+could have, that a visitor does or scrolls through. It works by touch, phones get their own version, and
+people who ask for less movement get one made for them. A new check opens the site in a real browser and
+finds words that get covered, cut off or caught halfway.
 
-The stop message no longer calls `refs_for_business` and `refs_match_brief` free: only the tools the
-refusal names as free are described that way, or `refs_search` alone.
+**It leads with your strongest fact.** The one thing a rival couldn't say has to be in the headline or
+the line under it. The first thing to press on the home page has to be the way to reach you, and every
+button is called by the words on it, so people who steer by voice can use it.
 
-**Your site stays one site, however long you keep adding to it.** Palate now checks later edits
-against your site's own style guide, by itself, when an edit is finished and before anything goes live.
-It catches a colour, size or class from outside your design however it was written, a new piece missing
-from the style guide, a piece or page nobody can reach, a page with no title or sharing picture, a
-picture that makes the page jump, and a page that sits still when the others move. A near miss is
-matched to your design and you're told in a sentence. Anything further off is left as it is, and you're
-asked at most once whether to keep it. If you really want a new red, it is added to your colours by
-name, checked so people can read it, and used everywhere. Fixes are only made in the styling, and the
-words on every page are compared before anything goes live, and a photo you give stays a photo. A
-comment in the code no longer excuses anything. On a site you already have, what was there before is
-noted once and left alone.
+**Ready to be found.** Each new site ships with its own sharing picture for every page, the right labels
+for search engines, a not-found page, a full list of pages, forwards from your old addresses, safety
+settings, and visitor counting that waits for a yes. One command checks all of it and says what to fix in
+plain words.
 
-The style guide (`/_palate/style-guide` in the local preview) is now drawn from your live pages: your
-colours, type, buttons in every state, each piece as it looks on the page, and how your site talks.
-When you come back to a finished site, Palate says what is there and what is worth doing next. The
-commands for facts, posts, pictures, campaigns, scheduling, taking a page down, questions and reports
-now work on sites made with version 2.
+**Pictures and film, if you use Higgsfield.** The models are up to date and chosen from real tests, the
+Higgsfield connector works as well as its command line, and you're told when the budget you agreed is
+spent. If you don't use it, you never hear about it.
+
+**Less for Claude to read.** The instructions behind a normal new build are less than half the length
+they were, so more of its attention goes on your site.
+
+**No borrowed claims.** A design option can't say it learned from a reference nobody read.
+
+### Keeping a site you have
+
+**It stays one site.** When an edit is finished, and again before anything goes live, Palate checks it
+against your site's own style guide. It catches a colour or size from outside your design, a page nobody
+can reach, a page with no title or sharing picture, a picture that makes the page jump, and a page that
+sits still when the others move. A near miss is matched and you're told in a sentence. Anything further
+off is left as it is, and you're asked at most once whether to keep it. If you don't answer, it goes live
+your way and you're told in one line. Fixes are only made in the styling, never in your words.
+
+**The style guide draws itself** from your live pages: colours, type, buttons in every state, each piece
+as it looks on the page, and how your site talks. When you come back to a finished site, Palate says
+what's there and what is worth doing next. The commands for facts, posts, pictures, campaigns,
+scheduling, taking a page down, questions and reports work on these sites too.
+
+**New checks reach old sites, and never hold them up.** Something only a newer rule would find is
+mentioned once, with an offer to fix it, and publishing goes ahead. Three things do stop it, however old
+the site is: a site or page hidden from search, a form that sends nothing, and a private key anyone could
+copy.
+
+**When a check fails, it says why.** Before, everything could pass and the whole still fail with no
+reason given.
+
+### Codex, Cursor, Gemini and Copilot
+
+The guide for other tools teaches the current way of building, in a quarter of the words. In Codex, the
+page, edit, check and publish commands load. They never had.
 
 ## 2.0.0
 
