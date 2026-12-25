@@ -66,10 +66,11 @@ export function nearestColour(system, colour, property = '') {
   const job = /^(?:color|fill|caret)/.test(property) ? 'text' : /^background/.test(property) ? 'background' : /^(?:border|outline)/.test(property) ? 'border' : null;
   // Compared the way they look: a see-through colour laid over the page. Bright cyan and cream can sit
   // close by the numbers alone, and so can any two pale tints, so a colour is only near one of its own
-  // kind. Only a see-through grey may take a dark or light shade of something else: that is a shadow.
+  // kind. A see-through grey is a shadow, and takes a shade of something else only where nobody could
+  // see the difference: half a grey laid over cream is as light as half a brass, and is not brass.
   // And a colour with a name of its own is a better answer than one kept for lines or small print.
   const seen = over(colour, system.ground), soft = colour.alpha <= 0.5 && isGrey(colour);
-  const ranked = all.map(token => { const gap = distance(over({ ...token.colour, alpha: colour.alpha }, system.ground), seen); return { token, distance: gap, kin: soft || kin(token.colour, colour), rank: gap + (isJob(token.name) && gap > 0.02 && !(job && ROLE[job].test(token.name)) ? 0.06 : 0) }; }).sort((a, b) => (b.kin && b.distance < 0.25) - (a.kin && a.distance < 0.25) || a.rank - b.rank);
+  const ranked = all.map(token => { const gap = distance(over({ ...token.colour, alpha: colour.alpha }, system.ground), seen); return { token, distance: gap, kin: soft ? isGrey(token.colour) || gap <= 0.035 : kin(token.colour, colour), rank: gap + (isJob(token.name) && gap > 0.02 && !(job && ROLE[job].test(token.name)) ? 0.06 : 0) }; }).sort((a, b) => (b.kin && b.distance < 0.25) - (a.kin && a.distance < 0.25) || a.rank - b.rank);
   const same = ranked.filter(item => Math.abs(item.distance - ranked[0].distance) < 0.002).map(item => item.token), root = same.find(token => !token.alias && !isJob(token.name)) || same.find(token => !token.alias) || same[0];
   const token = (job && same.find(item => item.alias && ROLE[job].test(item.name))) || root;
   return { token, name: sayColour(root), distance: ranked[0].distance, kin: ranked[0].kin || (colour.alpha === 1 && ranked[0].distance < 0.03) };

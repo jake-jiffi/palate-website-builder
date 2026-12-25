@@ -9,9 +9,10 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { fail, readState } from '../project.mjs';
 import { readSource } from './parse.mjs';
+import { fingerprint, atomicJson, confined, json, sha256, stable } from '../project.mjs';
 import { checkSite, fixSite, keyOf, olderSite, recordBefore, readBefore, readLast, saveLast, swapFixes, wasFinished } from './check.mjs';
-import { scanSource, isPage, routeOf } from './source.mjs';
-import { scanBuilt, readBuilt, staleBuild, isPlain, menuWords, wordsOn } from './built.mjs';
+import { scanSource, isPage, routeOf, partName, words as spell } from './source.mjs';
+import { scanBuilt, readBuilt, staleBuild, isPlain, menuWords, wordsOn, labelled } from './built.mjs';
 import { addToGuide, refreshGuideFiles } from './guide.mjs';
 import { holdUp } from './compare.mjs';
 import { checkFinish } from './finish.mjs';
@@ -41,6 +42,18 @@ function report(fixed, result, project, left = result.findings) {
 const owing = (project, list) => list.filter(item => !(item.ask && wasFinished(readState(project)))).length;
 /** The questions put so far that are still open, with these. One that was settled is forgotten, so it can be put again. */
 const nowAsked = (project, result, more, { pages }) => { const open = new Set([...result.asked, ...more].map(keyOf)); if (!pages) for (const key of readLast(project).asked || []) if (!key.endsWith('|')) open.add(key); return [...open]; };
+
+const NUMBER = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six'];
+/** One sentence for the owner about what went live different from the rest, because nobody answered. */
+function leftAlone(project, items) {
+  if (!items.length) return undefined;
+  const { pages } = readBuilt(project, { heads: true }), label = labelled(menuWords(pages.find(page => page.route === '/')));
+  const place = item => { const route = item.route || (isPage(item.file) && routeOf(item.file)), page = route && pages.find(one => one.route === route); return page ? `The ${label(page)}` : isPage(item.file) ? 'One page' : `The "${spell(partName(item.file))}" part`; };
+  const places = [...new Set(items.map(place))], things = [...new Set(items.map(item => item.thing || 'something'))], many = things.length > 1 || places.length > 1;
+  const sort = things.every(thing => /^an? (?:font|text )/.test(thing)) ? 'text styles' : items.every(item => /colour/.test(item.rule)) ? 'colours' : 'things';
+  const what = things.length > 3 ? 'a few things' : things.length > 1 ? `${things.slice(0, -1).join(', ')} and ${things.at(-1)}` : things[0];
+  return `${places.length > 1 ? `${NUMBER[places.length] || places.length} parts of your site have ${sort} the rest of it doesn't use.` : `${places[0]} has ${what} the rest of your site doesn't use.`} I've left ${many ? 'them as they are' : 'it as it is'}. Want ${many ? 'them' : 'it'} matched?`;
+}
 
 async function meet(project, chosen, { all }) {
   if (readState(project).keep || !olderSite(project)) return;
@@ -83,10 +96,13 @@ export async function keep(project, event, { build = runBuild, look = checkFinis
   if (result.findings.length || result.notRun.length) return finish(result);
   // Every fix since the last time is taken out, the site is built, and its words are written down. Then
   // the fixes go back in, and the words on the pages that would go live have to be the same.
-  const pending = readLast(project).pending || []; let words = null;
-  if (pending.length) {
+  // The words are kept until the site is through, because a slow site can be cut off between the two builds.
+  const pending = readLast(project).pending || [], kept = confined(project, '.palate/keep/words.json'); let words = null;
+  const now = pending.length ? sha256(stable({ pending, source: fingerprint(project, chosen) })) : null;
+  try { const saved = json(kept); if (now && saved.of === now) words = new Map(saved.words); } catch { /* none kept */ }
+  if (pending.length && !words) {
     const out = swapFixes(project, pending, 'was');
-    if (out.length) { let problem; try { problem = await build(project); if (!problem) words = wordsOn(project); } finally { swapFixes(project, out, 'now'); } if (problem) return finish({ ...result, ok: false, notRun: [problem] }); }
+    if (out.length) { let problem; try { problem = await build(project); if (!problem) { words = wordsOn(project); atomicJson(kept, { of: now, words: [...words] }); } } finally { swapFixes(project, out, 'now'); } if (problem) return finish({ ...result, ok: false, notRun: [problem] }); }
   }
   for (let round = 0; round < 2; round++) {
     if ((words && !round) || staleBuild(project, chosen)) { const problem = await build(project); if (problem) return finish({ ...result, ok: false, notRun: [problem] }); }
@@ -102,18 +118,22 @@ export async function keep(project, event, { build = runBuild, look = checkFinis
       return finish(result);
     }
   }
-  if (!result.notRun.length) saveLast(project, { pending: [] });
+  if (!result.notRun.length) { saveLast(project, { pending: [] }); fs.rmSync(kept, { force: true }); }
   // Questions nobody has answered are listed once more, for whoever is editing. After that the silence stands.
   const silent = (result.asked || []).filter(item => !(last.held || []).includes(keyOf(item)));
   const done = finish(result); if (!done.ok) return done;
   if (silent.length) { saveLast(project, { held: [...new Set([...(readLast(project).held || []), ...silent.map(keyOf)])] }); return { ...done, ok: false, do: `${report([], result, project, silent).do}\n\nThen publish again. What is left as it is by then goes live that way, and won't hold it again.` }; }
+  // What nobody answered goes live as it is. The owner hears about it, once.
+  const told = readLast(project).told || [], alone = (result.asked || []).filter(item => !told.includes(keyOf(item))), live = leftAlone(project, alone);
+  if (live) { saveLast(project, { told: [...told, ...alone.map(keyOf)] }); Object.assign(done, { live, say: [...done.say, live] }); }
   if (!last.known) return done;
   // A page nobody has published before is held once against its siblings. Once: a small page can be what the owner wants.
   const held = last.held || [], fresh = result.pages.filter(page => !last.known.includes(page.route) && !held.includes(page.route) && !page.noindex && !page.error && !isPlain(page.route)).slice(0, 3), notes = [];
   for (const page of fresh) { const made = await holdUp(project, readSystem(project), page.route, look); const found = [...made.short, ...made.finish].map(item => `- ${item.todo}`); if (found.length) notes.push(`${page.route} doesn't hold up beside its siblings yet:\n${found.join('\n')}`); if (made.notRun.length) notes.push(`${page.route}: ${made.notRun.join(' ')} Look at it yourself beside two others.`); }
   if (!notes.length) { saveLast(project, { known: routes(project) }); return done; }
-  saveLast(project, { held: [...held, ...fresh.map(page => page.route)] });
-  return { ...done, ok: false, do: `${notes.join('\n\n')}\n\nFix what is right for this page, build and publish again. It won't be held for this twice.` };
+  // Held after all, so nothing has gone live to tell anybody about yet.
+  saveLast(project, { held: [...held, ...fresh.map(page => page.route)], told });
+  return { ...done, live: undefined, say: done.say.filter(line => line !== live), ok: false, do: `${notes.join('\n\n')}\n\nFix what is right for this page, build and publish again. It won't be held for this twice.` };
 }
 /** Did a fix reach the words? Pages can differ between builds for reasons of their own (a clock, a quote of the day), so the difference has to hold something the fixes wrote or took out. */
 function changedWords(before, after, fixes) {

@@ -142,6 +142,10 @@ for (const command of LIVE) test(`going live is checked first: ${command.replace
   assert.equal(publish(pack(good), site(), command).out, "", "and allowed when the check passes");
 });
 for (const command of NOT_LIVE) test(`left alone: ${command}`, () => assert.equal(publish(pack(bad), site(), command).asked, ""));
+test("something left as it is goes live, and the person is told in one line", () => {
+  const live = "The Our bench page has a pink the rest of your site doesn't use. I've left it as it is. Want it matched?";
+  assert.deepEqual(publish(pack({ ...good, live }), site(), "vercel --prod").json, { systemMessage: live });
+});
 test("no answer is not a pass: going live is refused", () => {
   const { json } = publish(pack("Segmentation fault"), site(), "vercel --prod");
   assert.equal(json.hookSpecificOutput.permissionDecision, "deny");
