@@ -155,7 +155,7 @@ dt { font-weight: 700; } dd { margin: 0; max-width: 40rem; overflow-wrap: anywhe
 <header><div><h1>${esc(c.headline)}</h1><p>${esc(c.lead)}</p>${c.alarm ? `<p class="alarm">${esc(c.alarm)}</p>` : ''}</div></header>
 <main>
 ${c.first.length ? `<section><h2>Before you open</h2><p class="with">Do these with Claude: open the Claude app, press Code, and choose the folder called “${esc(c.folder)}”.</p><ol class="steps">${steps(c.first, true)}</ol></section>` : ''}
-<section class="done"><h2>What works</h2>${lines(c.works)}${c.proven.length ? `<h3>Proven, not only set up</h3>${lines(c.proven)}` : ''}</section>
+<section class="done"><h2>What works</h2>${lines(c.works)}${c.proven.length ? `<h3>Proven</h3>${lines(c.proven)}` : ''}</section>
 ${c.asked.length ? `<section class="plain"><h2>Still needed from you</h2>${lines(c.asked)}</section>` : ''}
 ${c.later.length ? `<section><h2>${c.isOpen ? 'Worth doing next' : 'Once you\'re open'}</h2><ol class="steps">${steps(c.later, c.isOpen)}</ol></section>` : ''}
 <section><h2>How to change something</h2><p>${esc(c.how)}</p><ul class="say" style="margin-top:1.5rem">${c.ask.map(([what, say, then]) => `<li><h3>${esc(what)}</h3><q>${esc(say.replace(/^"|"$/g, '\u0000')).replace('\u0000', '\u201c').replace('\u0000', '\u201d')}</q><p>${esc(then)}</p></li>`).join('')}</ul></section>
