@@ -1,0 +1,285 @@
+# Runs test suites, one to a job, on the commit beneath this one. This file is all that is added to it.
+name: checks
+
+on:
+  push:
+    branches: [checks/f17]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CHECK_COMMIT: 19b07b9f9c41f4f17aff2babcf665ea19bb8758d
+  CHECK_TREE: 661633c7a84c42bc6c7150dce74bbe6286a20a90
+
+jobs:
+  check:
+    name: ${{ matrix.name }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: live-load, kind: suite, os: ubuntu-latest, minutes: 80, needs: '' }
+    env:
+      CHECK_NAME: ${{ matrix.name }}
+      CHECK_NEEDS: ${{ matrix.needs }}
+      CHECK_PARTS: ${{ matrix.parts }}
+      CHECK_ONLY: ${{ matrix.only }}
+      CHECK_SHARE: ${{ matrix.share }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.13.0
+          package-manager-cache: false
+
+      - name: The helper, kept outside the code under test
+        run: |
+          cat > "$RUNNER_TEMP/run.mjs" <<'RUN_MJS'
+          // Runs one suite, or all of them, and counts honestly what happened.
+          //
+          // Red: a test failed, nothing ran, a test never finished, or the files aren't the commit's. A skipped test doesn't turn
+          // it red, but it is never counted as a pass, and it is listed by name. The commands and time limits are those of run.sh.
+          import { execFileSync, spawn, spawnSync } from 'node:child_process';
+          import crypto from 'node:crypto';
+          import fs from 'node:fs';
+          import os from 'node:os';
+          import path from 'node:path';
+          import { fileURLToPath } from 'node:url';
+
+          const GITLEAKS = { version: '8.30.1', 'darwin-arm64': ['darwin_arm64', 'b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5'], 'linux-x64': ['linux_x64', '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'] };
+
+          const list = text => text.trim().split(/\s+/);
+          const { env } = process, temp = env.RUNNER_TEMP, TESTS = 'scripts/test', here = env.GITHUB_WORKSPACE || process.cwd();
+          const git = (...args) => execFileSync('git', args, { cwd: here, encoding: 'utf8' }).trim();
+          for (const out of [process.stdout, process.stderr]) out._handle?.setBlocking?.(true); // on a Mac, leaving early would otherwise lose whatever hadn't been written yet
+          const say = text => console.log(text), stop = why => { console.log(`\n*** RED: ${why}`); process.exit(1); };
+          const sh = (command, args, options = {}) => { say(`$ ${command} ${args.join(' ')}`); const { status, error } = spawnSync(command, args, { stdio: 'inherit', ...options }); if (status !== 0) stop(`${command} ${args[0]} did not work: ${error?.message || `exit ${status}`}`); };
+          const ask = (command, args) => { const run = spawnSync(command, args, { encoding: 'utf8' }); return run.status === 0 ? run.stdout.trim().split('\n')[0] : 'not here'; };
+          const { CHECK_COMMIT: COMMIT, CHECK_TREE: TREE } = env; // the commit under test, and every file in it as one hash
+
+          // ---- what run.sh says about a suite: which are slow, and how long each kind may take
+          function rules() {
+            const text = fs.readFileSync(path.join(here, TESTS, 'run.sh'), 'utf8'), slow = /^SLOW="([^"]+)"/m.exec(text), limits = /^LIMIT="\$\{PALATE_TEST_LIMIT:-(\d+)\}"; SLOW_LIMIT="\$\{PALATE_TEST_LIMIT:-(\d+)\}"/m.exec(text);
+            if (!slow || !limits) stop('run.sh no longer says its limits the way this reads them');
+            return file => list(slow[1]).includes(file) ? Number(limits[2]) : Number(limits[1]);
+          }
+          const suites = () => fs.readdirSync(path.join(here, TESTS)).filter(name => /\.test\.(?:sh|mjs)$/.test(name));
+          function fileOf(name) { const found = suites().filter(file => file.replace(/\.test\.\w+$/, '') === name); if (found.length !== 1) stop(`${found.length} suites are called ${name}`); return found[0]; }
+          /** The command run.sh would use, word for word. */
+          function commandOf(file) {
+            const full = path.join(here, TESTS, file), dir = path.join(here, TESTS);
+            if (file.endsWith('.sh')) return ['bash', full];
+            const parts = file === 'live-motion.test.mjs' ? '3' : env.CHECK_PARTS; if (parts) return ['env', 'NODE_OPTIONS=', 'node', path.join(dir, 'parts.mjs'), parts, full];
+            // One share of a long suite, such as 2/4: lib/counted.mjs reads this, as it does for parts.mjs.
+            return ['env', 'NODE_OPTIONS=', ...(env.CHECK_SHARE ? [`PALATE_TEST_PART=${env.CHECK_SHARE}`] : []), 'node', '--test', '--test-reporter=spec', ...(env.CHECK_ONLY ? [`--test-name-pattern=${env.CHECK_ONLY}`] : []), full];
+          }
+
+          // ---- the count
+          export function tally(text, file) {
+            const plain = text.replace(/\x1b\[[0-9;]*m/g, ''), all = expression => [...plain.matchAll(expression)], last = expression => all(expression).at(-1);
+            const number = what => Number(last(new RegExp(`^ℹ ${what} (\\d+)`, 'gm'))?.[1] || 0), sum = what => all(new RegExp(`^ℹ ${what} (\\d+)`, 'gm')).reduce((total, one) => total + Number(one[1]), 0);
+            const own = last(/^passed=(\d+) failed=(\d+)/gm) || last(/(\d+) passed, (\d+) failed/g);
+            const fails = all(file.endsWith('.sh') ? /^FAIL.*$/gm : /^\s*✖ (?!failing tests:).+$/gm).map(one => one[0].trim());
+            const skips = all(/^\s*﹣ (.+)$/gm).map(one => one[1]), quiet = all(/^\s*skip(?:ped)?\s*[:-].*$|^.*is not checked here.*$/gim).map(one => one[0].trim()), todos = all(/^\s*\S+ (.*\([\d.]+ms\) # TODO.*)$/gm).map(one => one[1]);
+            let pass, fail, skipped, held;
+            if (file.endsWith('.sh')) {
+              // Some shell suites only say PASS once.
+              pass = own ? Number(own[1]) : all(/^PASS: /gm).length; fail = own ? Number(own[2]) : all(/^FAIL/gm).length; skipped = quiet.length; held = pass + fail + skipped; skips.push(...quiet);
+            } else {
+              pass = number('pass'); fail = sum('fail'); skipped = number('skipped');
+              // Node calls a file with no tests in it one pass, under the file's own name. A file with its own count says so.
+              // In a suite run in parts, one part can be empty like that, and the total printed at the end is right already.
+              if (!/^--- part /m.test(plain) && all(/^✔ (.+) \([\d.]+ms\)$/gm).some(one => path.basename(one[1]) === file)) [pass, fail] = own ? [Number(own[1]), Number(own[2])] : [0, fail];
+              const parts = last(/^ran (\d+) of the (\d+) tests in the suite/gm), counted = last(/counted: (\d+) of (\d+) ran, (\d+) in the suite/g);
+              held = parts ? Number(parts[2]) : counted ? Number(counted[env.CHECK_SHARE ? 2 : 3]) : own ? pass + fail : number('tests');
+              if (skipped > skips.length) skips.push(`${skipped - skips.length} more, with no name printed`);
+            }
+            // A share can hold no tests at all, such as `alone` in a suite with none that must run by themselves. It says so.
+            const empty = Boolean(env.CHECK_SHARE) && /counted: 0 of 0 ran, [1-9]\d* in the suite/.test(plain) && !fail;
+            return { ...(empty && { empty }), pass, fail, skipped, todo: sum('todo'), cancelled: sum('cancelled'), held, fails: [...new Set(fails)], skips: [...new Set(skips)], todos: [...new Set(todos)] };
+          }
+          /** Why it is red, or nothing when it isn't. A count that doesn't add up is red too. */
+          export function wrong({ pass, fail, skipped, todo, cancelled, held, empty }, code, whole = false) {
+            const seen = pass + fail + skipped + todo + cancelled; // more than it holds is fine: node counts a test inside a test
+            return [code === 124 ? 'stopped at the time limit' : code ? `exit ${code}` : '', fail ? `${fail} failed` : '', cancelled ? `${cancelled} cancelled` : '', pass || empty || (whole && skipped) ? '' : 'nothing ran', todo ? `${todo} marked as not done yet` : '', seen < held ? `only ${seen} of its ${held} are accounted for` : ''].filter(Boolean).join(', ');
+          }
+          /** The first thing that went wrong, with what follows it. */
+          function first(text) {
+            const lines = text.replace(/\x1b\[[0-9;]*m/g, '').split('\n'), detail = lines.findIndex(line => /^✖ failing tests:/.test(line)), at = detail >= 0 ? detail : lines.findIndex(line => /^\s*✖ |^\s*FAIL|^\*\*\* /.test(line));
+            return (at >= 0 ? lines.slice(at, at + 60) : lines.slice(-60)).join('\n');
+          }
+          function report(row, why) {
+            const text = `${row.name}: ${why ? `RED, ${why}` : row.empty ? 'green, this share holds no tests' : !row.pass ? 'NOT RUN, every test skipped' : row.skipped ? `green, but ${row.skipped} SKIPPED` : 'green'}. pass ${row.pass}, fail ${row.fail}, skipped ${row.skipped}, todo ${row.todo}, cancelled ${row.cancelled}, the suite holds ${row.held}`;
+            say(text); for (const name of row.fails) say(`    failed: ${name}`); for (const name of row.skips) say(`    skipped: ${name}`); for (const name of row.todos) say(`    not done yet: ${name}`);
+            if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `- ${text}\n${row.fails.map(name => `  - failed: ${name}\n`).join('')}${row.skips.map(name => `  - skipped: ${name}\n`).join('')}`);
+            say(`RESULT ${JSON.stringify({ ...row, red: why })}`);
+          }
+          /** Runs it, shows it as it comes, and gives back all of it. What it prints is never taken as an order to the runner. */
+          function watch(command, args, options = {}) {
+            const token = crypto.randomUUID(); say(`$ ${[command, ...args].join(' ')}\n::stop-commands::${token}`);
+            return new Promise(resolve => {
+              const child = spawn(command, args, { cwd: here, stdio: ['ignore', 'pipe', 'pipe'], env: Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith('CHECK_'))), ...options }); let text = '', done = false, timer;
+              for (const stream of [child.stdout, child.stderr]) { stream.setEncoding('utf8'); stream.on('data', data => { text += data; process.stdout.write(data); }); }
+              const end = code => { if (done) return; done = true; clearTimeout(timer); child.stdout.destroy(); child.stderr.destroy(); say(`\n::${token}::`); resolve({ code: code ?? 1, text }); };
+              child.on('error', error => { text += error.message; end(127); }); child.on('close', end);
+              child.on('exit', code => { timer = setTimeout(() => end(code), 15000); }); // something it started may still hold the line open
+            });
+          }
+
+          /**
+           * taste-local loads this package from scripts/test, and it is installed under scripts/reference-capture, where that never
+           * looks. So one link goes in the folder above the checkout, which it does look in. Nothing in the checkout changes.
+           * Gives back why the suite can't be run, or nothing. It is made just before the suite, so no other one sees it.
+           */
+          function beside(name) {
+            const from = path.join(here, 'scripts/reference-capture/node_modules', name), to = path.join(here, '..', 'node_modules', name);
+            try { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.symlinkSync(from, to, 'dir'); } catch (error) { say(`The link could not be made: ${error.message}`); }
+            const run = spawnSync('node', ['--input-type=module', '-e', `await import('${name}'); console.log(import.meta.resolve('${name}'))`], { cwd: path.join(here, TESTS), encoding: 'utf8' });
+            say(`${to} -> ${from}\nLoaded from scripts/test: ${run.status === 0 ? run.stdout.trim() : 'NO'}`); if (run.status === 0) return '';
+            say(run.stderr); return `not run: ${name} does not load from scripts/test`;
+          }
+          async function one(file) {
+            const limit = rules()(file), began = Date.now(), { code, text } = await watch('node', [path.join(here, TESTS, 'limit.mjs'), String(limit), ...commandOf(file)]);
+            const row = { name: file, commit: COMMIT.slice(0, 7), os: process.platform, seconds: Math.round((Date.now() - began) / 1000), ...tally(text, file) };
+            if (env.CHECK_ONLY) { say(`Only the tests named like this were asked for: ${env.CHECK_ONLY}. The suite holds ${row.held}.`); row.held = 0; }
+            const why = wrong(row, code);
+            if (why) say(`\n---- the first thing that went wrong\n${first(text)}\n----`);
+            report(row, why); return why;
+          }
+
+          const steps = {
+            base() {
+              const parents = git('rev-list', '--parents', '-n', '1', 'HEAD').split(' ').slice(1);
+              if (parents.length !== 1) stop('this branch should be one commit on top of the code under test');
+              if (git('rev-parse', 'HEAD^^{tree}') !== TREE) stop(`the files are not those of ${COMMIT}`);
+              const added = git('diff', '--name-status', '--no-renames', 'HEAD^', 'HEAD').split('\n'); say(`The branch's own commit: ${git('rev-parse', 'HEAD')}\nThe commit beneath it:   ${parents[0]}\nAdded on top, and taken away again before anything runs:\n${added.join('\n')}`);
+              if (added.join() !== 'A\t.github/workflows/checks.yml') stop('something else was changed');
+              git('checkout', '--quiet', '--detach', 'HEAD^'); steps.same();
+              say(parents[0] === COMMIT ? 'The commit beneath is the commit under test.' : 'The commit beneath is a copy of the commit under test: it holds the same tree, so the same files, byte for byte.');
+            },
+            same() {
+              const now = git('rev-parse', 'HEAD^{tree}'), changed = git('status', '--porcelain', '--untracked-files=all');
+              say(`Commit under test: ${COMMIT}\nIts tree:          ${TREE}\nThe tree here:     ${now}`);
+              if (now !== TREE) stop('the tree here is another one'); if (changed) stop(`files differ from the commit:\n${changed}`);
+              say('No file differs, and none was added.');
+            },
+            machine() {
+              if (process.getuid() === 0) stop('this is running as root, and a suite leaves a test out then');
+              const probe = path.join(temp, `Case-${crypto.randomUUID()}`); fs.writeFileSync(probe, ''); const same = fs.existsSync(probe.replace('Case-', 'case-')); fs.rmSync(probe);
+              const chrome = process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : '/usr/bin/google-chrome', disk = fs.statfsSync(temp);
+              for (const [name, value] of Object.entries({
+                system: process.platform === 'darwin' ? `macOS ${ask('sw_vers', ['-productVersion'])}` : ask('uname', ['-sr']), image: `${env.ImageOS} ${env.ImageVersion}`, processor: `${process.arch}, ${os.cpus().length} cores, ${Math.round(os.totalmem() / 2 ** 30)} GB`,
+                'free disk': `${Math.round(disk.bavail * disk.bsize / 2 ** 30)} GB`, attempt: env.GITHUB_RUN_ATTEMPT, user: `${os.userInfo().username}, number ${process.getuid()}`, 'capitals in file names': same ? 'not told apart' : 'told apart', 'temporary folder': os.tmpdir(),
+                node: `${process.version} at ${process.execPath}`, npm: ask('npm', ['--version']), Chrome: ask(chrome, ['--version']), jq: ask('jq', ['--version']), python3: ask('python3', ['--version']), git: ask('git', ['--version']), bash: ask('bash', ['--version']),
+                'time zone': Intl.DateTimeFormat().resolvedOptions().timeZone, language: env.LANG || 'not set', CI: env.CI || 'not set',
+              })) say(`${name}: ${value}`);
+              if (process.version !== 'v24.13.0') stop('this is not the Node asked for');
+            },
+            async needs() {
+              const linux = process.platform === 'linux', wanted = list(env.CHECK_NEEDS);
+              if (wanted.includes('name')) {
+                // A new Mac here has a name it can't look up, and Python's web server looks it up before it answers:
+                // https://github.com/actions/runner-images/issues/14568. A plain name cures that. Timed before and after.
+                const ask = "import socket,time\nfor h in ('0.0.0.0','127.0.0.1'):\n t=time.time(); n=socket.getfqdn(h); print('  looking up %s took %.1f seconds: %s' % (h, time.time()-t, n))";
+                say('Before:'); sh('python3', ['-c', ask]); sh('sudo', ['scutil', '--set', 'HostName', 'checks']); say('After:'); sh('python3', ['-c', ask]);
+              }
+              if (wanted.includes('capture')) {
+                const cwd = path.join(here, 'scripts/reference-capture');
+                sh('npm', ['ci', '--no-audit', '--no-fund'], { cwd }); sh('npx', ['--no-install', 'playwright', 'install', ...(linux ? ['--with-deps'] : []), 'chromium'], { cwd });
+              }
+              if (wanted.includes('gitleaks')) {
+                const [name, hash] = GITLEAKS[`${process.platform}-${process.arch}`], bin = path.join(temp, 'bin'), file = path.join(temp, 'gitleaks.tar.gz');
+                const answer = await fetch(`https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS.version}/gitleaks_${GITLEAKS.version}_${name}.tar.gz`); if (!answer.ok) stop(`gitleaks: ${answer.status}`);
+                const bytes = Buffer.from(await answer.arrayBuffer()); if (crypto.createHash('sha256').update(bytes).digest('hex') !== hash) stop('gitleaks is not the file expected');
+                fs.mkdirSync(bin, { recursive: true }); fs.writeFileSync(file, bytes); sh('tar', ['-xzf', file, '-C', bin, 'gitleaks']); fs.appendFileSync(env.GITHUB_PATH, `${bin}\n`); sh(path.join(bin, 'gitleaks'), ['version']);
+              }
+              if (wanted.includes('redis')) {
+                const room = path.join(temp, 'redis'); fs.mkdirSync(room, { recursive: true });
+                if (linux) sh('sudo', ['apt-get', 'install', '-y', 'redis-server']); else sh('brew', ['install', 'redis'], { env: { ...env, HOMEBREW_NO_AUTO_UPDATE: '1' } });
+                sh('redis-server', ['--port', '16379', '--bind', '127.0.0.1', '--save', '', '--daemonize', 'yes', '--dir', room]);
+                // The version the shop files ask for.
+                sh('npm', ['install', '--prefix', room, '--no-audit', '--no-fund', '--no-save', 'redis@6.2.1']);
+                fs.appendFileSync(env.GITHUB_ENV, `PALATE_TEST_REDIS_MODULE=${path.join(room, 'node_modules/redis/dist/index.js')}\nPALATE_TEST_REDIS_URL=redis://127.0.0.1:16379\n`);
+              }
+            },
+            async suite() { const why = await one(fileOf(env.CHECK_NAME)); if (why) stop(why); },
+            /** Several suites, one after another. A red one doesn't stop the rest, and the job is red if any was. */
+            async several() {
+              const names = list(env.CHECK_SUITES), files = names.map(name => suites().includes(name) ? name : stop(`there is no ${name}`)), reds = [];
+              for (const file of files) { say(`\n======== ${file}`); const why = (file === 'taste-local.test.mjs' && beside('@huggingface/transformers')) || await one(file); if (why) reds.push(`${file} (${why})`); }
+              say(`\n${files.length} suites ran. Red: ${reds.join(', ') || 'none'}`); if (reds.length) stop(`${reds.length} of ${files.length} suites`);
+            },
+            count() {
+              const text = fs.existsSync(path.join(temp, 'whole.txt')) ? fs.readFileSync(path.join(temp, 'whole.txt'), 'utf8') : '', ended = /^passed=(\d+) failed=(\d+) skipped=(\d+)$/m.exec(text), reds = [], short = [], said = [], all = suites();
+              for (const file of all) {
+                const label = file.replace(/\.test\.\w+$/, ''), log = path.join(env.LOGS, `${label}-${file.endsWith('.sh') ? 'bash' : 'env'}.log`), row = { name: file, commit: COMMIT.slice(0, 7), os: process.platform };
+                if (!fs.existsSync(log)) { say(`${file}: RED, it left no record, so it didn't finish`); reds.push(file); continue; }
+                const output = fs.readFileSync(log, 'utf8'), line = text.split('\n').filter(one => one.startsWith(`  ${label} `))[file.endsWith('.sh') || !all.includes(`${label}.test.sh`) ? 0 : 1] || '';
+                Object.assign(row, tally(output, file)); const why = [wrong(row, 0, true), /\bPASS\b|\bNOT RUN\b/.test(line) ? '' : `run.sh says: ${line.trim().slice(label.length).trim() || 'nothing'}`].filter(Boolean).join(', ');
+                report(row, why); if (why) reds.push(file); if (!why && row.skipped) short.push(file); said.push([file, output, why]);
+              }
+              for (const [file, output, why] of said) { const token = crypto.randomUUID(); say(`::group::everything ${file} said\n::stop-commands::${token}`); say(output); say(`::${token}::\n::endgroup::`); if (why) say(`---- ${file}, the first thing that went wrong\n${first(output)}\n----`); }
+              say(`Red: ${reds.join(', ') || 'none'}\nWith tests skipped: ${short.join(', ') || 'none'}`);
+              say(ended ? `run.sh: ${ended[0]}. There are ${all.length} suites.` : `run.sh never reached its end. There are ${all.length} suites.`);
+              if (!ended) stop(`run.sh never reached its end; also ${reds.join(', ')}`);
+              if (Number(ended[1]) + Number(ended[3]) !== all.length || Number(ended[2]) || reds.length) stop(`not every suite passed: ${reds.join(', ') || ended[0]}`);
+            },
+            async starter() {
+              const site = path.join(temp, 'starter'); fs.cpSync(path.join(here, 'templates/live-astro-project'), site, { recursive: true });
+              sh('npm', ['ci', '--no-audit', '--no-fund'], { cwd: site });
+              const types = await watch('npm', ['run', 'typecheck'], { cwd: site }), read = /Result \((\d+) files?\)/.exec(types.text), built = await watch('npm', ['run', 'build'], { cwd: site }), pages = /(\d+) page\(s\) built/.exec(built.text);
+              const why = [types.code ? `the type check exited ${types.code}` : '', Number(read?.[1]) ? '' : 'the type check read no files', built.code ? `the build exited ${built.code}` : '', Number(pages?.[1]) && fs.existsSync(path.join(site, 'dist/index.html')) ? '' : 'the build made no pages'].filter(Boolean).join(', ');
+              say(`starter: ${why ? `RED, ${why}` : 'green'}. ${read?.[1] ?? 0} files type checked, ${pages?.[1] ?? 0} pages built`); if (why) stop(why);
+            },
+          };
+          if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) await (steps[process.argv[2]] || (() => stop(`no step called ${process.argv[2]}`)))();
+          RUN_MJS
+
+      - name: The code under test is the commit named, and nothing else
+        run: node "$RUNNER_TEMP/run.mjs" base
+      - name: The machine
+        run: node "$RUNNER_TEMP/run.mjs" machine
+      - name: What the suite needs
+        if: matrix.needs != ''
+        run: node "$RUNNER_TEMP/run.mjs" needs
+
+      - name: The suite
+        if: matrix.kind == 'suite'
+        run: node "$RUNNER_TEMP/run.mjs" suite
+
+      - name: The suites, one after another
+        if: matrix.kind == 'list'
+        env:
+          CHECK_SUITES: ${{ matrix.suites }}
+        run: node "$RUNNER_TEMP/run.mjs" several
+
+      - name: Every suite
+        if: matrix.kind == 'whole'
+        # Under the job's own limit, so the count below still runs.
+        timeout-minutes: 320
+        env:
+          PALATE_TEST_LOG_DIR: ${{ runner.temp }}/logs
+        run: bash scripts/test/run.sh 2>&1 | tee "$RUNNER_TEMP/whole.txt"
+      - name: The count
+        if: always() && matrix.kind == 'whole'
+        env:
+          LOGS: ${{ runner.temp }}/logs
+        run: node "$RUNNER_TEMP/run.mjs" count
+
+      - name: The starter, type checked and built
+        if: matrix.kind == 'starter'
+        run: node "$RUNNER_TEMP/run.mjs" starter
+
+      - name: The code under test is still what it was
+        if: always()
+        run: node "$RUNNER_TEMP/run.mjs" same
