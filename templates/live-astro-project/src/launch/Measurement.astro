@@ -1,0 +1,27 @@
+---
+// Renders nothing until an ID is filled in under measurement in src/site.ts. With one, nothing is
+// sent and nothing is loaded from anyone else until the visitor says yes.
+import { site } from '../site';
+const { ga4Id, metaPixelId, gtmId } = site.measurement;
+const on = Boolean(ga4Id || metaPixelId || gtmId);
+const ads = Boolean(metaPixelId || gtmId);
+const config = { ga4Id, metaPixelId, gtmId, origin: Astro.site?.origin };
+---
+{on && <div data-measurement={JSON.stringify(config)}>
+  <button type="button" class="privacy-again" data-privacy-open>Privacy choices</button>
+  <section class="privacy" data-privacy hidden aria-label="Privacy choices">
+    <p>{ads ? 'Can we count your visit and see which of our ads work?' : 'Can we count your visit?'} Nothing is sent unless you say yes.</p>
+    <p class="privacy__choices"><button type="button" data-privacy-choice="yes">Yes, that's fine</button><button type="button" data-privacy-choice="no">No, thanks</button></p>
+  </section>
+</div>}
+{on && <script>
+  import { start } from './measurement.mjs';
+  start(document.querySelector<HTMLElement>('[data-measurement]'));
+</script>}
+<style>
+  .privacy { position: fixed; inset: auto 1em 1em; z-index: 50; max-width: 26em; padding: 1.25em; color: Canvas; background: CanvasText; border-radius: 0.5em; }
+  .privacy p { margin: 0; color: inherit; }
+  .privacy .privacy__choices { display: flex; flex-wrap: wrap; gap: 0.75em; margin-top: 1em; }
+  .privacy button { flex: 1 1 8em; min-height: 2.75em; padding: 0.5em 1em; color: inherit; background: transparent; border: 2px solid currentColor; border-radius: 0.375em; cursor: pointer; }
+  .privacy-again { min-height: 2.75em; padding: 0.5em 1em; color: inherit; background: none; border: 0; text-decoration: underline; cursor: pointer; }
+</style>
