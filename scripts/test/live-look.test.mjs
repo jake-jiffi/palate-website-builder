@@ -1,0 +1,147 @@
+// `palate.mjs look`, in a real browser: pictures of every stop, on a computer and two phones.
+import test from './lib/counted.mjs';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { look } from '../live/look.mjs';
+import http from 'node:http';
+import { spawn, spawnSync } from 'node:child_process';
+import { alreadyContained, findBrowser } from '../live/motion/browser.mjs';
+import { decode } from '../live/motion/pixels.mjs';
+
+const skip = findBrowser() ? false : 'no Chrome, Edge or Brave on this computer';
+const site = (t, pages) => {
+  const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'palate-look-'))); t.after(() => fs.rmSync(project, { recursive: true, force: true }));
+  for (const [name, body] of Object.entries(pages)) { const file = path.join(project, 'dist', name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `<!doctype html><html lang="en-AU"><title>Knives</title><meta name="viewport" content="width=device-width"><style>body{margin:0}</style>${body}`); }
+  return project;
+};
+const band = (colour, height) => `<div style="height:${height};background:${colour}"></div>`;
+test('every page is photographed all the way down, at three sizes', { skip }, async t => {
+  const project = site(t, { 'index.html': band('#f00', '100vh') + band('#0f0', '100vh') + band('#00f', '100vh'), 'about/index.html': band('#ff0', '50vh'), '404.html': 'Gone' });
+  const result = await look(project); assert.equal(result.ok, true); assert.deepEqual(result.problems, []);
+  assert.deepEqual(result.pictures.map(({ page, sizes }) => `${page} ${sizes}`), ['/ 1440', '/ 390,320', '/about/ 1440', '/about/ 390,320']);
+  assert.ok(result.pictures[0].stops[0] >= 3 && result.pictures[1].stops.length === 2); assert.deepEqual(result.pictures[2].stops, [1]);
+  // The first stop is red and the last is blue, so the scroll was real and the order is right.
+  const picture = decode(fs.readFileSync(path.join(project, result.pictures[0].path))), pixel = (x, y) => { const step = picture.data.length / (picture.width * picture.height), at = (y * picture.width + x) * step; return [...picture.data.slice(at, at + 3)]; };
+  assert.deepEqual(pixel(300, 200), [255, 0, 0]); const last = result.pictures[0].stops[0] - 1, row = Math.floor(last / 3), column = last % 3;
+  assert.deepEqual(pixel(8 + column * 628 + 300, 8 + row * 396 + 200), [0, 0, 255]);
+});
+test('it says when a page scrolls sideways, looks at one page, and never leaves this computer', { skip }, async t => {
+  const project = site(t, { 'index.html': 'Home', 'wide/index.html': '<div style="width:360px">Wide</div>' });
+  const result = await look(project, { page: 'wide' }); assert.equal(result.ok, false); assert.deepEqual(result.pictures.map(item => item.page), ['/wide/', '/wide/']);
+  assert.equal(result.problems.length, 1); assert.match(result.problems[0].says, /At 320 wide, the page scrolls sideways by 40 pixels/);
+  await assert.rejects(look(project, { page: 'https://example.com/' }), /on this computer/); await assert.rejects(look(project, { page: '/gone/' }), /isn't a built page/);
+  fs.rmSync(path.join(project, 'dist'), { recursive: true }); await assert.rejects(look(project), /Build it first/);
+});
+const says = async (t, body) => (await look(site(t, { 'index.html': `<style>h1,h2{font:700 40px/1.1 Arial,'Liberation Sans',sans-serif}p{font:18px Arial,sans-serif}</style>${body}` }))).problems.map(one => `${one.says} ${one.fix}`);
+test('it says when the words of a heading run together, and what to add', { skip }, async t => {
+  const [only, ...rest] = await says(t, '<h1 style="letter-spacing:-.07em">Blades back by Friday</h1><h2>Bring the whole drawer</h2><h2 style="letter-spacing:-.02em">Come and see us</h2>');
+  assert.deepEqual(rest, []); assert.match(only, /The words run together in "Blades back by Friday"\. The gap between them is 0\.1\d/); assert.match(only, /word-spacing: 0\.1\dem/);
+  const add = /word-spacing: ([\d.]+)em/.exec(only)[1];
+  assert.deepEqual(await says(t, `<h1 style="letter-spacing:-.07em;word-spacing:${add}em">Blades back by Friday</h1>`), [], 'doing what it says settles it');
+});
+test('a heading that is only wrapped, stacked, cut into pieces, hidden or turned is left alone', { skip }, async t => {
+  assert.deepEqual(await says(t, `<h1 style="width:5em">Wait while the stone does its work</h1><h2><span style="display:block">Tuesday</span> <span style="display:block">at the market</span></h2><h2>${['One', ' ', 'two', ' ', 'three'].map(part => `<span style="display:inline-block;white-space:pre">${part}</span>`).join('')}</h2><h2 style="display:none;letter-spacing:-.2em">Not here yet</h2><div style="overflow:hidden;padding:3rem"><h2 style="transform:rotate(-8deg);letter-spacing:-.07em">Turned a little</h2></div><h2></h2><h2>One</h2>`), []);
+  assert.match((await says(t, `<h1>${['One', ' ', 'two'].map(part => `<span style="display:inline-block;white-space:pre;letter-spacing:-.09em">${part}</span>`).join('')}</h1>`))[0], /run together/, 'cut into pieces and too close is still seen');
+});
+test('it says when a headline takes over a phone, and when print is too small', { skip }, async t => {
+  assert.match((await says(t, '<h1 style="width:min(100%,300px)">Every knife in the drawer sharp again before you have finished your coffee this morning</h1>'))[0], /On a phone, "Every knife.*" takes [6-9] lines/);
+  assert.deepEqual(await says(t, '<p style="font-size:14px">Open Saturday</p><p style="font-size:9px" aria-hidden="true">Drawn on</p><svg width="90" height="20"><text y="12" font-size="8">Label</text></svg>'), []);
+  assert.match((await says(t, '<p style="font-size:11px">Photo by Ines</p><p style="font-size:12px">All rights kept</p>'))[0], /^2 pieces of text are under 13 pixels: "Photo by Ines", "All rights kept"\./);
+});
+// The open phone menu. Whoever builds or reviews the site has to have seen it, and says how it looks.
+const links = '<a href="/a/">Repairs</a><a href="/b/">Prices</a><a href="/c/">Find us</a>', shown = 'nav a{display:block;padding:1rem;color:#222}button,summary{min-width:48px;min-height:48px}';
+const MENUS = {
+  'a details': `<header><details><summary>Menu</summary><nav style="background:#ff0">${links}</nav></details></header>`,
+  'a button with a popover': `<header><button popovertarget="m">Menu</button><nav id="m" popover style="background:#ff0;inset:0;width:100%;height:60%;border:0">${links}</nav></header>`,
+  'a dialog a script opens over the whole screen': `<header><nav>${links}</nav><button aria-label="Open menu" onclick="document.querySelector('dialog').showModal()">=</button><dialog style="inset:0;width:100%;height:100%;max-width:none;max-height:none;background:#ff0;border:0"><nav>${links.replaceAll('/"', '/in/"')}</nav><button onclick="this.closest('dialog').close()">Close</button></dialog></header>`,
+};
+for (const [name, menu] of Object.entries(MENUS)) test(`the open phone menu is photographed: ${name}`, { skip }, async t => {
+  const project = site(t, { 'index.html': `<style>${shown}</style>${menu}<main>${band('#00f', '150vh')}</main>`, 'about/index.html': 'About' }), result = await look(project);
+  assert.deepEqual({ ...result.menu, path: undefined }, { page: '/', sizes: [390, 320], path: undefined }); assert.match(result.next, /menu.*say.*how it looks/i);
+  const { width, height, channels, data } = decode(fs.readFileSync(path.join(project, result.menu.path))); let yellow = 0, blue = 0; for (let i = 0; i < width * height; i++) { const [r, g, b] = data.subarray(i * channels, i * channels + 3); yellow += r > 240 && g > 240 && b < 20 ? 1 : 0; blue += r < 20 && g < 20 && b > 240 ? 1 : 0; }
+  assert.ok(yellow > 4000, `the menu is open in it: ${yellow}`); if (!/whole screen/.test(name)) assert.ok(blue > 4000, `and so is whatever shows behind it: ${blue}`);
+  assert.deepEqual(result.problems, [], 'how a menu is laid out is for a person to judge');
+});
+test('a site with no phone menu passes, and it says there was none', { skip }, async t => {
+  const result = await look(site(t, { 'index.html': `<style>${shown}</style><header><nav>${links}</nav><button type="button">Dark</button></header><main><h1>Knives</h1></main>` })); assert.equal(result.ok, true); assert.match(result.menu, /no phone menu/); assert.doesNotMatch(result.next, /menu/);
+});
+test('a menu that takes its time is photographed once it has stopped, and one that never stops says so', { skip }, async t => {
+  const slides = more => `<style>${shown}#m{position:fixed;inset:0;background:#ff0;transform:translateX(100%);transition:transform 1.4s}#m.on{transform:none}#m a{opacity:0;transition:opacity .3s}#m.on a{opacity:1}#m.on a:nth-child(2){transition-delay:1.2s}#m.on a:nth-child(3){transition-delay:1.8s;margin-top:40vh;font-size:60px}${more}</style><header style="position:relative;z-index:3"><button type="button" onclick="document.querySelector('#m').classList.toggle('on')">Menu</button></header><nav id="m">${links}</nav><main>${band('#00f', '150vh')}</main>`;
+  const project = site(t, { 'index.html': slides('') }), { menu } = await look(project), { width, height, channels, data } = decode(fs.readFileSync(path.join(project, menu.path))); let blue = 0, dark = 0; for (let i = 0; i < width * height; i++) { const [r, g, b] = data.subarray(i * channels, i * channels + 3); blue += r < 20 && g < 20 && b > 240 ? 1 : 0; dark += i > width * height * 0.4 && r < 90 && g < 90 && b < 90 ? 1 : 0; }
+  assert.equal(blue, 0, 'the page has gone from behind it'); assert.ok(dark > 300, `and its last link has arrived: ${dark}`); assert.equal(menu.moving, undefined);
+  const never = await look(site(t, { 'index.html': slides('@keyframes sway{to{margin-left:80px}}#m.on a{animation:sway .4s infinite alternate;opacity:1;transition:none}') })); assert.match(never.menu.moving, /still moving/);
+});
+test('a menu with one link, or with only words, is a menu, and a button that changes the colours is not', { skip }, async t => {
+  for (const inside of ['<a href="/a/">Repairs</a>', '<p style="color:#222">Closed until Monday, back at eight.</p>']) { const { menu } = await look(site(t, { 'index.html': `<style>${shown}</style><header><details><summary>Menu</summary><nav style="background:#ff0">${inside}</nav></details></header><main><h1>Knives</h1></main>` })); assert.deepEqual(menu.sizes, [390, 320], inside); }
+  assert.match((await look(site(t, { 'index.html': `<style>${shown}.d{background:#111;color:#fff}</style><header><button type="button" onclick="document.body.classList.toggle('d')">Dark</button></header><main><h1>Knives</h1></main>` }))).menu, /no phone menu/);
+});
+// A part of the page that stays put while somebody scrolls through several screens. Whoever builds or reviews the
+// site sees every stop of it. Whether it's worth the scrolling is theirs to say, so nothing here passes or fails on it.
+const HELD = (screens, more = '') => `<style>.s{height:${screens * 100}vh}.s>div{position:sticky;top:0;height:100vh}</style><main>${band('#ddd', '60vh')}<section class="s" ${more}><div></div></section>${band('#ddd', '120vh')}</main><script>const s=document.querySelector('.s');addEventListener('scroll',()=>{const b=s.getBoundingClientRect(),p=Math.min(1,Math.max(0,-b.top/(b.height-innerHeight)));s.firstElementChild.style.background=\`rgb(\${Math.round(255*(1-p))},0,\${Math.round(255*p)})\`})</script>`;
+test('every stop of a part that stays put is photographed, on a computer and a phone, with how long it is', { skip }, async t => {
+  const project = site(t, { 'index.html': HELD(3.5, 'data-signature="the tide coming in"'), 'about/index.html': '<h1>About</h1>' }), result = await look(project); assert.deepEqual(result.problems, []); assert.equal(result.scenes.length, 1);
+  const [{ path: file, ...scene }] = result.scenes; assert.deepEqual(scene, { page: '/', name: 'the tide coming in', screens: { computer: 3.5, phone: 3.5 }, stops: { computer: 6, phone: 6 } }); assert.match(result.next, /stays put.*what each stop adds/s);
+  // The first stop is red and the last is blue, on both.
+  const { width, height, channels, data } = decode(fs.readFileSync(path.join(project, file))); let red = 0, blue = 0; for (let i = 0; i < width * height; i++) { const [r, , b] = data.subarray(i * channels, i * channels + 3); red += r > 245 && b < 12 ? 1 : 0; blue += b > 245 && r < 12 ? 1 : 0; } assert.ok(red > 20000 && blue > 20000, `${red} red, ${blue} blue`);
+});
+const STORY = '<p style="padding:2rem">We put an edge on it while you wait, and tell you how to keep it.</p>'.repeat(40);
+test('a picture that stays put on part of the screen while the words go past is a part that stays put', { skip }, async t => {
+  const half = await look(site(t, { 'index.html': `<style>@media(max-width:600px){.two{display:block !important}.pic{height:38vh !important}}</style><main><section class="two" style="display:grid;grid-template-columns:1fr 1fr"><div style="height:100%"><div class="pic" style="position:sticky;top:0;height:100vh;background:#345"></div></div><div>${STORY}</div></section></main>` })); assert.equal(half.scenes.length, 1); assert.ok(half.scenes[0].screens.computer > 2, JSON.stringify(half.scenes)); assert.ok(half.scenes[0].stops.computer >= 4);
+  const over = await look(site(t, { 'index.html': `<main><section><div style="position:sticky;top:0;height:44vh;background:#345"></div>${STORY}</section></main>` })); assert.deepEqual(Object.keys(over.scenes[0].screens), ['computer', 'phone']);
+});
+test('steps that each stay put inside one part are one part, from the first to the last', { skip }, async t => {
+  const steps = ['Wash it', 'Grind it', 'Hone it', 'Test it'].map((name, i) => `<div style="height:110vh"><div style="position:sticky;top:0;height:70vh;background:rgb(${60 * i},80,90)"><h3>${name}</h3></div></div>`).join('');
+  const { scenes } = await look(site(t, { 'index.html': `<main>${band('#ddd', '60vh')}<section><h2>How a knife gets sharp</h2>${steps}</section>${band('#ddd', '120vh')}</main>` })); assert.equal(scenes.length, 1, JSON.stringify(scenes)); assert.equal(scenes[0].name, 'How a knife gets sharp'); assert.ok(scenes[0].screens.computer >= 4.3 && scenes[0].screens.computer <= 4.7, JSON.stringify(scenes[0].screens)); assert.ok(scenes[0].stops.phone >= 8);
+});
+test('a bar, a list of links beside a page and a heading that sticks are not parts that stay put, and with none nothing is said', { skip }, async t => {
+  const result = await look(site(t, { 'index.html': `<header style="position:sticky;top:0;height:60px;background:#eee">Knives</header><main><div style="display:grid;grid-template-columns:1fr 3fr"><div><nav style="position:sticky;top:60px;height:50vh"><a href="/" style="display:block;padding:1rem">Home</a></nav></div><div>${STORY}</div></div><section><h2 style="position:sticky;top:60px;background:#fff">Prices</h2>${'<p>Eight dollars a knife.</p>'.repeat(40)}</section></main>` })); assert.equal(result.scenes, undefined); assert.doesNotMatch(result.next, /stays put/);
+});
+test('one that only a computer has is shown for the computer', { skip }, async t => {
+  const [scene] = (await look(site(t, { 'index.html': HELD(4).replace('</style>', '@media(max-width:600px){.s{height:auto}.s>div{position:static}}</style>') }))).scenes; assert.deepEqual([scene.screens, scene.stops], [{ computer: 4 }, { computer: 7 }]); assert.equal(scene.name, 'the 2nd part of the page');
+});
+test('a button that says menu and opens nothing is said', { skip }, async t => {
+  const result = await look(site(t, { 'index.html': `<header><button type="button">Menu</button></header><main><h1>Knives</h1></main>` })); assert.match(result.menu, /"Menu".*nothing opened/);
+});
+// macOS refuses a sandbox inside a sandbox, and Chrome tries to make its own. So a session that was itself
+// sandboxed got "the browser closed" from every look and motion check.
+const seatbelt = process.platform !== 'darwin' || !fs.existsSync('/usr/bin/sandbox-exec') ? 'only macOS has this kind of sandbox' : alreadyContained() ? 'already inside a sandbox, so a second one cannot be made' : skip;
+const run = (script, { inside, env = {} }) => { const node = [process.execPath, '--input-type=module', '-e', script], [command, ...args] = inside ? ['/usr/bin/sandbox-exec', '-p', '(version 1)(allow default)(allow process-exec (literal "/bin/ps") (with no-sandbox))', ...node] : node; return new Promise(resolve => { const child = spawn(command, args, { env: { ...process.env, ...env } }); let out = '', err = ''; child.stdout.on('data', data => { out += data; }); child.stderr.on('data', data => { err += data; }); child.on('close', () => resolve({ out: out.trim(), err })); }); };
+const from = name => JSON.stringify(new URL(name, import.meta.url).href);
+test('the browser is asked to drop its guard only where macOS has refused a second sandbox', { skip: seatbelt }, async t => {
+  // A stand-in browser that writes down how it was started, and stops.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'palate-args-')); t.after(() => fs.rmSync(folder, { recursive: true, force: true })); const stub = path.join(folder, 'browser'), said = path.join(folder, 'args');
+  fs.writeFileSync(stub, `#!/bin/sh\nprintf '%s\\n' "$@" > '${said}'\nexit 1\n`, { mode: 0o755 });
+  const script = `import { openBrowser } from ${from('../live/motion/browser.mjs')}; await openBrowser().catch(() => {});`;
+  await run(script, { inside: false, env: { PALATE_BROWSER: stub } }); const outside = fs.readFileSync(said, 'utf8'); assert.match(outside, /^--headless=new$/m); assert.doesNotMatch(outside, /sandbox|host-resolver/);
+  await run(script, { inside: true, env: { PALATE_BROWSER: stub } }); const within = fs.readFileSync(said, 'utf8'); assert.match(within, /^--no-sandbox$/m); assert.match(within, /^--host-resolver-rules=MAP \* ~NOTFOUND/m, 'never one without the other');
+});
+test('without its guard, the browser can reach nothing but this computer', { skip: seatbelt }, async t => {
+  const mine = Object.values(os.networkInterfaces()).flat().find(one => one.family === 'IPv4' && !one.internal)?.address; if (!mine) return t.skip('this computer has no address but its own');
+  let asked = 0; const other = http.createServer((request, response) => { asked++; response.end(''); }); await new Promise(resolve => other.listen(0, '0.0.0.0', resolve)); t.after(() => other.close());
+  const project = site(t, { 'index.html': `<img src="http://${mine}:${other.address().port}/a.png" width="9" height="9" alt=""><script src="http://${mine}:${other.address().port}/a.js"></script>Home` }), script = `import { look } from ${from('../live/look.mjs')}; const r = await look(${JSON.stringify(project)}); console.log(r.ok, Boolean(r.leftOut));`;
+  assert.equal((await run(script, { inside: false })).out, 'true false'); assert.ok(asked > 0, 'an ordinary look loads it, so this test can tell'); asked = 0;
+  const { out, err } = await run(script, { inside: true }); assert.equal(out, 'true true', err); assert.equal(asked, 0);
+});
+test('it works from inside a sandboxed session, and keeps the browser\'s own guard everywhere else', { skip: seatbelt }, t => {
+  const project = site(t, { 'index.html': band('#f00', '100vh') + band('#00f', '100vh') });
+  const script = `import { look } from ${JSON.stringify(new URL('../live/look.mjs', import.meta.url).href)}; import { alreadyContained } from ${JSON.stringify(new URL('../live/motion/browser.mjs', import.meta.url).href)}; const r = await look(${JSON.stringify(project)}); console.log(alreadyContained(), r.ok, r.pictures.length);`;
+  const inside = spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)(allow process-exec (literal "/bin/ps") (with no-sandbox))', process.execPath, '--input-type=module', '-e', script], { encoding: 'utf8' });
+  assert.equal(inside.stdout.trim(), 'true true 2', inside.stderr); assert.equal(alreadyContained(), false);
+});
+test('a site built again while the browser was starting is not looked at under the old build', { skip: skip || (process.platform === 'win32' && 'needs a shell script') }, async t => {
+  const { motionCheck } = await import('../live/motion/check.mjs'), project = site(t, { 'index.html': band('#f00', '100vh') }), real = findBrowser(), was = process.env.PALATE_BROWSER, slow = path.join(project, 'browser.sh');
+  // The browser, except that somebody builds the site as it opens.
+  fs.writeFileSync(slow, `#!/bin/sh\nprintf '<p>Built again</p>' >> ${JSON.stringify(path.join(project, 'dist/index.html'))}\nexec ${JSON.stringify(real)} "$@"\n`, { mode: 0o755 });
+  process.env.PALATE_BROWSER = slow; t.after(() => { if (was === undefined) delete process.env.PALATE_BROWSER; else process.env.PALATE_BROWSER = was; });
+  for (const [name, check] of Object.entries({ look, motion: motionCheck })) { await assert.rejects(check(project), /built again while this was starting/, name); assert.equal(fs.existsSync(path.join(project, `.palate/checks/${name}.json`)), false, name); }
+});
+for (const name of ['look', 'motion']) test(`the record ${name === 'look' ? 'look' : 'motion check'} leaves says whether everything on the pages was the site's own`, { skip }, async t => {
+  const check = name === 'look' ? look : (await import('../live/motion/check.mjs')).motionCheck, alone = async body => { const project = site(t, { 'index.html': body }); await check(project); return JSON.parse(fs.readFileSync(path.join(project, `.palate/checks/${name}.json`), 'utf8')).alone; };
+  assert.equal(await alone(band('#f00', '100vh')), !alreadyContained()); assert.equal(await alone('<img src="https://pictures.invalid/a.png" alt="A knife" width="10" height="10">'), false);
+});
+test('a look or a motion check that ran out of time leaves no record for verify', { skip }, async t => {
+  const { motionCheck } = await import('../live/motion/check.mjs'), project = site(t, { 'index.html': band('#f00', '100vh') });
+  for (const [name, check] of Object.entries({ look, motion: motionCheck })) { await check(project, { over: () => true }); assert.equal(fs.existsSync(path.join(project, `.palate/checks/${name}.json`)), false, name); await check(project, { over: () => false }); assert.equal(fs.existsSync(path.join(project, `.palate/checks/${name}.json`)), true, name); }
+});
