@@ -1,0 +1,74 @@
+---
+// The working half of a form: put the site's own fields and button inside it. <EnquiryForm /> beside this is
+// a whole one, ready to restyle. It sends to /api/enquiry, keeps what was typed if that fails, and never says
+// "sent" unless it was. If the client's enquiries already go somewhere else, enquiries.json says where and who
+// said so, the browser posts it there, and that place answers. With nowhere to go it says, before anybody
+// writes, that it isn't connected. With an inbox it asks the host first, because nothing is sent without the key.
+// It stops saying so by itself: never type that on a page. Give each field a plain name, because the owner reads it in the email. One has to be
+// an email or a phone number. To style each moment: [data-result="sent"], [data-result="failed"],
+// [data-sending], .enquiry_yet while it isn't connected, .enquiry_wrong beside a field that needs another look, and .enquiry_said for the answer.
+import { facts } from './facts';
+import { connected, elsewhere, TRAP } from './enquiry.mjs';
+interface Props { class?: string; id?: string; sent?: string }
+const { class: name, id, sent } = Astro.props;
+const { phone, email } = facts, other = [phone.text && `ring ${phone.text}`, email && `email ${email}`].filter(Boolean).join(' or ');
+---
+<form action={elsewhere || '/api/enquiry'} method="post" class:list={['enquiry', name]} id={id} data-enquiry data-elsewhere={elsewhere ? '' : undefined} data-sent={sent} data-other={other && ` Please ${other}.`}>
+  {!connected && <p class="enquiry_yet">This form isn't connected yet, so a message sent from it won't arrive.{other && ` Please ${other} instead.`}</p>}
+  {connected && !elsewhere && <p class="enquiry_yet" role="status" data-asks></p>}
+  <slot />
+  {!elsewhere && <div class="enquiry_trap" aria-hidden="true"><label>Leave this empty <input name={TRAP} tabindex="-1" autocomplete="off" /></label></div>}
+  <p class="enquiry_said" role="status" data-enquiry-said></p>
+</form>
+<script>
+  for (const form of document.querySelectorAll<HTMLFormElement>('[data-enquiry]')) {
+    const began = performance.now(), said = form.querySelector<HTMLElement>('[data-enquiry-said]')!, button = form.querySelector<HTMLButtonElement>('button:not([type="button"])');
+    // Said beside the field, in words that help. Without this script the browser says it.
+    form.noValidate = true;
+    const wrong = (field: HTMLInputElement) => {
+      const id = `${field.name.replace(/\W+/g, '-')}-wrong`, note = form.querySelector<HTMLElement>(`#${id}`);
+      const say = field.validity.valid ? '' : field.validity.valueMissing ? (field.type === 'checkbox' ? 'Tick this to send.' : 'This one is needed.') : field.type === 'email' ? "That email address doesn't look right." : field.validationMessage;
+      if (!say) { note?.remove(); field.removeAttribute('aria-invalid'); field.removeAttribute('aria-describedby'); return false; }
+      const spot = note || Object.assign(document.createElement('span'), { id, className: 'enquiry_wrong' }); spot.textContent = say; if (!note) field.after(spot);
+      field.setAttribute('aria-invalid', 'true'); field.setAttribute('aria-describedby', id); return true;
+    };
+    // The answer can land below the screen, or behind a bar. Nothing moves when it's well inside the screen already.
+    const show = (note: Element | null) => note?.scrollIntoView({ block: 'nearest' });
+    // Said before anybody writes, and only while it's true. With no signal nobody can tell, so nothing is said.
+    const unconnected = async () => {
+      const note = form.querySelector<HTMLElement>('.enquiry_yet[data-asks]'); if (!note) return; // only our own receiver is ever asked
+      const reply = await fetch(form.action, { headers: { accept: 'application/json' } }).catch(() => null), yes = reply?.ok ? (await reply.json().catch(() => ({}))).connected : undefined;
+      if (yes === false || reply?.status === 404) 
+        // Beside the button for somebody already writing, so nothing moves under them. Above the boxes for anybody else.
+        (form.contains(document.activeElement) ? said : note).textContent = `This form isn't connected yet, so a message sent from it won't arrive.${(form.dataset.other || '').replace(/\.$/, ' instead.')}`;
+    };
+    new IntersectionObserver(([one], sight) => { if (one?.isIntersecting) { sight.disconnect(); unconnected(); } }, { rootMargin: '800px' }).observe(form);
+    form.addEventListener('input', event => { const field = event.target as HTMLInputElement; if (field.getAttribute('aria-invalid')) wrong(field); });
+    form.addEventListener('submit', async event => {
+      const away = 'elsewhere' in form.dataset; if (!away) event.preventDefault(); if (form.dataset.sending) return;
+      const first = [...form.elements].filter((one): one is HTMLInputElement => 'validity' in one && (one as HTMLInputElement).willValidate).filter(wrong)[0]; if (first) { event.preventDefault(); said.textContent = ''; first.focus(); show(form.querySelector(`#${first.getAttribute('aria-describedby')}`)); return; }
+      if (away) return; // the browser posts it, and the place it goes to says what came of it
+      const answers = new FormData(form); answers.set('_took', String(Math.round(performance.now() - began)));
+      form.dataset.sending = 'yes'; delete form.dataset.result; button?.setAttribute('aria-disabled', 'true'); said.textContent = 'Sending…';
+      let sent = false, say = '', fixable = false;
+      try {
+        const reply = await fetch(form.action, { method: 'POST', body: answers, headers: { accept: 'application/json' } }), answer = await reply.json();
+        sent = reply.ok && answer.ok === true; say = answer.say || ''; fixable = reply.status === 400;
+      } catch { /* no signal, or nothing there to answer */ }
+      // Somebody who has read on while it was sending is left where they are, unless it didn't go: they'd leave thinking it had.
+      // Asked before the answer goes in, because a form can shrink once it's sent.
+      const { top, bottom } = form.getBoundingClientRect(), here = bottom > 0 && top < innerHeight;
+      said.textContent = sent ? form.dataset.sent || say : `${say || "Your message wasn't sent."}${fixable ? '' : form.dataset.other || ''}`;
+      form.dataset.result = sent ? 'sent' : 'failed'; delete form.dataset.sending; button?.removeAttribute('aria-disabled'); if (sent) form.reset(); if (here || !sent) show(said);
+    });
+  }
+</script>
+<style>
+  .enquiry_trap { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .enquiry_said { min-block-size: 1.5em; margin: 0; }
+  .enquiry_said, .enquiry :global(.enquiry_wrong) { scroll-margin-block: 10rem 6rem; } /* clear of a header, with its field, and of the phone bar */
+  .enquiry_yet { margin: 0; font-weight: 700; }
+  .enquiry_yet:empty { position: absolute; }
+  .enquiry :global(.enquiry_wrong) { display: block; margin-block-start: 0.35em; font-weight: 700; }
+  .enquiry[data-sending] :global(button) { cursor: progress; opacity: 0.6; }
+</style>
