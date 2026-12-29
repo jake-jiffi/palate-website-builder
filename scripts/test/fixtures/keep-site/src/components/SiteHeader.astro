@@ -1,0 +1,14 @@
+---
+import { site } from '../site';
+const links = [['/chairs/', 'Chairs'], ['/sofas/', 'Sofas'], ['/prices/', 'Prices'], ['/about/', 'About us']];
+---
+<header class="site-header padding-global">
+  <a href="/" class="site-header_name">{site.name}</a>
+  <nav>{links.map(([href, label]) => <a href={href}>{label}</a>)}</nav>
+</header>
+<style>
+  .site-header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; padding-block: 1.5rem; }
+  .site-header_name { font-weight: var(--weight-strong); }
+  .site-header a { color: var(--color-ink); }
+  .site-header nav { display: flex; gap: 1.25rem; }
+</style>
