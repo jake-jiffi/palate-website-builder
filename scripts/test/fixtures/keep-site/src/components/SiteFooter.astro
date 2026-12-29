@@ -1,0 +1,11 @@
+---
+import { site } from '../site';
+---
+<footer class="site-footer padding-global">
+  <p>{site.name}. Call <a href="tel:+61255500120">{site.business.telephone}</a>.</p>
+  <a href="/privacy/">Privacy</a>
+</footer>
+<style>
+  .site-footer { padding-block: 3rem; color: var(--color-chalk); background: var(--color-ink); }
+  .site-footer a { color: inherit; }
+</style>
