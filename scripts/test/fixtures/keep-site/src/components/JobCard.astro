@@ -1,0 +1,14 @@
+---
+interface Props { name: string; price: string; featured?: boolean }
+const { name, price, featured = false } = Astro.props;
+---
+<article class:list={['job-card', 'rise', { featured }]}>
+  <h3>{name}</h3>
+  <p class="job-card_price">{price}</p>
+  <slot />
+</article>
+<style>
+  .job-card { padding: 1.5rem; border-top: 3px solid var(--color-moss); }
+  .job-card.featured { background: color-mix(in srgb, var(--color-moss) 15%, transparent); }
+  .job-card_price { font-size: var(--text-size-large); color: var(--color-brick); }
+</style>
